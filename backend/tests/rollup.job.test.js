@@ -12,6 +12,11 @@ jest.mock('../src/services/metricRollup.service', () => ({
     RAW_RETENTION_DAYS: 3
 }));
 
+jest.mock('../src/services/apmRollup.service', () => ({
+    rollupApm5Minute: jest.fn(),
+    cleanupApmRollups: jest.fn()
+}));
+
 jest.mock('../src/services/baseline.service', () => ({
     detectHourlyAnomalies: jest.fn()
 }));
@@ -35,6 +40,7 @@ describe('metric rollup scheduler', () => {
     let withMetricRollupLock;
     let rollup5Minute;
     let rollup1Hour;
+    let rollupApm5Minute;
     let detectHourlyAnomalies;
 
     beforeEach(() => {
@@ -52,12 +58,30 @@ describe('metric rollup scheduler', () => {
         rollup5Minute.mockResolvedValue();
         rollup1Hour.mockResolvedValue();
 
+        ({ rollupApm5Minute } = require('../src/services/apmRollup.service'));
+        rollupApm5Minute.mockResolvedValue();
+
         ({ detectHourlyAnomalies } = require('../src/services/baseline.service'));
         detectHourlyAnomalies.mockResolvedValue({ examined: 0, detected: 0 });
 
         require('../src/jobs/rollup.job');
     });
 
+    test('runs APM rollup after metric rollup using the same transaction client', async () => {
+        let transactionClient;
+
+        withMetricRollupLock.mockImplementation(async (callback) => {
+            transactionClient = { query: jest.fn() };
+            return callback(transactionClient);
+        });
+
+        await cron.schedule.mock.calls[0][1]();
+
+        expect(rollup5Minute).toHaveBeenCalledWith(transactionClient);
+        expect(rollupApm5Minute).toHaveBeenCalledWith(transactionClient);
+        expect(rollup5Minute.mock.invocationCallOrder[0])
+            .toBeLessThan(rollupApm5Minute.mock.invocationCallOrder[0]);
+    });
     test('registers serialized metric schedules with noOverlap', () => {
         expect(cron.schedule).toHaveBeenNthCalledWith(
             1,
@@ -219,10 +243,12 @@ describe('metric rollup scheduler', () => {
     });
     test('tracks the daily cleanup as one job that succeeds when every step succeeds', async () => {
         const { saveJobRun } = require('../src/services/jobRunStore.service');
+        const { cleanupApmRollups } = require('../src/services/apmRollup.service');
         const cleanup = cron.schedule.mock.calls.find((call) => call[0] === '0 3 * * *')[1];
 
         await cleanup();
 
+        expect(cleanupApmRollups).toHaveBeenCalledTimes(1);
         expect(saveJobRun).toHaveBeenCalledWith(
             'cleanup',
             expect.objectContaining({
@@ -603,5 +629,3 @@ describe('metric rollup scheduler - remaining job paths', () => {
         expect(loadJobRunsStrict).toHaveBeenCalledTimes(1);
     });
 });
-
-

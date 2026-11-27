@@ -2,7 +2,7 @@ const express = require('express');
 const { randomUUID } = require('crypto');
 const {
     BUILT_IN_METRICS,
-    METRIC_NAMES,
+    INGESTED_METRIC_NAMES,
     isPercentageMetric
 } = require('../config/metricRegistry');
 const { OPTIONAL_METRICS } = require('../config/metrics');
@@ -238,7 +238,7 @@ router.post('/metrics', authenticateAgent, async (req, res) => {
         } = req.body;
 
         const metricValues = Object.fromEntries(
-            METRIC_NAMES.map(name => [name, req.body[name]])
+            INGESTED_METRIC_NAMES.map(name => [name, req.body[name]])
         );
 
         // Optional metrics are accepted only when supplied by the agent.

@@ -128,7 +128,8 @@ const getRouteSummary = async (req, res) => {
 
         const summary = await apmService.fetchRouteSummary(
             parsed.hostId,
-            parsed.range.seconds
+            parsed.range.seconds,
+            parsed.range.key
         );
 
         res.json(summary);
@@ -149,7 +150,8 @@ const getOverview = async (req, res) => {
 
         const overview = await apmService.fetchOverview(
             parsed.hostId,
-            parsed.range.seconds
+            parsed.range.seconds,
+            parsed.range.key
         );
 
         res.json({ range: parsed.range.key, ...overview });

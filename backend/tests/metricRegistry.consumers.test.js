@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { METRIC_NAMES } = require('../src/config/metricRegistry');
+const { INGESTED_METRIC_NAMES } = require('../src/config/metricRegistry');
 
 const readRepoFile = (...parts) =>
     fs.readFileSync(path.join(__dirname, '..', '..', ...parts), 'utf8');
@@ -11,7 +11,7 @@ describe('registry consumers that cannot import it', () => {
     test('the agent collector reports every registry metric', () => {
         const source = readRepoFile('agent', 'collector.js');
 
-        for (const name of METRIC_NAMES) {
+        for (const name of INGESTED_METRIC_NAMES) {
             expect(source).toMatch(new RegExp(`\\b${name}\\b`));
         }
     });

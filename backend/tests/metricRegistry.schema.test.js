@@ -1,5 +1,5 @@
 const pool = require('../src/config/db');
-const { METRIC_NAMES } = require('../src/config/metricRegistry');
+const { INGESTED_METRIC_NAMES } = require('../src/config/metricRegistry');
 const { rollup5Minute, rollup1Hour } = require('../src/services/metricRollup.service');
 
 const columnsOf = async (table) => {
@@ -22,13 +22,13 @@ afterAll(async () => {
     await pool.end();
 });
 
-// Adding a metric to shared/metrics.json without the matching table columns
-// (or the other way round) should fail here, not in production.
+// Every agent-ingested metric must have matching generic table columns.
+// APM-derived metrics use their own storage and rollup pipeline.
 describe('metric registry matches the database schema', () => {
     test('the raw metrics table has a column for every registry metric', async () => {
         const columns = await columnsOf('metrics');
 
-        for (const name of METRIC_NAMES) {
+        for (const name of INGESTED_METRIC_NAMES) {
             expect(columns).toContain(name);
         }
     });
@@ -38,7 +38,7 @@ describe('metric registry matches the database schema', () => {
         async (table) => {
             const columns = await columnsOf(table);
 
-            for (const name of METRIC_NAMES) {
+            for (const name of INGESTED_METRIC_NAMES) {
                 expect(columns).toEqual(expect.arrayContaining([
                     `${name}_avg`, `${name}_min`, `${name}_max`
                 ]));
@@ -62,7 +62,7 @@ describe('metric registry matches the database schema', () => {
     ])('%s writes every registry metric', async (_label, job) => {
         const sql = await capturedSql(job);
 
-        for (const name of METRIC_NAMES) {
+        for (const name of INGESTED_METRIC_NAMES) {
             for (const suffix of ['avg', 'min', 'max']) {
                 expect(sql).toContain(`${name}_${suffix} = EXCLUDED.${name}_${suffix}`);
             }

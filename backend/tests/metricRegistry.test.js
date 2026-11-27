@@ -8,10 +8,11 @@ const {
 const { buildHostMetricEvent } = require('../src/services/hostMetricEvents');
 
 describe('metric registry', () => {
-    test('lists all seven built-in metrics in a stable order', () => {
+    test('lists all nine built-in metrics in a stable order', () => {
         expect(METRIC_NAMES).toEqual([
-            'cpu_usage', 'memory_usage', 'disk_usage', 'network_in', 'network_out',
-            'load_avg', 'swap_usage'
+            'cpu_usage', 'memory_usage', 'disk_usage', 'network_in',
+            'network_out', 'load_avg', 'swap_usage',
+            'apm_p95_ms', 'apm_error_rate'
         ]);
     });
 
@@ -31,6 +32,7 @@ describe('metric registry', () => {
         expect(isPercentageMetric('cpu_usage')).toBe(true);
         expect(isPercentageMetric('disk_usage')).toBe(true);
         expect(isPercentageMetric('network_in')).toBe(false);
+        expect(isPercentageMetric('apm_error_rate')).toBe(true);
         expect(isPercentageMetric('nope')).toBe(false);
     });
 

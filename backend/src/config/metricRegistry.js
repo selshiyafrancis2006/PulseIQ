@@ -1,4 +1,4 @@
-﻿const METRICS = require('../../../shared/metrics.json');
+const METRICS = require('../../../shared/metrics.json');
 
 const BUILT_IN_METRICS = Object.freeze(
     Object.entries(METRICS).map(([name, metric]) =>
@@ -13,6 +13,12 @@ const BUILT_IN_METRICS = Object.freeze(
 
 const METRIC_NAMES = Object.freeze(
     BUILT_IN_METRICS.map(metric => metric.name)
+);
+
+const INGESTED_METRIC_NAMES = Object.freeze(
+    Object.entries(METRICS)
+        .filter(([, metric]) => metric.capabilities?.agentIngestion === true)
+        .map(([name]) => name)
 );
 
 const BY_NAME = new Map(
@@ -35,6 +41,7 @@ const isPercentageMetric = name =>
 module.exports = {
     BUILT_IN_METRICS,
     METRIC_NAMES,
+    INGESTED_METRIC_NAMES,
     getMetric,
     isBuiltInMetric,
     isPercentageMetric

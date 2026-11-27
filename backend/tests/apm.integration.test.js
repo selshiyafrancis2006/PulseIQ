@@ -7,6 +7,8 @@ const {
     authHeader
 } = require('./helpers');
 
+const { rollupApm5Minute } = require('../src/services/apmRollup.service');
+
 let owner;
 let stranger;
 let hostId;
@@ -57,6 +59,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+    await pool.query('DELETE FROM apm_rollups');
     await pool.query('DELETE FROM traces');
 });
 
@@ -116,6 +119,9 @@ describe('GET /api/apm/traces/summary', () => {
         await seedTrace('/older', 200, 10, '3 hours');
         await seedTrace('/oldest', 200, 10, '3 days');
 
+        // Populate completed historical buckets before testing the 7d path.
+        await rollupApm5Minute(pool);
+
         const routes = async (query) =>
             (await get('/traces/summary', { host_id: hostId, ...query })).body
                 .map((r) => r.route)
@@ -127,6 +133,48 @@ describe('GET /api/apm/traces/summary', () => {
         expect(await routes({ range: '7d' })).toEqual(['/older', '/oldest', '/recent']);
     });
 
+    test('uses historical rollups for 7d route summaries after raw traces are removed', async () => {
+        const bucketStart = new Date(
+            Math.floor((Date.now() - 3 * 24 * 60 * 60 * 1000) / 300000) * 300000
+        );
+        const range = {
+            from: bucketStart,
+            to: new Date(bucketStart.getTime() + 300000)
+        };
+
+        await pool.query(
+            `INSERT INTO traces
+                (host_id, method, route, service, status_code, duration_ms, timestamp)
+             VALUES
+                ($1, 'GET', '/historical', 'checkout', 200, 100, $2::timestamptz + INTERVAL '10 seconds'),
+                ($1, 'GET', '/historical', 'billing', 200, 500, $2::timestamptz + INTERVAL '20 seconds'),
+                ($1, 'GET', '/historical', 'checkout', 200, 2000, $2::timestamptz + INTERVAL '30 seconds'),
+                ($1, 'GET', '/historical', 'billing', 500, NULL, $2::timestamptz + INTERVAL '40 seconds')`,
+            [hostId, bucketStart]
+        );
+
+        await rollupApm5Minute(pool, range);
+        await pool.query('DELETE FROM traces');
+
+        const res = await get('/traces/summary', {
+            host_id: hostId,
+            range: '7d'
+        });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toHaveLength(1);
+        expect(res.body[0]).toMatchObject({
+            method: 'GET',
+            route: '/historical',
+            request_count: 4,
+            avg_duration_ms: 866.7,
+            error_count: 1,
+            error_rate: 25
+        });
+        expect(res.body[0].p50_duration_ms).toBe(500);
+        expect(res.body[0].p95_duration_ms).toBe(2000);
+        expect(res.body[0].p99_duration_ms).toBe(2000);
+    });
     test.each(['2h', '1H', 'abc', '0', '1h; DROP TABLE traces'])(
         'rejects an unsupported range %s',
         async (range) => {
@@ -174,6 +222,49 @@ describe('GET /api/apm/traces/overview', () => {
         expect(res.body.p99_duration_ms).toBeGreaterThanOrEqual(res.body.p95_duration_ms);
     });
 
+    test('uses historical rollups for 7d overview after raw traces are removed', async () => {
+        const bucketStart = new Date(
+            Math.floor((Date.now() - 3 * 24 * 60 * 60 * 1000) / 300000) * 300000
+        );
+        const range = {
+            from: bucketStart,
+            to: new Date(bucketStart.getTime() + 300000)
+        };
+
+        await pool.query(
+            `INSERT INTO traces
+                (host_id, method, route, service, status_code, duration_ms, timestamp)
+             VALUES
+                ($1, 'GET', '/historical', 'checkout', 200, 100, $2::timestamptz + INTERVAL '10 seconds'),
+                ($1, 'GET', '/historical', 'billing', 200, 500, $2::timestamptz + INTERVAL '20 seconds'),
+                ($1, 'GET', '/historical', 'checkout', 200, 2000, $2::timestamptz + INTERVAL '30 seconds'),
+                ($1, 'GET', '/historical', 'billing', 500, NULL, $2::timestamptz + INTERVAL '40 seconds')`,
+            [hostId, bucketStart]
+        );
+
+        await rollupApm5Minute(pool, range);
+        await pool.query('DELETE FROM traces');
+
+        const res = await get('/traces/overview', {
+            host_id: hostId,
+            range: '7d'
+        });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({
+            range: '7d',
+            request_count: 4,
+            avg_duration_ms: 866.7,
+            error_count: 1,
+            client_error_count: 0,
+            error_rate: 25,
+            p50_duration_ms: 500,
+            p95_duration_ms: 2000,
+            p99_duration_ms: 2000,
+            apdex: 0.833
+        });
+        expect(res.body.throughput_rpm).toBeCloseTo(4 / 10080, 5);
+    });
     test('returns zeros and nulls, not an error, for a host with no traffic', async () => {
         const res = await get('/traces/overview', { host_id: emptyHostId });
 

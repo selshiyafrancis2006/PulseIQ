@@ -17,6 +17,7 @@ const {
     cleanupHistoricalData,
     RAW_RETENTION_DAYS
 } = require('../services/metricRollup.service');
+const { rollupApm5Minute, cleanupApmRollups } = require('../services/apmRollup.service');
 const { detectHourlyAnomalies } = require('../services/baseline.service');
 // Monitor results rollups and retention
 const {
@@ -77,8 +78,12 @@ async function runTrackedMetricRollup(jobName, rollup, label) {
 }
 
 // 5-minute rollup — runs every 5 minutes
+const runFiveMinuteRollups = async (client) => {
+    await rollup5Minute(client);
+    await rollupApm5Minute(client);
+};
 cron.schedule('*/5 * * * *', async () => {
-    await runTrackedMetricRollup('5m', rollup5Minute, '5-minute');
+    await runTrackedMetricRollup('5m', runFiveMinuteRollups, '5-minute');
 }, { noOverlap: true });
 
 // 1-hour rollup — runs at minute 2 of every hour
@@ -133,6 +138,14 @@ cron.schedule('0 3 * * *', async () => {
         console.error('Historical retention cleanup error:', err);
     }
 
+    // APM rollup retention
+    try {
+        const deletedApmRollups = await cleanupApmRollups();
+        console.log(`APM rollup retention complete: ${deletedApmRollups} rows removed`);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('APM rollup retention cleanup error:', err);
+    }
     // Monitor results retention
     try {
         const summary = await cleanupMonitorResults();
@@ -175,6 +188,3 @@ module.exports = {
     ensureRollupHealthReady,
     runRollupAlertCheck
 };
-
-
-

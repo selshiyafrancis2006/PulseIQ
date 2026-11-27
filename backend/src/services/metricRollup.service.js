@@ -1,14 +1,14 @@
-﻿const pool = require('../config/db');
-const { METRIC_NAMES } = require('../config/metricRegistry');
+const pool = require('../config/db');
+const { INGESTED_METRIC_NAMES } = require('../config/metricRegistry');
 
 // Rollup SQL is generated from the shared metric registry, so a built-in
 // metric is added in one place (shared/metrics.json) plus its table columns.
-const ROLLUP_COLUMNS = METRIC_NAMES.flatMap(name => [`${name}_avg`, `${name}_min`, `${name}_max`]);
+const ROLLUP_COLUMNS = INGESTED_METRIC_NAMES.flatMap(name => [`${name}_avg`, `${name}_min`, `${name}_max`]);
 const ROLLUP_COLUMN_LIST = ROLLUP_COLUMNS.join(',\n            ');
-const RAW_AGGREGATES = METRIC_NAMES
+const RAW_AGGREGATES = INGESTED_METRIC_NAMES
     .map(name => `AVG(m.${name}), MIN(m.${name}), MAX(m.${name})`)
     .join(',\n            ');
-const HOURLY_AGGREGATES = METRIC_NAMES
+const HOURLY_AGGREGATES = INGESTED_METRIC_NAMES
     .map(name => `SUM(${name}_avg * sample_count) / NULLIF(SUM(sample_count), 0),\n            MIN(${name}_min), MAX(${name}_max)`)
     .join(',\n            ');
 const CONFLICT_UPDATES = ROLLUP_COLUMNS
