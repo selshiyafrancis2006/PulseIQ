@@ -5,7 +5,7 @@ const axios = require('axios');
 const { randomUUID } = require('crypto');
 const path = require('path');
 const os = require('os');
-onst { MetricDeliveryQueue } = require('./metric-delivery-queue');
+const { MetricDeliveryQueue } = require('./metric-delivery-queue');
 const { createFileStore } = require('./metric-queue-store');
 const { toRateKBps } = require('./metric-rates');
 const { getMemoryUsagePercent } = require('./metric-memory');
@@ -98,6 +98,7 @@ function loadConfig() {
     );
 
     // How often to send the process list. 0 turns it off; minimum 5 seconds.
+
     const processInterval = Number(process.env.PROCESS_INTERVAL_MS);
     const processIntervalMs = process.env.PROCESS_INTERVAL_MS === undefined ||
         process.env.PROCESS_INTERVAL_MS.trim() === '' ||
@@ -161,7 +162,7 @@ const metricQueue = new MetricDeliveryQueue({
         } catch (error) {
             if (error.response?.status === 401) {
                 console.error(
-                    '[PulseIQ Agent] API key rejected (401) — check that API_KEY matches the key shown when this host was registered'
+                    '[PulseIQ Agent] API key rejected (401) - check that API_KEY matches the key shown when this host was registered'
                 );
             }
 
@@ -173,7 +174,7 @@ const metricQueue = new MetricDeliveryQueue({
         }
 
         console.log(
-            `[${new Date().toISOString()}] Delivered metrics — host_id: ${response.data?.host_id ?? 'unknown'}${payload.metadata ? ' (+ metadata)' : ''}`
+            `[${new Date().toISOString()}] Delivered metrics - host_id: ${response.data?.host_id ?? 'unknown'}${payload.metadata ? ' (+ metadata)' : ''}`
         );
     }
 });
@@ -363,7 +364,7 @@ async function shutdown(signal) {
     shuttingDown = true;
 
     console.log(
-        `[PulseIQ Agent] ${signal} received — stopping and flushing ${metricQueue.size} queued sample(s)`
+        `[PulseIQ Agent] ${signal} received - stopping and flushing ${metricQueue.size} queued sample(s)`
     );
 
     clearInterval(collectTimer);
@@ -403,12 +404,12 @@ async function shutdown(signal) {
 
 async function start() {
     console.log(
-        `PulseIQ Agent v${AGENT_VERSION} starting — sending to ${config.metricsUrl} every ${config.intervalMs}ms (queue holds up to ${config.queueMaxSize} samples${config.queueFile ? `, saved to ${config.queueFile}` : ', memory only'})`
+        `PulseIQ Agent v${AGENT_VERSION} starting - sending to ${config.metricsUrl} every ${config.intervalMs}ms (queue holds up to ${config.queueMaxSize} samples${config.queueFile ? `, saved to ${config.queueFile}` : ', memory only'})`
     );
 
     if (config.insecureRemote) {
         console.warn(
-            'WARNING: BACKEND_URL uses plain http:// to a remote host — your API key and metrics are sent unencrypted. Use https:// in production.'
+            'WARNING: BACKEND_URL uses plain http:// to a remote host - your API key and metrics are sent unencrypted. Use https:// in production.'
         );
     }
 
@@ -431,6 +432,7 @@ async function start() {
     collectTimer = setInterval(collectAndSend, config.intervalMs);
 
     // Send the busiest processes of this host (PROCESS_INTERVAL_MS=0 turns it off).
+
     if (config.processIntervalMs > 0) {
         processReporter = createProcessReporter({
             listProcesses: async () => (await si.processes()).list,
