@@ -1,19 +1,11 @@
-﻿const cron = require('node-cron');
-const { runApmAlertCheck: runLegacyApmAlertCheck } = require('../services/apmAlert.service');
+const cron = require('node-cron');
 const {
     evaluateApmRules,
     detectApmAnomalies
 } = require('../services/apmAlerting.service');
 
 async function runApmAlertJob() {
-    // Preserve Phase 3 APM alert evaluation.
-    try {
-        await runLegacyApmAlertCheck();
-    } catch (err) {
-        console.error('Legacy APM alert check failed:', err);
-    }
-
-    // Run Phase 4 rule evaluation.
+    // Rule evaluation: scoped rules, recovery, maintenance muting.
     try {
         const summary = await evaluateApmRules();
 
@@ -24,7 +16,7 @@ async function runApmAlertJob() {
         console.error('APM alert evaluation failed:', err);
     }
 
-    // Run Phase 4 anomaly detection.
+    // Route-level latency anomaly detection.
     try {
         const flagged = await detectApmAnomalies();
 
@@ -36,7 +28,7 @@ async function runApmAlertJob() {
     }
 }
 
-// One APM evaluation schedule, every minute.
+// The only APM evaluation schedule: every minute.
 cron.schedule('* * * * *', runApmAlertJob, { noOverlap: true });
 
 module.exports = { runApmAlertJob };

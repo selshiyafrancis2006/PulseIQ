@@ -145,12 +145,7 @@ How it works:
 - Severity is **Critical** at an error rate of 25% or more, or p95 of 5000 ms or
   more; otherwise **Warning**.
 
-Configure the job with backend environment variables:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `APM_ALERT_WINDOW_MINUTES` | `5` | How far back p95 and error rate are computed |
-| `APM_ALERT_MIN_REQUESTS` | `20` | Minimum requests in the window before a host is evaluated |
+The evaluation window and minimum request count are set per rule (`window_minutes`, default 5, and `min_requests`, default 20).
 
 Existing users need the default rules added once:
 
@@ -182,5 +177,5 @@ cd frontend && npx vitest run ApmSummaryWidget usePolledResource InstallInstruct
 ```
 
 The backend integration tests (`apm.integration.test.js`,
-`apmAlert.integration.test.js`) need the same test database as the other
+`apmAlerting.integration.test.js`) need the same test database as the other
 integration tests.
