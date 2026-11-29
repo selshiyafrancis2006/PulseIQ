@@ -96,6 +96,22 @@ cron.schedule('2 * * * *', async () => {
     await runTrackedMetricRollup('1h', runHourlyRollupAndAnomalies, '1-hour');
 }, { noOverlap: true });
 // Hourly monitor results rollup — runs at minute 5 of every hour
+const runApmReconciliation = async (client) => {
+    // Reprocess the previous 26 hours of completed 5-minute buckets.
+    const bucketMs = 5 * 60 * 1000;
+    const to = new Date(Math.floor(Date.now() / bucketMs) * bucketMs);
+    const from = new Date(to.getTime() - 26 * 60 * 60 * 1000);
+
+    return rollupApm5Minute(client, { from, to });
+};
+
+cron.schedule('7 * * * *', async () => {
+    await runTrackedMetricRollup(
+        'apm-reconciliation',
+        runApmReconciliation,
+        'APM reconciliation'
+    );
+}, { noOverlap: true });
 cron.schedule('5 * * * *', async () => {
     try {
         const buckets = await rollupRecentMonitorResults(3);

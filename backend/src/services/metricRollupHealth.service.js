@@ -1,11 +1,13 @@
-﻿// '5m' and '1h' are the metric rollups; 'cleanup' is the daily retention job.
-const JOB_NAMES = ['5m', '1h', 'cleanup'];
+// '5m' and '1h' are the metric rollups; 'cleanup' is the daily retention job.
+const JOB_NAMES = ['5m', '1h', 'cleanup', 'apm-reconciliation'];
 
 const STALE_AFTER_MS = {
     '5m': 15 * 60 * 1000,
     '1h': 90 * 60 * 1000,
     // Runs once a day at 03:00, so allow a little over a day.
-    cleanup: 26 * 60 * 60 * 1000
+    cleanup: 26 * 60 * 60 * 1000,
+    // Runs hourly; allow two hours before marking reconciliation stale.
+    'apm-reconciliation': 2 * 60 * 60 * 1000
 };
 
 const jobs = Object.fromEntries(

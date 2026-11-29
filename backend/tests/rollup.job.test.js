@@ -431,7 +431,7 @@ describe('metric rollup alert scheduler', () => {
         require('../src/jobs/rollup.job');
 
         expect(cron.schedule).toHaveBeenNthCalledWith(
-            5,
+            6,
             '* * * * *',
             expect.any(Function),
             { noOverlap: true }
@@ -627,5 +627,38 @@ describe('metric rollup scheduler - remaining job paths', () => {
         await expect(ensureRollupHealthReady()).resolves.toBe(true);
 
         expect(loadJobRunsStrict).toHaveBeenCalledTimes(1);
+    });
+
+    test('reconciles 26 hours of APM rollups using the shared transaction client', async () => {
+        const { withMetricRollupLock } = require('../src/services/metricRollup.service');
+        const { rollupApm5Minute } = require('../src/services/apmRollup.service');
+        let transactionClient;
+
+        withMetricRollupLock.mockImplementation(async (callback) => {
+            transactionClient = { query: jest.fn() };
+            return callback(transactionClient);
+        });
+
+        const reconciliation = cron.schedule.mock.calls.find(
+            ([expression]) => expression === '7 * * * *'
+        );
+
+        expect(reconciliation).toBeDefined();
+        expect(reconciliation[2]).toEqual({ noOverlap: true });
+
+        await reconciliation[1]();
+
+        expect(rollupApm5Minute).toHaveBeenCalledTimes(1);
+
+        const [client, range] = rollupApm5Minute.mock.calls[0];
+
+        expect(client).toBe(transactionClient);
+        expect(range.from).toBeInstanceOf(Date);
+        expect(range.to).toBeInstanceOf(Date);
+        expect(range.to.getTime() - range.from.getTime()).toBe(
+            26 * 60 * 60 * 1000
+        );
+        expect(range.from.getTime() % 300000).toBe(0);
+        expect(range.to.getTime() % 300000).toBe(0);
     });
 });

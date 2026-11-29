@@ -10,7 +10,6 @@ const router = express.Router();
 const pool = require('../config/db');
 const authenticateAgent = require('../middleware/agentAuth.middleware');
 const { evaluateAlerts } = require('../services/alert.service');
-const { detectAnomalies } = require('../services/baseline.service');
 const { broadcastMetrics } = require('../services/websocket.service');
 const {
     sanitizeProcesses,
@@ -465,7 +464,6 @@ router.post('/metrics', authenticateAgent, async (req, res) => {
         // Run post-ingestion side effects independently.
         const sideEffects = [
             ['evaluateAlerts', () => evaluateAlerts(savedMetric)],
-            ['detectAnomalies', () => detectAnomalies(savedMetric)],
             ['broadcastMetrics', () => broadcastMetrics(savedMetric)]
         ];
 
