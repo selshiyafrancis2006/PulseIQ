@@ -10,10 +10,10 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 process.env.NODE_ENV = 'test';
 
 process.env.DB_HOST =
-    process.env.TEST_DB_HOST || 'localhost';
+    process.env.TEST_DB_HOST || process.env.DB_HOST || 'localhost';
 
 process.env.DB_PORT =
-    process.env.TEST_DB_PORT || '5433';
+    process.env.TEST_DB_PORT || process.env.DB_PORT || '5433';
 
 process.env.DB_USER =
     process.env.TEST_DB_USER || 'postgres';

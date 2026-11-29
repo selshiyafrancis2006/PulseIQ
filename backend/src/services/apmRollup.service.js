@@ -50,6 +50,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             max_duration_ms,
             error_count,
             client_error_count,
+            status_code_counts,
             latency_histogram
         )
         WITH latest_rollups AS MATERIALIZED (
@@ -125,6 +126,31 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             FROM scoped
             GROUP BY host_id, bucket_start, method, route, service_name
         ),
+        status_code_counts AS (
+            SELECT
+                host_id,
+                bucket_start,
+                method,
+                route,
+                service_name,
+                jsonb_object_agg(
+                    COALESCE(status_code::text, 'null'),
+                    status_count
+                ) AS status_code_counts
+            FROM (
+                SELECT
+                    host_id,
+                    bucket_start,
+                    method,
+                    route,
+                    service_name,
+                    status_code,
+                    COUNT(*)::bigint AS status_count
+                FROM scoped
+                GROUP BY host_id, bucket_start, method, route, service_name, status_code
+            ) status_counts
+            GROUP BY host_id, bucket_start, method, route, service_name
+        ),
         histogram_counts AS (
             SELECT
                 host_id,
@@ -183,8 +209,15 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             a.max_duration_ms,
             a.error_count,
             a.client_error_count,
+            COALESCE(s.status_code_counts, '{}'::jsonb),
             COALESCE(h.latency_histogram, '{}'::jsonb)
         FROM aggregates a
+        LEFT JOIN status_code_counts s
+            ON s.host_id = a.host_id
+            AND s.bucket_start = a.bucket_start
+            AND s.method = a.method
+            AND s.route = a.route
+            AND s.service_name IS NOT DISTINCT FROM a.service_name
         LEFT JOIN histograms h
             ON h.host_id = a.host_id
             AND h.bucket_start = a.bucket_start
@@ -199,6 +232,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             max_duration_ms = EXCLUDED.max_duration_ms,
             error_count = EXCLUDED.error_count,
             client_error_count = EXCLUDED.client_error_count,
+            status_code_counts = EXCLUDED.status_code_counts,
             latency_histogram = EXCLUDED.latency_histogram
     `, [from, to]);
 

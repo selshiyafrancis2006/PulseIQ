@@ -1,23 +1,22 @@
-const { Client } = require('pg');
+﻿const { Client } = require('pg');
 
 module.exports = async function globalSetup() {
-    const database = process.env.TEST_DB_NAME || 'pulseiq_test';
+    const dotenv = require('dotenv');
+    const path = require('path');
+    dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+    const baseDatabase = (process.env.DB_NAME || 'pulseiq').replace(/_test$/, '');
+    const database = process.env.TEST_DB_NAME || (baseDatabase + '_test');
 
     if (!database.endsWith('_test')) {
         throw new Error(
             `Refusing schema setup for "${database}": database name must end with "_test".`
         );
     }
-
-    const dotenv = require('dotenv');
-    const path = require('path');
-
-    dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
-
     const client = new Client({
-        host: process.env.TEST_DB_HOST || 'localhost',
-        port: process.env.TEST_DB_PORT || '5433',
-        user: process.env.TEST_DB_USER || 'postgres',
+        host: process.env.TEST_DB_HOST || process.env.DB_HOST || 'localhost',
+        port: process.env.TEST_DB_PORT || process.env.DB_PORT || '5433',
+        user: process.env.TEST_DB_USER || process.env.DB_USER || 'postgres',
         password:
             process.env.TEST_DB_PASSWORD ||
             process.env.POSTGRES_PASSWORD ||
@@ -50,6 +49,25 @@ module.exports = async function globalSetup() {
                 ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ,
                 ADD COLUMN IF NOT EXISTS acknowledged_by INTEGER
                     REFERENCES users(id) ON DELETE SET NULL;
+        `);
+
+        // APM rollup status-code histogram (migrations/20261202_apm_status_codes.sql)
+        await client.query(`
+ALTER TABLE apm_rollups
+    ADD COLUMN IF NOT EXISTS status_code_counts JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+DO $apm_status$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'apm_rollups_status_code_counts_object'
+          AND conrelid = 'public.apm_rollups'::regclass
+    ) THEN
+        ALTER TABLE apm_rollups
+            ADD CONSTRAINT apm_rollups_status_code_counts_object
+            CHECK (jsonb_typeof(status_code_counts) = 'object');
+    END IF;
+END $apm_status$;
         `);
 
         // APM tracing (migrations/20261201_apm_tracing.sql)
@@ -760,6 +778,9 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stages_monitor
 CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
     ON monitor_escalation_stage_channels (channel_id);
         `);
+    } catch (error) {
+        console.error('GLOBAL SETUP DATABASE ERROR:', error);
+        throw error;
     } finally {
         await client.end();
     }

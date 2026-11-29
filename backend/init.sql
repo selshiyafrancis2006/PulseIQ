@@ -591,6 +591,7 @@ CREATE TABLE IF NOT EXISTS apm_rollups (
   max_duration_ms INTEGER,
   error_count BIGINT NOT NULL DEFAULT 0,
   client_error_count BIGINT NOT NULL DEFAULT 0,
+  status_code_counts JSONB NOT NULL DEFAULT '{}'::jsonb,
   latency_histogram JSONB NOT NULL DEFAULT '{}'::jsonb,
   CONSTRAINT apm_rollups_histogram_object
     CHECK (jsonb_typeof(latency_histogram) = 'object'),

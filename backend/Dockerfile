@@ -12,6 +12,10 @@ COPY backend/ ./
 
 COPY shared/ /shared/
 
+# Provide repository paths expected by backend integration tests
+COPY agent/ /agent/
+RUN ln -s /app /backend
+
 EXPOSE 5000
 
 CMD ["node", "server.js"]

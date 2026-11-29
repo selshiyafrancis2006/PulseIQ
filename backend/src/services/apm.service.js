@@ -498,7 +498,219 @@ const fetchOverview = async (hostId, rangeSeconds = 3600, rangeKey = '1h', servi
 // Latency, throughput and error rate per fixed-width bucket (date_bin).
 // Buckets with no traffic are kept (zero requests, null latency) so charts
 // show a gap instead of joining the points either side of it.
+
+const fetchLongRangeTimeSeries = async (
+    hostId, rangeSeconds, bucketSeconds, route = null, service = null
+) => {
+    const { method = null, route: routePath = null } = route || {};
+
+    const result = await pool.query(
+        `WITH params AS (
+            SELECT
+                make_interval(secs => $3::double precision) AS width,
+                TIMESTAMPTZ '2000-01-01 00:00:00+00' AS origin,
+                NOW() - make_interval(secs => $2::double precision) AS range_start
+         ),
+         bounds AS (
+            SELECT
+                p.*,
+                date_bin(p.width, p.range_start, p.origin) AS start_at,
+                date_bin(p.width, NOW(), p.origin) AS end_at,
+                date_bin(INTERVAL '5 minutes', p.range_start, p.origin) AS start_bucket,
+                date_bin(INTERVAL '5 minutes', NOW(), p.origin) AS current_bucket
+            FROM params p
+         ),
+         boundaries AS (
+            SELECT *,
+                CASE WHEN start_bucket = range_start
+                     THEN start_bucket
+                     ELSE start_bucket + INTERVAL '5 minutes'
+                END AS completed_start
+            FROM bounds
+         ),
+         buckets AS (
+            SELECT generate_series(b.start_at, b.end_at, b.width) AS bucket
+            FROM boundaries b
+         ),
+         raw_metrics AS (
+            SELECT
+                date_bin(b.width, t.timestamp, b.origin) AS bucket,
+                COUNT(*)::bigint AS request_count,
+                COUNT(t.duration_ms)::bigint AS duration_count,
+                COALESCE(SUM(t.duration_ms), 0)::numeric AS duration_sum_ms,
+                MAX(t.duration_ms) AS max_duration_ms,
+                COUNT(*) FILTER (WHERE t.status_code >= 500)::bigint AS error_count,
+                COUNT(*) FILTER (
+                    WHERE t.status_code >= 400 AND t.status_code < 500
+                )::bigint AS client_error_count
+            FROM traces t
+            CROSS JOIN boundaries b
+            WHERE t.host_id = $1
+              AND ($4::text IS NULL OR t.method = $4)
+              AND ($5::text IS NULL OR t.route = $5)
+              AND ($6::text IS NULL OR t.service_name = $6)
+              AND (
+                    (t.timestamp >= b.range_start AND t.timestamp < b.completed_start)
+                    OR (t.timestamp >= b.current_bucket AND t.timestamp < NOW())
+              )
+            GROUP BY 1
+         ),
+         rolled_metrics AS (
+            SELECT
+                date_bin(b.width, r.bucket_start, b.origin) AS bucket,
+                SUM(r.request_count)::bigint AS request_count,
+                SUM(r.duration_count)::bigint AS duration_count,
+                SUM(r.duration_sum_ms)::numeric AS duration_sum_ms,
+                MAX(r.max_duration_ms) AS max_duration_ms,
+                SUM(r.error_count)::bigint AS error_count,
+                SUM(r.client_error_count)::bigint AS client_error_count
+            FROM apm_rollups r
+            CROSS JOIN boundaries b
+            WHERE r.host_id = $1
+              AND ($4::text IS NULL OR r.method = $4)
+              AND ($5::text IS NULL OR r.route = $5)
+              AND ($6::text IS NULL OR r.service_name = $6)
+              AND r.bucket_start >= b.completed_start
+              AND r.bucket_start < b.current_bucket
+            GROUP BY 1
+         ),
+         metric_parts AS (
+            SELECT * FROM raw_metrics
+            UNION ALL
+            SELECT * FROM rolled_metrics
+         ),
+         metrics AS (
+            SELECT
+                bucket,
+                SUM(request_count)::bigint AS request_count,
+                SUM(duration_count)::bigint AS duration_count,
+                SUM(duration_sum_ms)::numeric AS duration_sum_ms,
+                MAX(max_duration_ms) AS max_duration_ms,
+                SUM(error_count)::bigint AS error_count,
+                SUM(client_error_count)::bigint AS client_error_count
+            FROM metric_parts
+            GROUP BY bucket
+         ),
+         raw_histogram AS (
+            SELECT
+                date_bin(b.width, t.timestamp, b.origin) AS bucket,
+                CASE
+                    WHEN t.duration_ms <= 1 THEN '1'
+                    WHEN t.duration_ms <= 5 THEN '5'
+                    WHEN t.duration_ms <= 10 THEN '10'
+                    WHEN t.duration_ms <= 25 THEN '25'
+                    WHEN t.duration_ms <= 50 THEN '50'
+                    WHEN t.duration_ms <= 100 THEN '100'
+                    WHEN t.duration_ms <= 250 THEN '250'
+                    WHEN t.duration_ms <= 500 THEN '500'
+                    WHEN t.duration_ms <= 1000 THEN '1000'
+                    WHEN t.duration_ms <= 2000 THEN '2000'
+                    WHEN t.duration_ms <= 2500 THEN '2500'
+                    WHEN t.duration_ms <= 5000 THEN '5000'
+                    WHEN t.duration_ms <= 10000 THEN '10000'
+                    WHEN t.duration_ms <= 25000 THEN '25000'
+                    ELSE 'overflow'
+                END AS latency_bucket,
+                COUNT(*)::bigint AS bucket_count
+            FROM traces t
+            CROSS JOIN boundaries b
+            WHERE t.host_id = $1
+              AND t.duration_ms IS NOT NULL
+              AND ($4::text IS NULL OR t.method = $4)
+              AND ($5::text IS NULL OR t.route = $5)
+              AND ($6::text IS NULL OR t.service_name = $6)
+              AND (
+                    (t.timestamp >= b.range_start AND t.timestamp < b.completed_start)
+                    OR (t.timestamp >= b.current_bucket AND t.timestamp < NOW())
+              )
+            GROUP BY 1, 2
+         ),
+         rolled_histogram AS (
+            SELECT
+                date_bin(b.width, r.bucket_start, b.origin) AS bucket,
+                h.key AS latency_bucket,
+                SUM(h.value::bigint)::bigint AS bucket_count
+            FROM apm_rollups r
+            CROSS JOIN boundaries b
+            CROSS JOIN LATERAL jsonb_each_text(r.latency_histogram) h
+            WHERE r.host_id = $1
+              AND ($4::text IS NULL OR r.method = $4)
+              AND ($5::text IS NULL OR r.route = $5)
+              AND ($6::text IS NULL OR r.service_name = $6)
+              AND r.bucket_start >= b.completed_start
+              AND r.bucket_start < b.current_bucket
+            GROUP BY 1, 2
+         ),
+         histogram_parts AS (
+            SELECT * FROM raw_histogram
+            UNION ALL
+            SELECT * FROM rolled_histogram
+         ),
+         histogram_counts AS (
+            SELECT bucket, latency_bucket, SUM(bucket_count)::bigint AS bucket_count
+            FROM histogram_parts
+            GROUP BY bucket, latency_bucket
+         ),
+         histograms AS (
+            SELECT bucket,
+                   jsonb_object_agg(latency_bucket, bucket_count) AS latency_histogram
+            FROM histogram_counts
+            GROUP BY bucket
+         )
+         SELECT
+            b.bucket,
+            COALESCE(m.request_count, 0) AS request_count,
+            COALESCE(m.duration_count, 0) AS duration_count,
+            m.duration_sum_ms,
+            m.max_duration_ms,
+            COALESCE(m.error_count, 0) AS error_count,
+            COALESCE(m.client_error_count, 0) AS client_error_count,
+            COALESCE(h.latency_histogram, '{}'::jsonb) AS latency_histogram
+         FROM buckets b
+         LEFT JOIN metrics m ON m.bucket = b.bucket
+         LEFT JOIN histograms h ON h.bucket = b.bucket
+         ORDER BY b.bucket`,
+        [hostId, rangeSeconds, bucketSeconds, method, routePath, service]
+    );
+
+    return result.rows.map((row) => {
+        const histogram = row.latency_histogram || {};
+        const durationCount = toNumber(row.duration_count) || 0;
+        const requestCount = toNumber(row.request_count) || 0;
+        const errorCount = toNumber(row.error_count) || 0;
+        const maxDuration = toNumber(row.max_duration_ms);
+
+        const stats = {
+            request_count: requestCount,
+            avg_duration_ms: durationCount
+                ? Number((toNumber(row.duration_sum_ms) / durationCount).toFixed(1))
+                : null,
+            max_duration_ms: maxDuration,
+            p50_duration_ms: percentileFromHistogram(histogram, durationCount, 0.50, maxDuration),
+            p95_duration_ms: percentileFromHistogram(histogram, durationCount, 0.95, maxDuration),
+            p99_duration_ms: percentileFromHistogram(histogram, durationCount, 0.99, maxDuration),
+            error_count: errorCount,
+            client_error_count: toNumber(row.client_error_count),
+            error_rate: requestCount
+                ? Number((100 * errorCount / requestCount).toFixed(2))
+                : null
+        };
+
+        return {
+            bucket: row.bucket,
+            ...stats,
+            throughput_rpm: Number(((requestCount / bucketSeconds) * 60).toFixed(2))
+        };
+    });
+};
+
+// Long-range charts use completed five-minute rollups; short ranges retain raw traces.
 const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null, service = null) => {
+    if (bucketSeconds === 900 || bucketSeconds === 3600) {
+        return fetchLongRangeTimeSeries(
+            hostId, rangeSeconds, bucketSeconds, route, service
+        );
+    }
 
     const { method = null, route: routePath = null } = route || {};
 
@@ -545,7 +757,6 @@ const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null
 
     return result.rows.map((row) => {
         const stats = normalizeStats(row);
-
         return {
             bucket: row.bucket,
             ...stats,
@@ -554,9 +765,123 @@ const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null
     });
 };
 
+const fetchLongRangeStatusCodes = async (hostId, method, route, rangeSeconds, service) => {
+    const result = await pool.query(
+        `WITH bounds AS (
+            SELECT
+                NOW() - make_interval(secs => $4::double precision) AS range_start,
+                date_bin(
+                    INTERVAL '5 minutes',
+                    NOW() - make_interval(secs => $4::double precision),
+                    TIMESTAMPTZ '2000-01-01 00:00:00+00'
+                ) AS start_bucket,
+                date_bin(
+                    INTERVAL '5 minutes',
+                    NOW(),
+                    TIMESTAMPTZ '2000-01-01 00:00:00+00'
+                ) AS current_bucket
+         ),
+         boundaries AS (
+            SELECT range_start,
+                CASE WHEN start_bucket = range_start
+                     THEN start_bucket
+                     ELSE start_bucket + INTERVAL '5 minutes'
+                END AS completed_start,
+                current_bucket AS completed_end
+            FROM bounds
+         ),
+         raw_status AS (
+            SELECT COALESCE(t.status_code::text, 'null') AS status_key,
+                   COUNT(*)::bigint AS request_count
+            FROM traces t
+            CROSS JOIN boundaries b
+            WHERE t.host_id = $1
+              AND t.method = $2
+              AND t.route = $3
+              AND ($5::text IS NULL OR t.service_name = $5)
+              AND (
+                    (t.timestamp >= b.range_start AND t.timestamp < b.completed_start)
+                    OR (t.timestamp >= b.completed_end AND t.timestamp < NOW())
+              )
+            GROUP BY 1
+         ),
+         rolled_status AS (
+            SELECT s.key AS status_key,
+                   SUM(s.value::bigint)::bigint AS request_count
+            FROM apm_rollups r
+            CROSS JOIN boundaries b
+            CROSS JOIN LATERAL jsonb_each_text(r.status_code_counts) s
+            WHERE r.host_id = $1
+              AND r.method = $2
+              AND r.route = $3
+              AND ($5::text IS NULL OR r.service_name = $5)
+              AND r.bucket_start >= b.completed_start
+              AND r.bucket_start < b.completed_end
+            GROUP BY s.key
+         ),
+         parts AS (
+            SELECT * FROM raw_status
+            UNION ALL
+            SELECT * FROM rolled_status
+         )
+         SELECT status_key, SUM(request_count)::bigint AS request_count
+         FROM parts
+         GROUP BY status_key
+         ORDER BY CASE WHEN status_key = 'null' THEN 1 ELSE 0 END,
+                  CASE WHEN status_key = 'null' THEN NULL ELSE status_key::integer END`,
+        [hostId, method, route, rangeSeconds, service]
+    );
+
+    return result.rows.map((row) => ({
+        status_code: row.status_key === "null" ? null : Number(row.status_key),
+        request_count: toNumber(row.request_count)
+    }));
+};
+
+
 // Everything the route drill-down shows: stats, a status-code breakdown and
 // the route's own time series.
+
 const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSeconds, service = null) => {
+    if (bucketSeconds === 900 || bucketSeconds === 3600) {
+        const [rows, statuses, points] = await Promise.all([
+            fetchLongRangeAggregates(hostId, rangeSeconds, service),
+            fetchLongRangeStatusCodes(hostId, method, route, rangeSeconds, service),
+            fetchTimeSeries(hostId, rangeSeconds, bucketSeconds, { method, route }, service)
+        ]);
+
+        const row = rows.find((item) => item.method === method && item.route === route);
+        const histogram = row?.latency_histogram || {};
+        const durationCount = toNumber(row?.duration_count) || 0;
+        const requestCount = toNumber(row?.request_count) || 0;
+        const errorCount = toNumber(row?.error_count) || 0;
+        const maxDuration = toNumber(row?.max_duration_ms);
+
+        const summary = {
+            request_count: requestCount,
+            avg_duration_ms: durationCount
+                ? Number((toNumber(row.duration_sum_ms) / durationCount).toFixed(1))
+                : null,
+            max_duration_ms: maxDuration,
+            p50_duration_ms: percentileFromHistogram(histogram, durationCount, 0.50, maxDuration),
+            p95_duration_ms: percentileFromHistogram(histogram, durationCount, 0.95, maxDuration),
+            p99_duration_ms: percentileFromHistogram(histogram, durationCount, 0.99, maxDuration),
+            error_count: errorCount,
+            client_error_count: toNumber(row?.client_error_count) ?? 0,
+            error_rate: requestCount
+                ? Number((100 * errorCount / requestCount).toFixed(2))
+                : null
+        };
+
+        return {
+            method,
+            route,
+            ...summary,
+            throughput_rpm: Number(((requestCount / rangeSeconds) * 60).toFixed(2)),
+            status_codes: statuses,
+            points
+        };
+    }
 
     const [stats, statuses, points] = await Promise.all([
         pool.query(
