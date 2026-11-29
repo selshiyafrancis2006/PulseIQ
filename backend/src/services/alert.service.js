@@ -214,7 +214,6 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
     }
 }
 
-
 async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
     const result = await pool.query(`
         SELECT a.*
