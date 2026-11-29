@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const {
+    getServices,
     getTraces,
     getRouteSummary,
     getOverview,
@@ -9,6 +10,7 @@ const {
     getRouteDetail
 } = require('../controllers/apm.controller');
 
+router.get('/services', getServices);
 router.get('/traces', getTraces);
 router.get('/traces/summary', getRouteSummary);
 router.get('/traces/overview', getOverview);

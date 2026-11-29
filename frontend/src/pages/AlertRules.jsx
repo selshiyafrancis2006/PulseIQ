@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import AlertRuleCard from '../components/alertRules/AlertRuleCard';
 import AlertRuleForm from '../components/alertRules/AlertRuleForm';
+import ApmRuleForm from '../components/alertRules/ApmRuleForm';
 import AlertRulesStats from '../components/alertRules/AlertRulesStats';
 import AlertFilters from "../components/alertRules/AlertFilters";
 import AlertSummary from "../components/alertRules/AlertSummary";
@@ -23,6 +24,7 @@ export default function AlertRules() {
   const [sortBy, setSortBy] = useState("metric");
   const [severity, setSeverity] = useState("all");
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showApmCreateForm, setShowApmCreateForm] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState(null);
   const [pageError, setPageError] = useState("");
 
@@ -124,12 +126,25 @@ export default function AlertRules() {
           type="button"
           onClick={() => {
             setEditingRuleId(null);
+            setShowApmCreateForm(false);
             setShowCreateForm((current) => !current);
             setPageError("");
           }}
           className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
         >
           {showCreateForm ? "Close Form" : "+ Create Rule"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingRuleId(null);
+            setShowCreateForm(false);
+            setShowApmCreateForm((current) => !current);
+            setPageError("");
+          }}
+          className="px-5 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-950 font-semibold"
+        >
+          {showApmCreateForm ? "Close APM Form" : "+ Create APM Rule"}
         </button>
       </div>
 
@@ -139,6 +154,19 @@ export default function AlertRules() {
             hosts={hosts}
             onSave={handleCreateRule}
             onCancel={() => setShowCreateForm(false)}
+          />
+        </div>
+      )}
+
+      {showApmCreateForm && (
+        <div className="mb-6">
+          <ApmRuleForm
+            onCreated={(created) => {
+              setAlertRules((prev) => [...prev, created]);
+              setShowApmCreateForm(false);
+              setPageError("");
+            }}
+            onCancel={() => setShowApmCreateForm(false)}
           />
         </div>
       )}
@@ -199,6 +227,7 @@ export default function AlertRules() {
               setAlertRules={setAlertRules}
               onEdit={() => {
                 setShowCreateForm(false);
+                setShowApmCreateForm(false);
                 setEditingRuleId(rule.id);
               }}
               onDelete={() => handleDeleteRule(rule.id)}

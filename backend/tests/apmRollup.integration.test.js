@@ -1,4 +1,4 @@
-const {
+﻿const {
     app,
     pool,
     request,
@@ -48,7 +48,7 @@ describe('APM five-minute rollup', () => {
 
         await pool.query(
             `INSERT INTO traces
-                (host_id, method, route, service, status_code, duration_ms, timestamp)
+                (host_id, method, route, service_name, status_code, duration_ms, timestamp)
              VALUES
                 ($1, 'GET', '/orders', NULL, 200, 100, $2::timestamptz + INTERVAL '10 seconds'),
                 ($1, 'GET', '/orders', NULL, 500, NULL, $2::timestamptz + INTERVAL '20 seconds'),
@@ -60,12 +60,12 @@ describe('APM five-minute rollup', () => {
         await rollupApm5Minute(pool, range);
 
         let result = await pool.query(
-            `SELECT service, request_count, duration_count,
+            `SELECT service_name AS service, request_count, duration_count,
                     duration_sum_ms, max_duration_ms,
                     error_count, client_error_count, latency_histogram
              FROM apm_rollups
              WHERE host_id = $1 AND bucket_start = $2
-             ORDER BY service NULLS FIRST`,
+             ORDER BY service_name NULLS FIRST`,
             [hostId, bucketStart]
         );
 
@@ -74,7 +74,7 @@ describe('APM five-minute rollup', () => {
         const [unassigned, billing, checkout] = result.rows;
 
         expect(unassigned).toMatchObject({
-            service: null,
+            service: 'apm-rollup-test-host',
             request_count: '2',
             duration_count: '1',
             duration_sum_ms: '100',
@@ -104,7 +104,7 @@ describe('APM five-minute rollup', () => {
 
         result = await pool.query(
             `SELECT request_count FROM apm_rollups
-             WHERE host_id = $1 AND service IS NULL`,
+             WHERE host_id = $1 AND service_name = 'apm-rollup-test-host'`,
             [hostId]
         );
 
@@ -113,7 +113,7 @@ describe('APM five-minute rollup', () => {
         // A late trace in the same bucket must update the existing row.
         await pool.query(
             `INSERT INTO traces
-                (host_id, method, route, service, status_code, duration_ms, timestamp)
+                (host_id, method, route, service_name, status_code, duration_ms, timestamp)
              VALUES ($1, 'GET', '/orders', NULL, 200, 5,
                      $2::timestamptz + INTERVAL '50 seconds')`,
             [hostId, bucketStart]
@@ -124,7 +124,7 @@ describe('APM five-minute rollup', () => {
         result = await pool.query(
             `SELECT request_count, duration_count, latency_histogram
              FROM apm_rollups
-             WHERE host_id = $1 AND service IS NULL`,
+             WHERE host_id = $1 AND service_name = 'apm-rollup-test-host'`,
             [hostId]
         );
 

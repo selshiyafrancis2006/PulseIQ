@@ -7,6 +7,8 @@ import ApmOverviewCards from '../components/apm/ApmOverviewCards'
 import ApmTimeSeriesCharts from '../components/apm/ApmTimeSeriesCharts'
 import ApmRequestsTable from '../components/apm/ApmRequestsTable'
 import ApmRouteDetail from '../components/apm/ApmRouteDetail'
+import ApmServiceSelector from '../components/apm/ApmServiceSelector'
+import ApmServicesTable from '../components/apm/ApmServicesTable'
 import {
   DEFAULT_APM_RANGE,
   formatMs,
@@ -26,14 +28,32 @@ export default function Apm() {
   const activeRoute =
     openRoute && openRoute.hostId === selectedHostId ? openRoute : null
 
+  // The service the page is filtered to ('' = all). Tagged with its host so
+  // switching hosts clears it: another host has different services.
+  const [serviceChoice, setServiceChoice] = useState(null)
+  const service =
+    serviceChoice && serviceChoice.hostId === selectedHostId ? serviceChoice.service : ''
+
+  const chooseService = (name) => {
+    setServiceChoice({ hostId: selectedHostId, service: name })
+    setOpenRoute(null)
+  }
+
+  // Services seen on this host in the range (for the selector and the
+  // Services table). Tagged like `data` so a slow answer for another host or
+  // range is ignored.
+  const [servicesData, setServicesData] = useState(null)
+
   // Everything the page shows, tagged with the host and range it was loaded
   // for. If the tag does not match the current selection the data is stale
   // (a slow response from before the person switched), so it is not shown.
   const [data, setData] = useState(null)
 
   const rangeConfig = getApmRange(range)
-  const selectionKey = `${selectedHostId}:${range}`
+  const selectionKey = `${selectedHostId}:${range}:${service}`
   const ready = data !== null && data.key === selectionKey
+  const services =
+    servicesData && servicesData.key === `${selectedHostId}:${range}` ? servicesData.items : []
 
   useEffect(() => {
 
@@ -43,7 +63,54 @@ export default function Apm() {
 
     let ignore = false
     const key = `${selectedHostId}:${range}`
+
+    const fetchServices = async () => {
+
+      try {
+
+        const res = await api.get('/apm/services', {
+          params: { host_id: selectedHostId, range }
+        })
+
+        if (ignore) return
+
+        const items = Array.isArray(res.data?.services) ? res.data.services : []
+
+        setServicesData({ key, items })
+
+      } catch (err) {
+
+        // The service list is a convenience; the rest of the page still works.
+        console.error('Failed to fetch APM services:', err)
+
+      }
+
+    }
+
+    fetchServices()
+
+    const interval = setInterval(fetchServices, getApmRange(range).refreshMs)
+
+    return () => {
+      ignore = true
+      clearInterval(interval)
+    }
+
+  }, [selectedHostId, range])
+
+  useEffect(() => {
+
+    if (!selectedHostId) {
+      return
+    }
+
+    let ignore = false
+    const key = `${selectedHostId}:${range}:${service}`
     const params = { host_id: selectedHostId, range }
+
+    if (service) {
+      params.service = service
+    }
 
     const fetchData = async () => {
 
@@ -94,7 +161,7 @@ export default function Apm() {
       clearInterval(interval)
     }
 
-  }, [selectedHostId, range])
+  }, [selectedHostId, range, service])
 
   const summary = ready ? data.summary : []
 
@@ -106,12 +173,18 @@ export default function Apm() {
         <div>
           <h1 className="text-3xl font-bold">APM</h1>
           <p className="mt-2 text-gray-400">
-            Request latency, throughput and error rate, over {rangeConfig.description}.
+            Request latency, throughput and error rate{service ? ` for ${service}` : ''}, over {rangeConfig.description}.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <ApmRangeSelector value={range} onChange={setRange} />
+
+          <ApmServiceSelector
+            services={services}
+            value={service}
+            onChange={chooseService}
+          />
 
           <HostSelector
             hosts={hosts}
@@ -127,6 +200,7 @@ export default function Apm() {
           method={activeRoute.method}
           route={activeRoute.route}
           range={range}
+          service={service}
           onClose={() => setOpenRoute(null)}
         />
       ) : (
@@ -136,6 +210,13 @@ export default function Apm() {
 
           {/* TIME SERIES */}
           {ready && <ApmTimeSeriesCharts points={data.series} range={range} />}
+
+          {/* SERVICES */}
+          <ApmServicesTable
+            services={services}
+            selectedService={service}
+            onSelect={chooseService}
+          />
 
           {/* ROUTE SUMMARY */}
           <div className="
@@ -216,9 +297,10 @@ export default function Apm() {
           {/* REQUESTS: latest, slowest and failing, with filters and paging */}
           {selectedHostId && (
             <ApmRequestsTable
-              key={selectedHostId}
+              key={`${selectedHostId}:${service}`}
               hostId={selectedHostId}
               range={range}
+              service={service}
             />
           )}
         </>

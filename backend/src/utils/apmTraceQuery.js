@@ -22,6 +22,28 @@ const parseInteger = (value, { min, max }) => {
     return number >= min && number <= max ? number : null;
 };
 
+const MAX_SERVICE_LENGTH = 100;
+
+// Optional ?service= filter, shared by every APM endpoint. Returns
+// { value } (null when absent) or { error }. Repeated keys arrive as arrays
+// and are rejected.
+function parseServiceParam(raw) {
+    if (isBlank(raw)) {
+        return { value: null };
+    }
+
+    if (
+        typeof raw !== 'string' ||
+        raw.trim().length === 0 ||
+        raw.length > MAX_SERVICE_LENGTH ||
+        CONTROL_CHARS.test(raw)
+    ) {
+        return { error: `service must be at most ${MAX_SERVICE_LENGTH} characters` };
+    }
+
+    return { value: raw.trim() };
+}
+
 // Validates the query string of the requests list and the route drill-down.
 // Returns { error } or { value }. Never throws, never trusts types: Express
 // hands back arrays for repeated keys (?method=GET&method=POST).
@@ -33,7 +55,15 @@ function parseTraceQuery(query, { requireRoute = false } = {}) {
         return { error: 'range must be one of: 15m, 1h, 6h, 24h, 7d' };
     }
 
-    const value = { range, method: null, route: null, status: null, minDurationMs: null };
+    const value = { range, method: null, route: null, status: null, minDurationMs: null, service: null };
+
+    const service = parseServiceParam(query.service);
+
+    if (service.error) {
+        return { error: service.error };
+    }
+
+    value.service = service.value;
 
     if (!isBlank(query.method)) {
         if (typeof query.method !== 'string' || !/^[A-Za-z]{1,10}$/.test(query.method)) {
@@ -114,6 +144,7 @@ function parseTraceQuery(query, { requireRoute = false } = {}) {
 
 module.exports = {
     parseTraceQuery,
+    parseServiceParam,
     STATUS_FILTERS,
     SORTS,
     DEFAULT_PAGE_SIZE,

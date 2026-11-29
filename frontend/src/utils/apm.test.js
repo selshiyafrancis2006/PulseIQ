@@ -21,10 +21,10 @@ describe('apm utils', () => {
   })
 
   test('shows a dash, not zero, when there is no value', () => {
-    expect(formatMs(null)).toBe('â€”')
-    expect(formatMs(undefined)).toBe('â€”')
-    expect(formatPercent(null)).toBe('â€”')
-    expect(formatThroughput(null)).toBe('â€”')
+    expect(formatMs(null)).toBe('\u2014')
+    expect(formatMs(undefined)).toBe('\u2014')
+    expect(formatPercent(null)).toBe('\u2014')
+    expect(formatThroughput(null)).toBe('\u2014')
   })
 
   test('formats real values, including zero', () => {

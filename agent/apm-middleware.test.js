@@ -86,8 +86,12 @@ function serverAccepts(trace) {
 
     if (typeof trace.timestamp !== 'string' || Number.isNaN(Date.parse(trace.timestamp))) return false;
 
-    if (trace.service !== undefined && trace.service !== null) {
-        if (typeof trace.service !== 'string' || trace.service.trim().length > 100 || !noControl(trace.service)) return false;
+    for (const [field, max] of [['service_name', 100], ['environment', 50], ['service_version', 50]]) {
+        const value = trace[field];
+
+        if (value !== undefined && value !== null) {
+            if (typeof value !== 'string' || value.trim().length > max || !noControl(value)) return false;
+        }
     }
 
     return true;
@@ -399,10 +403,10 @@ test('a normal finish followed by close is reported once, with the real status',
 
 test('adds the service name to every trace, trimmed and capped at 100 characters', async () => {
     const trimmed = await collect({ serviceName: '  checkout-api  ' }, [{}]);
-    assert.equal(trimmed[0].service, 'checkout-api');
+    assert.equal(trimmed[0].service_name, 'checkout-api');
 
     const capped = await collect({ serviceName: 'x'.repeat(150) }, [{}]);
-    assert.equal(capped[0].service.length, 100);
+    assert.equal(capped[0].service_name.length, 100);
 });
 
 test('reads the service name from PULSEIQ_SERVICE_NAME when no option is given', async () => {
@@ -411,7 +415,7 @@ test('reads the service name from PULSEIQ_SERVICE_NAME when no option is given',
 
     try {
         const traces = await collect({}, [{}]);
-        assert.equal(traces[0].service, 'billing-worker');
+        assert.equal(traces[0].service_name, 'billing-worker');
     } finally {
         if (original === undefined) delete process.env.PULSEIQ_SERVICE_NAME;
         else process.env.PULSEIQ_SERVICE_NAME = original;
@@ -424,7 +428,7 @@ test('omits the service field when no service name is configured', async () => {
 
     try {
         const traces = await collect({}, [{}]);
-        assert.equal('service' in traces[0], false);
+        assert.equal('service_name' in traces[0], false);
     } finally {
         if (original !== undefined) process.env.PULSEIQ_SERVICE_NAME = original;
     }
@@ -532,8 +536,49 @@ test('default transport POSTs the batch to /api/agent/traces/batch with the API 
         assert.equal(received[0].apiKey, 'real-key');
         assert.equal(received[0].body.traces.length, 2);
         assert.equal(received[0].body.traces[0].route, '/api/orders/:id');
-        assert.equal(received[0].body.traces[0].service, 'orders');
+        assert.equal(received[0].body.traces[0].service_name, 'orders');
     } finally {
         await new Promise((resolve) => server.close(resolve));
     }
+});
+
+// ---- Service model: environment and version --------------------------------
+
+test('adds environment and version to every trace, trimmed and capped at 50 characters', async () => {
+    const traces = await collect(
+        { serviceName: 'orders', environment: '  production  ', version: `v${'1'.repeat(80)}` },
+        [{}]
+    );
+
+    assert.equal(traces[0].service_name, 'orders');
+    assert.equal(traces[0].environment, 'production');
+    assert.equal(traces[0].service_version.length, 50);
+});
+
+test('reads environment and version from PULSEIQ_ENVIRONMENT and PULSEIQ_SERVICE_VERSION', async () => {
+    const saved = {
+        env: process.env.PULSEIQ_ENVIRONMENT,
+        version: process.env.PULSEIQ_SERVICE_VERSION
+    };
+    process.env.PULSEIQ_ENVIRONMENT = 'staging';
+    process.env.PULSEIQ_SERVICE_VERSION = '2.0.1';
+
+    try {
+        const traces = await collect({}, [{}]);
+        assert.equal(traces[0].environment, 'staging');
+        assert.equal(traces[0].service_version, '2.0.1');
+    } finally {
+        if (saved.env === undefined) delete process.env.PULSEIQ_ENVIRONMENT;
+        else process.env.PULSEIQ_ENVIRONMENT = saved.env;
+
+        if (saved.version === undefined) delete process.env.PULSEIQ_SERVICE_VERSION;
+        else process.env.PULSEIQ_SERVICE_VERSION = saved.version;
+    }
+});
+
+test('omits environment and version when they are not configured', async () => {
+    const traces = await collect({}, [{}]);
+
+    assert.equal('environment' in traces[0], false);
+    assert.equal('service_version' in traces[0], false);
 });

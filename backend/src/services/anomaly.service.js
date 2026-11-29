@@ -13,7 +13,7 @@ const verifyHostOwnership = async (hostId, userId) => {
 const fetchAnomalies = async (hostId, limit = 50) => {
 
     const result = await pool.query(
-        `SELECT id, metric_name, value, baseline_mean, baseline_stddev, deviation_score, timestamp
+        `SELECT id, metric_name, value, baseline_mean, baseline_stddev, deviation_score, timestamp, service_name, route
          FROM anomalies
          WHERE host_id = $1
          ORDER BY timestamp DESC

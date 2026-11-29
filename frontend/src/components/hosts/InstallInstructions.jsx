@@ -48,6 +48,10 @@ function buildCommands(apiKey) {
       'app.use(pulseiqApm({',
       `  backendUrl: '${url}',`,
       `  apiKey: '${apiKey}',`,
+      "  // Optional: tag traces with the service, environment and version",
+      "  // serviceName: 'checkout-api',",
+      "  // environment: 'production',",
+      "  // version: '1.0.0',",
       '}))',
     ].join('\n'),
   }

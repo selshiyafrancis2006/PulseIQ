@@ -7,11 +7,11 @@ import ApmRequestsTable from './ApmRequestsTable'
 
 // Drill-down for one method + route: its own stats, status codes, charts and
 // requests.
-export default function ApmRouteDetail({ hostId, method, route, range, onClose }) {
+export default function ApmRouteDetail({ hostId, method, route, range, service = '', onClose }) {
 
   const [data, setData] = useState(null)
 
-  const key = `${hostId}:${method}:${route}:${range}`
+  const key = `${hostId}:${method}:${route}:${range}:${service}`
   const ready = data !== null && data.key === key
   const rangeConfig = getApmRange(range)
 
@@ -19,6 +19,10 @@ export default function ApmRouteDetail({ hostId, method, route, range, onClose }
 
     let ignore = false
     const params = { host_id: hostId, method, route, range }
+
+    if (service) {
+      params.service = service
+    }
 
     const load = async () => {
 
@@ -55,7 +59,7 @@ export default function ApmRouteDetail({ hostId, method, route, range, onClose }
       clearInterval(interval)
     }
 
-  }, [hostId, method, route, range, key, rangeConfig.refreshMs])
+  }, [hostId, method, route, range, service, key, rangeConfig.refreshMs])
 
   const detail = ready ? data.detail : null
 
@@ -120,6 +124,7 @@ export default function ApmRouteDetail({ hostId, method, route, range, onClose }
       <ApmRequestsTable
         hostId={hostId}
         range={range}
+        service={service}
         fixedMethod={method}
         fixedRoute={route}
         title="Requests for this route"

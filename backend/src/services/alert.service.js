@@ -235,7 +235,11 @@ async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
         severity: alert.severity || getAlertSeverity(alert.metric_name, alert.metric_value),
         timestamp: alert.timestamp,
         acknowledged_at: alert.acknowledged_at,
-        acknowledged_by: alert.acknowledged_by
+        acknowledged_by: alert.acknowledged_by,
+        rule_id: alert.rule_id ?? null,
+        service_name: alert.service_name ?? null,
+        route: alert.route ?? null,
+        resolved_at: alert.resolved_at ?? null
     }));
 }
 

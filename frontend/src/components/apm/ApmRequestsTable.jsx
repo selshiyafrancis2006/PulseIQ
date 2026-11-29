@@ -65,6 +65,7 @@ function SortHeader({ column, label, filters, onSort }) {
 export default function ApmRequestsTable({
   hostId,
   range,
+  service = '',
   fixedMethod = '',
   fixedRoute = '',
   title = 'Requests'
@@ -93,6 +94,7 @@ export default function ApmRequestsTable({
       order: filters.order
     }
 
+    if (service) built.service = service
     if (method) built.method = method
     if (route) built.route = route
     if (filters.status) built.status = filters.status
@@ -100,7 +102,7 @@ export default function ApmRequestsTable({
 
     return built
 
-  }, [hostId, range, filters, pinned, fixedMethod, fixedRoute])
+  }, [hostId, range, service, filters, pinned, fixedMethod, fixedRoute])
 
   const key = JSON.stringify(params)
 

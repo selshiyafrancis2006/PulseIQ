@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS alert_rules (
   threshold FLOAT NOT NULL,
   duration INTEGER DEFAULT 1,
   is_active BOOLEAN DEFAULT true,
+  is_default BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -484,6 +485,9 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_monitors_user ON monitors (user_id);
 
 ALTER TABLE alert_rules
+  ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE alert_rules
   ADD COLUMN IF NOT EXISTS user_id INTEGER
   REFERENCES users(id) ON DELETE CASCADE;
 
@@ -537,7 +541,37 @@ CREATE INDEX IF NOT EXISTS idx_traces_host_timestamp
   ON traces (host_id, timestamp DESC);
 
 ALTER TABLE traces
-  ADD COLUMN IF NOT EXISTS service VARCHAR(100);
+  ADD COLUMN IF NOT EXISTS service_name VARCHAR(100),
+  ADD COLUMN IF NOT EXISTS environment VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS service_version VARCHAR(50);
+
+CREATE OR REPLACE FUNCTION set_trace_service_name() RETURNS trigger AS $$
+BEGIN
+  IF NEW.service_name IS NULL OR btrim(NEW.service_name) = '' THEN
+    SELECT left(h.name, 100) INTO NEW.service_name
+    FROM hosts h
+    WHERE h.id = NEW.host_id;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_traces_service_name ON traces;
+
+CREATE TRIGGER trg_traces_service_name
+BEFORE INSERT ON traces
+FOR EACH ROW
+EXECUTE PROCEDURE set_trace_service_name();
+
+UPDATE traces t
+SET service_name = left(h.name, 100)
+FROM hosts h
+WHERE h.id = t.host_id
+  AND (t.service_name IS NULL OR btrim(t.service_name) = '');
+
+CREATE INDEX IF NOT EXISTS idx_traces_host_service_timestamp
+  ON traces (host_id, service_name, timestamp DESC);
 
 CREATE INDEX IF NOT EXISTS idx_traces_host_route_timestamp
   ON traces (host_id, route, timestamp DESC);
@@ -548,7 +582,9 @@ CREATE TABLE IF NOT EXISTS apm_rollups (
   bucket_start TIMESTAMPTZ NOT NULL,
   method VARCHAR(10) NOT NULL,
   route VARCHAR(255) NOT NULL,
-    service VARCHAR(100),
+  service_name VARCHAR(100),
+  environment VARCHAR(50),
+  service_version VARCHAR(50),
   request_count BIGINT NOT NULL DEFAULT 0,
   duration_count BIGINT NOT NULL DEFAULT 0,
   duration_sum_ms BIGINT NOT NULL DEFAULT 0,
@@ -558,7 +594,7 @@ CREATE TABLE IF NOT EXISTS apm_rollups (
   latency_histogram JSONB NOT NULL DEFAULT '{}'::jsonb,
   CONSTRAINT apm_rollups_histogram_object
     CHECK (jsonb_typeof(latency_histogram) = 'object'),
-  CONSTRAINT uq_apm_rollups_bucket UNIQUE NULLS NOT DISTINCT (host_id, bucket_start, method, route, service)
+  CONSTRAINT uq_apm_rollups_bucket UNIQUE NULLS NOT DISTINCT (host_id, bucket_start, method, route, service_name)
 );
 
 CREATE INDEX IF NOT EXISTS idx_apm_rollups_host_bucket

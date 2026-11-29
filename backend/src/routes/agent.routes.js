@@ -551,7 +551,7 @@ router.post('/traces', authenticateAgent, async (req, res) => {
             return res.status(400).json({ error: 'Invalid trace payload' });
         }
 
-        const { method, route, status_code, duration_ms, service } = body;
+        const { method, route, status_code, duration_ms } = body;
 
         if (
             typeof method !== 'string' ||
@@ -591,16 +591,21 @@ router.post('/traces', authenticateAgent, async (req, res) => {
             return res.status(400).json({ error: 'Invalid duration_ms' });
         }
 
-        const serviceProblem = validateService(service);
+        const serviceProblem = validateServiceFields(body);
 
         if (serviceProblem) {
             return res.status(400).json({ error: serviceProblem });
         }
 
+        const labels = normalizeServiceFields(body);
+
+        // An empty service_name is filled with the host's name by the
+        // traces insert trigger.
         const result = await pool.query(
             `INSERT INTO traces
-                (host_id, method, route, status_code, duration_ms, service)
-             VALUES ($1, $2, $3, $4, $5, $6)
+                (host_id, method, route, status_code, duration_ms,
+                 service_name, environment, service_version)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              RETURNING *`,
             [
                 req.agentHost.id,
@@ -608,7 +613,9 @@ router.post('/traces', authenticateAgent, async (req, res) => {
                 route.trim(),
                 status_code ?? null,
                 duration_ms ?? null,
-                normalizeService(service)
+                labels.service_name,
+                labels.environment,
+                labels.service_version
             ]
         );
 
@@ -626,27 +633,61 @@ const MAX_TRACE_BATCH_SIZE = 100;
 const TRACE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const TRACE_MAX_FUTURE_MS = 60 * 1000;
 
-function validateService(service) {
-    if (service === undefined || service === null) {
-        return null;
-    }
+// Service model fields. All are optional; max lengths match the traces columns.
+const SERVICE_FIELD_LIMITS = {
+    service_name: 100,
+    environment: 50,
+    service_version: 50
+};
 
-    if (
-        typeof service !== 'string' ||
-        service.trim().length > 100 ||
-        /[\x00-\x1F\x7F]/.test(service)
-    ) {
-        return 'Invalid service';
+// Older middleware versions send the name as `service`.
+function readServiceFields(source) {
+    return {
+        service_name: source.service_name !== undefined
+            ? source.service_name
+            : source.service,
+        environment: source.environment,
+        service_version: source.service_version
+    };
+}
+
+function validateServiceFields(source) {
+    const fields = readServiceFields(source);
+
+    for (const [field, max] of Object.entries(SERVICE_FIELD_LIMITS)) {
+        const value = fields[field];
+
+        if (value === undefined || value === null) {
+            continue;
+        }
+
+        if (
+            typeof value !== 'string' ||
+            value.trim().length > max ||
+            /[\x00-\x1F\x7F]/.test(value)
+        ) {
+            return `Invalid ${field}`;
+        }
     }
 
     return null;
 }
 
-// Optional field: an empty or missing service is stored as NULL.
-function normalizeService(service) {
-    return typeof service === 'string' && service.trim()
-        ? service.trim()
-        : null;
+// An empty or missing value is stored as NULL (service_name then falls back
+// to the host's name in the database).
+function normalizeServiceFields(source) {
+    const fields = readServiceFields(source);
+    const result = {};
+
+    for (const field of Object.keys(SERVICE_FIELD_LIMITS)) {
+        const value = fields[field];
+
+        result[field] = typeof value === 'string' && value.trim()
+            ? value.trim()
+            : null;
+    }
+
+    return result;
 }
 
 function validateTraceInput(trace) {
@@ -654,7 +695,7 @@ function validateTraceInput(trace) {
         return 'Invalid trace payload';
     }
 
-    const { method, route, status_code, duration_ms, timestamp, service } = trace;
+    const { method, route, status_code, duration_ms, timestamp } = trace;
 
     if (
         typeof method !== 'string' ||
@@ -702,7 +743,7 @@ function validateTraceInput(trace) {
         return 'Invalid timestamp';
     }
 
-    return validateService(service);
+    return validateServiceFields(trace);
 }
 
 // Batched traces are buffered by the client before sending, so they may carry
@@ -766,7 +807,9 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
             const statusCodes = [];
             const durations = [];
             const timestamps = [];
-            const services = [];
+            const serviceNames = [];
+            const environments = [];
+            const serviceVersions = [];
 
             for (const trace of acceptedTraces) {
                 methods.push(trace.method.trim().toUpperCase());
@@ -774,21 +817,30 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
                 statusCodes.push(trace.status_code ?? null);
                 durations.push(trace.duration_ms ?? null);
                 timestamps.push(resolveTraceTimestamp(trace.timestamp, now));
-                services.push(normalizeService(trace.service));
+
+                const labels = normalizeServiceFields(trace);
+                serviceNames.push(labels.service_name);
+                environments.push(labels.environment);
+                serviceVersions.push(labels.service_version);
             }
 
             await pool.query(
                 `INSERT INTO traces
-                    (host_id, method, route, status_code, duration_ms, timestamp, service)
-                 SELECT $1::int, t.method, t.route, t.status_code, t.duration_ms, t.ts, t.service
+                    (host_id, method, route, status_code, duration_ms, timestamp,
+                     service_name, environment, service_version)
+                 SELECT $1::int, t.method, t.route, t.status_code, t.duration_ms, t.ts,
+                        t.service_name, t.environment, t.service_version
                  FROM unnest(
                     $2::varchar[],
                     $3::varchar[],
                     $4::int[],
                     $5::int[],
                     $6::timestamptz[],
-                    $7::varchar[]
-                 ) AS t(method, route, status_code, duration_ms, ts, service)`,
+                    $7::varchar[],
+                    $8::varchar[],
+                    $9::varchar[]
+                 ) AS t(method, route, status_code, duration_ms, ts,
+                        service_name, environment, service_version)`,
                 [
                     req.agentHost.id,
                     methods,
@@ -796,7 +848,9 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
                     statusCodes,
                     durations,
                     timestamps,
-                    services
+                    serviceNames,
+                    environments,
+                    serviceVersions
                 ]
             );
         }

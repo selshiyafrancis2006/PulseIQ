@@ -1,18 +1,42 @@
-const cron = require('node-cron');
-const { runApmAlertCheck } = require('../services/apmAlert.service');
+﻿const cron = require('node-cron');
+const { runApmAlertCheck: runLegacyApmAlertCheck } = require('../services/apmAlert.service');
+const {
+    evaluateApmRules,
+    detectApmAnomalies
+} = require('../services/apmAlerting.service');
 
 async function runApmAlertJob() {
+    // Preserve Phase 3 APM alert evaluation.
     try {
-        await runApmAlertCheck();
+        await runLegacyApmAlertCheck();
     } catch (err) {
-        console.error('APM alert check failed:', err);
+        console.error('Legacy APM alert check failed:', err);
+    }
+
+    // Run Phase 4 rule evaluation.
+    try {
+        const summary = await evaluateApmRules();
+
+        if (summary.fired || summary.recovered || summary.errors) {
+            console.log('APM alert evaluation:', summary);
+        }
+    } catch (err) {
+        console.error('APM alert evaluation failed:', err);
+    }
+
+    // Run Phase 4 anomaly detection.
+    try {
+        const flagged = await detectApmAnomalies();
+
+        if (flagged > 0) {
+            console.log(`APM latency anomalies flagged: ${flagged}`);
+        }
+    } catch (err) {
+        console.error('APM anomaly detection failed:', err);
     }
 }
 
-// Every minute. A rule's `duration` is counted in these evaluations, so
-// duration = 3 means "breaching for 3 consecutive minutes".
+// One APM evaluation schedule, every minute.
 cron.schedule('* * * * *', runApmAlertJob, { noOverlap: true });
 
-module.exports = {
-    runApmAlertJob
-};
+module.exports = { runApmAlertJob };

@@ -42,6 +42,32 @@ the backend is slow or down, the trace is dropped and a message is logged.
 `/widgets/1` and `/widgets/2` aggregate into one row. A request that matches no
 route is reported with its raw URL.
 
+### Services, environments and versions
+
+Every trace belongs to a **service**. By default that is the host's name, so a
+host with one app needs no configuration. To run several apps on one host, or to
+tell production from staging, tag the traces:
+
+```js
+app.use(pulseiqApm({
+  serviceName: 'checkout-api',  // or PULSEIQ_SERVICE_NAME  (max 100 characters)
+  environment: 'production',    // or PULSEIQ_ENVIRONMENT   (max 50 characters)
+  version: '1.4.2',             // or PULSEIQ_SERVICE_VERSION (max 50 characters)
+}))
+```
+
+All three are optional. They are sent as `service_name`, `environment` and
+`service_version` on each trace. Older middleware that sends `service` is still
+accepted as an alias for `service_name`.
+
+Existing databases need the migration once (it renames `traces.service` to
+`service_name`, adds the other columns, fills in the host name for old traces
+and adds an index). It is safe to re-run:
+
+```bash
+psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261127_apm_service_model.sql
+```
+
 ## 2. Read the data
 
 All read endpoints need a user JWT (`Authorization: Bearer <token>`) and a
@@ -50,10 +76,29 @@ that is not yours (or does not exist) gives `404`.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| GET | `/api/apm/services?host_id=&range=` | Per-service health. `host_id` is optional; without it every host you own is included, one row per host and service |
 | GET | `/api/apm/traces?host_id=` | The 100 most recent traces, newest first |
 | GET | `/api/apm/traces/summary?host_id=&range=` | Per method + route aggregates for a time range |
 
-**Trace fields:** `id`, `method`, `route`, `status_code`, `duration_ms`, `timestamp`.
+Every endpoint except `/services` also accepts an optional `service` (up to 100
+characters) that limits the result to that service. A service with no traces in
+the range gives an empty result, not an error.
+
+**Trace fields:** `id`, `method`, `route`, `status_code`, `duration_ms`, `timestamp`,
+`service_name`, `environment`, `service_version`.
+
+**Service fields** (`/api/apm/services`): `host_id`, `host_name`, `service_name`,
+`environments`, `version` (the most recent one seen), `last_seen`, the same
+`request_count` / latency / `error_count` / `error_rate` numbers as the summary,
+`throughput_rpm`, and `status`:
+
+| `status` | When |
+|---|---|
+| `critical` | error rate of 25% or more, or p95 of 5000 ms or more |
+| `degraded` | error rate above 5%, or p95 above 1000 ms |
+| `healthy` | otherwise |
+
+These are the same cut-offs the APM alert rules use for severity.
 
 **Summary fields:** `method`, `route`, `request_count`, `avg_duration_ms`,
 `max_duration_ms`, `error_count`. Rows are sorted by `avg_duration_ms`, slowest

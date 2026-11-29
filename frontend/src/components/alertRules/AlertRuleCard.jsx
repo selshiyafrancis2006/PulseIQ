@@ -53,6 +53,8 @@ export default function AlertRuleCard({
     severityConfig[rule.severity] || severityConfig.info;
 
   const metric = METRICS[rule.metric_name];
+  const isApmRule = Boolean(metric?.apm);
+  const hasOperator = Boolean(rule.operator);
 
   return (
     <div className="
@@ -103,21 +105,23 @@ export default function AlertRuleCard({
 
         <div className="flex flex-col items-end gap-3">
           <p className="text-xl font-semibold text-white">
-            {rule.operator} {rule.threshold}{" "}
+            {hasOperator ? rule.operator + " " : ""}{rule.threshold}{" "}
             <span className="text-sm font-normal text-gray-400">
               {metric?.unit || ""}
             </span>
           </p>
 
           <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={onEdit}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
-            >
-              Edit
-            </button>
+            {!isApmRule && (
+              <button
+                type="button"
+                onClick={onEdit}
+                disabled={busy}
+                className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
+              >
+                Edit
+              </button>
+            )}
 
             <button
               type="button"

@@ -381,7 +381,11 @@ export default function DashboardBuilder() {
                 ) : widget.type === 'log_count' ? (
                   <LogCountWidget severity={widget.config.severity} timeRange={timeRange} />
                 ) : widget.type === 'apm_summary' ? (
-                  <ApmSummaryWidget hostId={widget.config.host_id} timeRange={timeRange} />
+                  <ApmSummaryWidget
+                    hostId={widget.config.host_id}
+                    service={widget.config.service}
+                    timeRange={timeRange}
+                  />
                 ) : (
                   <div className="flex items-center justify-center h-full text-gray-600 text-sm">
                     Unknown widget type

@@ -21,17 +21,17 @@ const isMissing = (value) =>
 // null (no requests, so no latency) renders as a dash, never as "0 ms"
 export const formatMs = (value) =>
   isMissing(value)
-    ? 'â€”'
+    ? '\u2014'
     : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })} ms`
 
 export const formatPercent = (value) =>
   isMissing(value)
-    ? 'â€”'
+    ? '\u2014'
     : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`
 
 export const formatThroughput = (value) =>
   isMissing(value)
-    ? 'â€”'
+    ? '\u2014'
     : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })} req/min`
 
 // Day-or-longer ranges need the date too, or labels repeat ambiguously

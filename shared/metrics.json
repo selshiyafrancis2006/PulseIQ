@@ -143,8 +143,7 @@
       "alertRules": true,
       "dashboardWidgets": true
     }
-  }
-,
+  },
   "apm_p95_ms": {
     "name": "APM P95 Latency",
     "required": false,
@@ -165,7 +164,8 @@
       "baseline": false,
       "alertRules": true,
       "dashboardWidgets": false
-    }
+    },
+    "apm": true
   },
   "apm_error_rate": {
     "name": "APM Error Rate",
@@ -187,5 +187,30 @@
       "baseline": false,
       "alertRules": true,
       "dashboardWidgets": false
+    },
+    "apm": true
+  },
+  "apm_throughput_drop": {
+    "name": "APM Throughput Drop",
+    "required": false,
+    "apm": true,
+    "notificationLabel": "APM throughput drop",
+    "description": "Triggers when request throughput drops significantly compared with its recent baseline.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 30,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#a78bfa",
+    "capabilities": {
+      "agentIngestion": false,
+      "query": false,
+      "liveUpdates": false,
+      "baseline": false,
+      "alertRules": true,
+      "dashboardWidgets": false
     }
-  }}
+  }
+}

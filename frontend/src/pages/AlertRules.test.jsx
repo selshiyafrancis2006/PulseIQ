@@ -10,6 +10,11 @@ vi.mock('../services/alert.service', () => ({
   deleteAlertRule: vi.fn(),
 }))
 
+
+vi.mock('../services/api', () => ({
+  default: { get: vi.fn().mockResolvedValue({ data: [] }) },
+}))
+
 vi.mock('../hooks/useHosts', () => ({
   default: vi.fn(() => ({
     hosts: [],
@@ -522,4 +527,60 @@ describe('AlertRules page', () => {
 
     consoleError.mockRestore()
   })
+
+  it('creates an APM rule through the page and displays it', async () => {
+    const createdRule = {
+      id: 9,
+      metric_name: 'apm_p95_ms',
+      threshold: 500,
+      severity: 'warning',
+      is_active: true,
+      host_id: null,
+      window_minutes: 5,
+      duration: 1,
+      min_requests: 20,
+    };
+
+    createAlertRule.mockResolvedValue(createdRule);
+
+    renderPage();
+    await screen.findByText('CPU Usage');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '+ Create APM Rule' })
+    );
+
+    expect(
+      await screen.findByRole('form', { name: 'New APM alert rule' })
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Service (optional)'), {
+      target: { value: 'checkout' },
+    });
+
+    fireEvent.change(screen.getByLabelText('Route (optional)'), {
+      target: { value: '/api/orders' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create rule' }));
+
+    await waitFor(() => {
+      expect(createAlertRule).toHaveBeenCalledWith({
+        metric_name: 'apm_p95_ms',
+        operator: '>',
+        threshold: 500,
+        window_minutes: 5,
+        duration: 1,
+        min_requests: 20,
+        service_name: 'checkout',
+        route: '/api/orders',
+      });
+    });
+
+    expect(await screen.findByText('APM P95 Latency')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('form', { name: 'New APM alert rule' })
+    ).not.toBeInTheDocument();
+  });
+
 })

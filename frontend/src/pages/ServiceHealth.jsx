@@ -6,6 +6,7 @@ import ServiceHealthSummary from "../components/serviceHealth/ServiceHealthSumma
 import ServiceHealthToolbar from "../components/serviceHealth/ServiceHealthToolbar";
 import ServiceList from "../components/serviceHealth/ServiceList";
 import ServiceSkeleton from "../components/serviceHealth/ServiceSkeleton";
+import ApmServiceHealth from "../components/serviceHealth/ApmServiceHealth";
 
 export default function ServiceHealth() {
   const {
@@ -87,6 +88,10 @@ export default function ServiceHealth() {
       ) : (
         <ServiceList services={filteredServices} />
       )}
+
+      {/* APM health of the user's own services */}
+
+      <ApmServiceHealth />
 
     </div>
   );

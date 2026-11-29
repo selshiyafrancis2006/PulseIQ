@@ -38,8 +38,9 @@ const series = [
 ]
 
 // Builds an api.get implementation that answers every APM endpoint
-const respond = ({ summary, overview, points } = {}) => (url) => {
+const respond = ({ summary, overview, points, services } = {}) => (url) => {
   const body = {
+    '/apm/services': { range: '1h', services: services ?? [] },
     '/apm/traces/summary': summary ?? [{ method: 'GET', route: '/orders', ...stats() }],
     '/apm/traces/overview': overview ?? { range: '1h', ...stats(), throughput_rpm: 1.7 },
     '/apm/traces/timeseries': { range: '1h', bucket_seconds: 60, points: points ?? series },
@@ -261,5 +262,161 @@ describe('Apm page', () => {
     render(<Apm />)
 
     expect(await screen.findByText(/Couldn't load APM data/)).toBeInTheDocument()
+  })
+})
+
+describe('Apm page services', () => {
+  const services = [
+    {
+      host_id: 1, host_name: 'web-1', service_name: 'billing', status: 'critical',
+      environments: ['production'], version: '3.0.0', throughput_rpm: 2.5,
+      p95_duration_ms: 900, error_count: 20, error_rate: 50, request_count: 40
+    },
+    {
+      host_id: 1, host_name: 'web-1', service_name: 'orders', status: 'healthy',
+      environments: ['production', 'staging'], version: '1.4.2', throughput_rpm: 1.1,
+      p95_duration_ms: 95, error_count: 0, error_rate: 0, request_count: 100
+    }
+  ]
+
+  test('lists the host services with health, environment and version', async () => {
+    api.get.mockImplementation(respond({ services }))
+
+    render(<Apm />)
+
+    const billing = (await screen.findByRole('button', { name: 'billing' })).closest('tr')
+
+    expect(within(billing).getByText('Critical')).toBeInTheDocument()
+    expect(within(billing).getByText('3.0.0')).toBeInTheDocument()
+
+    const orders = screen.getByRole('button', { name: 'orders' }).closest('tr')
+
+    expect(within(orders).getByText('Healthy')).toBeInTheDocument()
+    expect(within(orders).getByText('production, staging')).toBeInTheDocument()
+
+    expect(callsTo('/apm/services')[0][1].params).toEqual({ host_id: 1, range: '1h' })
+
+    // nothing is filtered until a service is chosen
+    expect(callsTo('/apm/traces/summary')[0][1].params).toEqual({ host_id: 1, range: '1h' })
+  })
+
+  test('choosing a service filters every APM request to it', async () => {
+    api.get.mockImplementation(respond({ services }))
+
+    render(<Apm />)
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Service' }), {
+      target: { value: 'billing' }
+    })
+
+    await waitFor(() => {
+      for (const url of ['/apm/traces/summary', '/apm/traces/overview', '/apm/traces/timeseries', '/apm/traces']) {
+        expect(
+          callsTo(url).some(([, config]) => config.params.service === 'billing')
+        ).toBe(true)
+      }
+    })
+
+    // the services list itself stays unfiltered so the choice can be changed
+    expect(callsTo('/apm/services').every(([, config]) => !('service' in config.params))).toBe(true)
+
+    expect(screen.getByRole('button', { name: 'billing' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('clicking the selected service in the table clears the filter', async () => {
+    api.get.mockImplementation(respond({ services }))
+
+    render(<Apm />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'orders' }))
+
+    await waitFor(() =>
+      expect(callsTo('/apm/traces/summary').some(([, c]) => c.params.service === 'orders')).toBe(true)
+    )
+
+    const callsBefore = callsTo('/apm/traces/summary').length
+
+    fireEvent.click(screen.getByRole('button', { name: 'orders' }))
+
+    expect(await screen.findByRole('combobox', { name: 'Service' })).toHaveValue('')
+
+    await waitFor(() => {
+      const calls = callsTo('/apm/traces/summary')
+
+      expect(calls.length).toBeGreaterThan(callsBefore)
+      expect('service' in calls[calls.length - 1][1].params).toBe(false)
+    })
+  })
+
+  test('the service filter is scoped to the route drill-down', async () => {
+    api.get.mockImplementation(respond({ services }))
+
+    render(<Apm />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'billing' }))
+    fireEvent.click(await screen.findByRole('button', { name: '/orders' }))
+
+    await waitFor(() =>
+      expect(callsTo('/apm/routes/detail')[0][1].params).toEqual({
+        host_id: 1,
+        method: 'GET',
+        route: '/orders',
+        range: '1h',
+        service: 'billing'
+      })
+    )
+  })
+
+  test('switching host clears the chosen service', async () => {
+    api.get.mockImplementation(respond({ services }))
+
+    const { rerender } = render(<Apm />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'billing' }))
+
+    await waitFor(() =>
+      expect(callsTo('/apm/traces/summary').some(([, c]) => c.params.service === 'billing')).toBe(true)
+    )
+
+    useHosts.mockReturnValue({
+      hosts: [{ id: 1, name: 'web-1' }, { id: 2, name: 'web-2' }],
+      selectedHostId: 2,
+      setSelectedHostId: vi.fn()
+    })
+
+    rerender(<Apm />)
+
+    await waitFor(() => {
+      const hostTwoCalls = callsTo('/apm/traces/summary').filter(([, c]) => c.params.host_id === 2)
+
+      expect(hostTwoCalls.length).toBeGreaterThan(0)
+      expect(hostTwoCalls.every(([, c]) => !('service' in c.params))).toBe(true)
+    })
+  })
+
+  test('still shows the routes when the services request fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    api.get.mockImplementation((url, config) =>
+      url === '/apm/services'
+        ? Promise.reject(new Error('boom'))
+        : respond()(url, config)
+    )
+
+    render(<Apm />)
+
+    expect(await findRoutesRow()).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Service' })).not.toBeInTheDocument()
+  })
+
+  test('shows no selector or services table for a host without services', async () => {
+    api.get.mockImplementation(respond())
+
+    render(<Apm />)
+
+    await findRoutesRow()
+
+    expect(screen.queryByRole('combobox', { name: 'Service' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Services')).not.toBeInTheDocument()
   })
 })

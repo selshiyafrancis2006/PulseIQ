@@ -1,9 +1,9 @@
 const apmService = require('../services/apm.service');
 const { resolveApmRange, APM_RANGES } = require('../utils/apmRange');
-const { parseTraceQuery } = require('../utils/apmTraceQuery');
+const { parseTraceQuery, parseServiceParam } = require('../utils/apmTraceQuery');
 
-// Shared request checks. Returns { hostId, range } or null once it has
-// already sent the error response.
+// Shared request checks. Returns { hostId, range, service } or null once it
+// has already sent the error response. `service` is the optional filter.
 const parseRequest = async (req, res, { needsRange }) => {
 
     const hostId = req.query.host_id;
@@ -26,6 +26,13 @@ const parseRequest = async (req, res, { needsRange }) => {
         }
     }
 
+    const service = parseServiceParam(req.query.service);
+
+    if (service.error) {
+        res.status(400).json({ error: service.error });
+        return null;
+    }
+
     const owns = await apmService.verifyHostOwnership(hostId, req.user.id);
 
     if (!owns) {
@@ -33,7 +40,7 @@ const parseRequest = async (req, res, { needsRange }) => {
         return null;
     }
 
-    return { hostId, range };
+    return { hostId, range, service: service.value };
 };
 
 // host_id check and ownership, then the validated trace query.
@@ -58,7 +65,7 @@ const getTraces = async (req, res) => {
             return res.status(404).json({ error: 'Host not found' });
         }
 
-        const { range, ...filters } = parsed.value;
+        const { range, ...filters } = parsed.value; // filters includes service
 
         const result = await apmService.fetchTraces(hostId, {
             ...filters,
@@ -96,18 +103,20 @@ const getRouteDetail = async (req, res) => {
             return res.status(404).json({ error: 'Host not found' });
         }
 
-        const { range, method, route } = parsed.value;
+        const { range, method, route, service } = parsed.value;
 
         const detail = await apmService.fetchRouteDetail(
             hostId,
             method,
             route,
             range.seconds,
-            range.bucketSeconds
+            range.bucketSeconds,
+            service
         );
 
         res.json({
             range: range.key,
+            service,
             bucket_seconds: range.bucketSeconds,
             ...detail
         });
@@ -129,7 +138,8 @@ const getRouteSummary = async (req, res) => {
         const summary = await apmService.fetchRouteSummary(
             parsed.hostId,
             parsed.range.seconds,
-            parsed.range.key
+            parsed.range.key,
+            parsed.service
         );
 
         res.json(summary);
@@ -151,10 +161,11 @@ const getOverview = async (req, res) => {
         const overview = await apmService.fetchOverview(
             parsed.hostId,
             parsed.range.seconds,
-            parsed.range.key
+            parsed.range.key,
+            parsed.service
         );
 
-        res.json({ range: parsed.range.key, ...overview });
+        res.json({ range: parsed.range.key, service: parsed.service, ...overview });
 
     } catch (err) {
         console.error(err);
@@ -173,11 +184,14 @@ const getTimeSeries = async (req, res) => {
         const points = await apmService.fetchTimeSeries(
             parsed.hostId,
             parsed.range.seconds,
-            parsed.range.bucketSeconds
+            parsed.range.bucketSeconds,
+            null,
+            parsed.service
         );
 
         res.json({
             range: parsed.range.key,
+            service: parsed.service,
             bucket_seconds: parsed.range.bucketSeconds,
             points
         });
@@ -190,7 +204,55 @@ const getTimeSeries = async (req, res) => {
     }
 };
 
+// Per-service health. host_id is optional: without it the list covers every
+// host the user owns (used by the Service Health page).
+const getServices = async (req, res) => {
+    try {
+
+        const range = resolveApmRange(req.query.range);
+
+        if (!range) {
+            return res.status(400).json({
+                error: `range must be one of: ${Object.keys(APM_RANGES).join(', ')}`
+            });
+        }
+
+        let hostId = null;
+
+        if (req.query.host_id !== undefined && req.query.host_id !== '') {
+
+            hostId = req.query.host_id;
+
+            if (typeof hostId !== 'string' || !/^\d{1,9}$/.test(hostId)) {
+                return res.status(400).json({ error: 'host_id must be a number' });
+            }
+
+            const owns = await apmService.verifyHostOwnership(hostId, req.user.id);
+
+            if (!owns) {
+                return res.status(404).json({ error: 'Host not found' });
+            }
+
+            hostId = Number(hostId);
+        }
+
+        const services = await apmService.fetchServices(req.user.id, {
+            hostId,
+            rangeSeconds: range.seconds
+        });
+
+        res.json({ range: range.key, services });
+
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({
+            error: 'Failed to fetch APM services'
+        });
+    }
+};
+
 module.exports = {
+    getServices,
     getTraces,
     getRouteSummary,
     getOverview,

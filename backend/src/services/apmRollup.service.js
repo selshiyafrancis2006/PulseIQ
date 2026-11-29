@@ -43,7 +43,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             bucket_start,
             method,
             route,
-            service,
+            service_name,
             request_count,
             duration_count,
             duration_sum_ms,
@@ -57,10 +57,10 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 host_id,
                 method,
                 route,
-                service,
+                service_name,
                 MAX(bucket_start) AS latest_bucket
             FROM apm_rollups
-            GROUP BY host_id, method, route, service
+            GROUP BY host_id, method, route, service_name
         ),
         scoped AS MATERIALIZED (
             SELECT
@@ -72,7 +72,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 ) AS bucket_start,
                 t.method,
                 t.route,
-                t.service,
+                t.service_name,
                 t.duration_ms,
                 t.status_code
             FROM traces t
@@ -80,7 +80,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 ON lr.host_id = t.host_id
                 AND lr.method = t.method
                 AND lr.route = t.route
-                AND lr.service IS NOT DISTINCT FROM t.service
+                AND lr.service_name IS NOT DISTINCT FROM t.service_name
             WHERE (
                 $1::timestamptz IS NOT NULL
                 AND t.timestamp >= $1::timestamptz
@@ -113,7 +113,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 bucket_start,
                 method,
                 route,
-                service,
+                service_name,
                 COUNT(*)::bigint AS request_count,
                 COUNT(duration_ms)::bigint AS duration_count,
                 COALESCE(SUM(duration_ms), 0)::bigint AS duration_sum_ms,
@@ -123,7 +123,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                     WHERE status_code >= 400 AND status_code < 500
                 )::bigint AS client_error_count
             FROM scoped
-            GROUP BY host_id, bucket_start, method, route, service
+            GROUP BY host_id, bucket_start, method, route, service_name
         ),
         histogram_counts AS (
             SELECT
@@ -131,7 +131,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 bucket_start,
                 method,
                 route,
-                service,
+                service_name,
                 CASE
                     WHEN duration_ms <= 1 THEN '1'
                     WHEN duration_ms <= 5 THEN '5'
@@ -157,7 +157,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 bucket_start,
                 method,
                 route,
-                service,
+                service_name,
                 latency_bucket
         ),
         histograms AS (
@@ -166,17 +166,17 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
                 bucket_start,
                 method,
                 route,
-                service,
+                service_name,
                 jsonb_object_agg(latency_bucket, bucket_count) AS latency_histogram
             FROM histogram_counts
-            GROUP BY host_id, bucket_start, method, route, service
+            GROUP BY host_id, bucket_start, method, route, service_name
         )
         SELECT
             a.host_id,
             a.bucket_start,
             a.method,
             a.route,
-            a.service,
+            a.service_name,
             a.request_count,
             a.duration_count,
             a.duration_sum_ms,
@@ -190,7 +190,7 @@ async function rollupApm5Minute(client = pool, requestedRange = null) {
             AND h.bucket_start = a.bucket_start
             AND h.method = a.method
             AND h.route = a.route
-            AND h.service IS NOT DISTINCT FROM a.service
+            AND h.service_name IS NOT DISTINCT FROM a.service_name
         ON CONFLICT ON CONSTRAINT uq_apm_rollups_bucket
         DO UPDATE SET
             request_count = EXCLUDED.request_count,

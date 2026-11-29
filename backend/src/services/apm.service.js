@@ -28,13 +28,18 @@ const STATUS_CONDITIONS = {
 };
 
 // Builds the shared WHERE clause and its parameters (host_id is $1).
-const buildTraceFilter = (hostId, { rangeSeconds, method, route, status, minDurationMs }) => {
+const buildTraceFilter = (hostId, { rangeSeconds, method, route, status, minDurationMs, service }) => {
 
     const params = [hostId, rangeSeconds];
     const conditions = [
         'host_id = $1',
         "timestamp >= NOW() - make_interval(secs => $2::double precision)"
     ];
+
+    if (service) {
+        params.push(service);
+        conditions.push(`service_name = $${params.length}`);
+    }
 
     if (method) {
         params.push(method);
@@ -77,7 +82,8 @@ const fetchTraces = async (hostId, options = {}) => {
 
     const [rows, count] = await Promise.all([
         pool.query(
-            `SELECT id, method, route, status_code, duration_ms, timestamp
+            `SELECT id, method, route, status_code, duration_ms, timestamp,
+                    service_name, environment, service_version
              FROM traces
              WHERE ${where}
              ORDER BY ${sortColumn} ${direction} NULLS LAST, id DESC
@@ -167,7 +173,7 @@ const calculateApdex = (histogram, durationCount) => {
 
 // Long ranges use completed five-minute rollups. Raw traces are used only
 // for the partial bucket at the beginning and the currently incomplete bucket.
-const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
+const fetchLongRangeAggregates = async (hostId, rangeSeconds, service = null) => {
     const result = await pool.query(
         `WITH bounds AS (
             SELECT
@@ -208,6 +214,7 @@ const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
             FROM traces t
             CROSS JOIN boundaries b
             WHERE t.host_id = $1
+              AND ($3::text IS NULL OR t.service_name = $3)
               AND (
                     (t.timestamp >= b.range_start AND t.timestamp < b.completed_start)
                     OR
@@ -228,6 +235,7 @@ const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
             FROM apm_rollups r
             CROSS JOIN boundaries b
             WHERE r.host_id = $1
+              AND ($3::text IS NULL OR r.service_name = $3)
               AND r.bucket_start >= b.completed_start
               AND r.bucket_start < b.completed_end
             GROUP BY r.method, r.route
@@ -276,6 +284,7 @@ const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
             CROSS JOIN boundaries b
             WHERE t.host_id = $1
               AND t.duration_ms IS NOT NULL
+              AND ($3::text IS NULL OR t.service_name = $3)
               AND (
                     (t.timestamp >= b.range_start AND t.timestamp < b.completed_start)
                     OR
@@ -293,6 +302,7 @@ const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
             CROSS JOIN boundaries b
             CROSS JOIN LATERAL jsonb_each_text(r.latency_histogram) h
             WHERE r.host_id = $1
+              AND ($3::text IS NULL OR r.service_name = $3)
               AND r.bucket_start >= b.completed_start
               AND r.bucket_start < b.completed_end
             GROUP BY r.method, r.route, h.key
@@ -334,17 +344,17 @@ const fetchLongRangeAggregates = async (hostId, rangeSeconds) => {
            ON h.method IS NOT DISTINCT FROM s.method
           AND h.route IS NOT DISTINCT FROM s.route
          ORDER BY s.method, s.route`,
-        [hostId, rangeSeconds]
+        [hostId, rangeSeconds, service]
     );
 
     return result.rows;
 };
 // Per-route latency percentiles and error rate over the last `rangeSeconds`.
 // Slowest routes (by p95) come first.
-const fetchRouteSummary = async (hostId, rangeSeconds = 3600, rangeKey = '1h') => {
+const fetchRouteSummary = async (hostId, rangeSeconds = 3600, rangeKey = '1h', service = null) => {
 
     if (rangeKey === '24h' || rangeKey === '7d') {
-        const rows = await fetchLongRangeAggregates(hostId, rangeSeconds);
+        const rows = await fetchLongRangeAggregates(hostId, rangeSeconds, service);
 
         return rows.map((row) => {
             const histogram = row.latency_histogram || {};
@@ -390,9 +400,10 @@ const fetchRouteSummary = async (hostId, rangeSeconds = 3600, rangeKey = '1h') =
          FROM traces
          WHERE host_id = $1
            AND timestamp >= NOW() - make_interval(secs => $2::double precision)
+           AND ($3::text IS NULL OR service_name = $3)
          GROUP BY method, route
          ORDER BY p95_duration_ms DESC NULLS LAST, request_count DESC`,
-        [hostId, rangeSeconds]
+        [hostId, rangeSeconds, service]
     );
 
     return result.rows.map((row) => ({
@@ -404,10 +415,10 @@ const fetchRouteSummary = async (hostId, rangeSeconds = 3600, rangeKey = '1h') =
 
 // Host-wide totals for the range. Percentiles cannot be rebuilt from the
 // per-route rows, so they are computed over every request here.
-const fetchOverview = async (hostId, rangeSeconds = 3600, rangeKey = '1h') => {
+const fetchOverview = async (hostId, rangeSeconds = 3600, rangeKey = '1h', service = null) => {
 
     if (rangeKey === '24h' || rangeKey === '7d') {
-        const rows = await fetchLongRangeAggregates(hostId, rangeSeconds);
+        const rows = await fetchLongRangeAggregates(hostId, rangeSeconds, service);
 
         const totals = {
             request_count: 0,
@@ -470,8 +481,9 @@ const fetchOverview = async (hostId, rangeSeconds = 3600, rangeKey = '1h') => {
         `SELECT ${LATENCY_AND_ERROR_COLUMNS}
          FROM traces
          WHERE host_id = $1
-           AND timestamp >= NOW() - make_interval(secs => $2::double precision)`,
-        [hostId, rangeSeconds]
+           AND timestamp >= NOW() - make_interval(secs => $2::double precision)
+           AND ($3::text IS NULL OR service_name = $3)`,
+        [hostId, rangeSeconds, service]
     );
 
     const stats = normalizeStats(result.rows[0]);
@@ -485,7 +497,7 @@ const fetchOverview = async (hostId, rangeSeconds = 3600, rangeKey = '1h') => {
 // Latency, throughput and error rate per fixed-width bucket (date_bin).
 // Buckets with no traffic are kept (zero requests, null latency) so charts
 // show a gap instead of joining the points either side of it.
-const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null) => {
+const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null, service = null) => {
 
     const { method = null, route: routePath = null } = route || {};
 
@@ -511,6 +523,7 @@ const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null
               AND t.timestamp >= b.start_at
               AND ($4::text IS NULL OR t.method = $4)
               AND ($5::text IS NULL OR t.route = $5)
+              AND ($6::text IS NULL OR t.service_name = $6)
             GROUP BY 1
          )
          SELECT buckets.bucket,
@@ -526,7 +539,7 @@ const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null
          FROM buckets
          LEFT JOIN agg ON agg.bucket = buckets.bucket
          ORDER BY buckets.bucket`,
-        [hostId, rangeSeconds, bucketSeconds, method, routePath]
+        [hostId, rangeSeconds, bucketSeconds, method, routePath, service]
     );
 
     return result.rows.map((row) => {
@@ -542,7 +555,7 @@ const fetchTimeSeries = async (hostId, rangeSeconds, bucketSeconds, route = null
 
 // Everything the route drill-down shows: stats, a status-code breakdown and
 // the route's own time series.
-const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSeconds) => {
+const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSeconds, service = null) => {
 
     const [stats, statuses, points] = await Promise.all([
         pool.query(
@@ -551,8 +564,9 @@ const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSecon
              WHERE host_id = $1
                AND method = $3
                AND route = $4
-               AND timestamp >= NOW() - make_interval(secs => $2::double precision)`,
-            [hostId, rangeSeconds, method, route]
+               AND timestamp >= NOW() - make_interval(secs => $2::double precision)
+               AND ($5::text IS NULL OR service_name = $5)`,
+            [hostId, rangeSeconds, method, route, service]
         ),
         pool.query(
             `SELECT status_code, COUNT(*) AS request_count
@@ -561,11 +575,12 @@ const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSecon
                AND method = $3
                AND route = $4
                AND timestamp >= NOW() - make_interval(secs => $2::double precision)
+               AND ($5::text IS NULL OR service_name = $5)
              GROUP BY status_code
              ORDER BY status_code NULLS LAST`,
-            [hostId, rangeSeconds, method, route]
+            [hostId, rangeSeconds, method, route, service]
         ),
-        fetchTimeSeries(hostId, rangeSeconds, bucketSeconds, { method, route })
+        fetchTimeSeries(hostId, rangeSeconds, bucketSeconds, { method, route }, service)
     ]);
 
     const summary = normalizeStats(stats.rows[0]);
@@ -583,7 +598,77 @@ const fetchRouteDetail = async (hostId, method, route, rangeSeconds, bucketSecon
     };
 };
 
+// Same cut-offs the APM alert rules use (see docs/APM.md): "degraded" is a
+// breach of the default alert thresholds, "critical" matches critical severity.
+const HEALTH_THRESHOLDS = {
+    degraded: { errorRate: 5, p95Ms: 1000 },
+    critical: { errorRate: 25, p95Ms: 5000 }
+};
+
+// healthy | degraded | critical, from a service's error rate (5xx %) and p95.
+const classifyServiceHealth = ({ error_rate: errorRate, p95_duration_ms: p95 }) => {
+
+    const rate = errorRate === null || errorRate === undefined ? 0 : Number(errorRate);
+    const latency = p95 === null || p95 === undefined ? 0 : Number(p95);
+
+    if (rate >= HEALTH_THRESHOLDS.critical.errorRate || latency >= HEALTH_THRESHOLDS.critical.p95Ms) {
+        return 'critical';
+    }
+
+    if (rate > HEALTH_THRESHOLDS.degraded.errorRate || latency > HEALTH_THRESHOLDS.degraded.p95Ms) {
+        return 'degraded';
+    }
+
+    return 'healthy';
+};
+
+// Per-service health over the range: one row per (host, service) that sent
+// traces. With no hostId it covers every host the user owns, which is what the
+// Service Health page needs. The service name is never trusted from the
+// request here; ownership is enforced by the join on hosts.user_id.
+const fetchServices = async (userId, { hostId = null, rangeSeconds = 3600 } = {}) => {
+
+    const result = await pool.query(
+        `SELECT
+            t.host_id,
+            h.name AS host_name,
+            t.service_name,
+            MAX(t.timestamp) AS last_seen,
+            array_remove(array_agg(DISTINCT t.environment), NULL) AS environments,
+            (array_agg(t.service_version ORDER BY t.timestamp DESC)
+                FILTER (WHERE t.service_version IS NOT NULL))[1] AS latest_version,
+            ${LATENCY_AND_ERROR_COLUMNS}
+         FROM traces t
+         JOIN hosts h ON h.id = t.host_id
+         WHERE h.user_id = $1
+           AND ($2::int IS NULL OR t.host_id = $2)
+           AND t.timestamp >= NOW() - make_interval(secs => $3::double precision)
+         GROUP BY t.host_id, h.name, t.service_name
+         ORDER BY error_rate DESC NULLS LAST, p95_duration_ms DESC NULLS LAST, t.service_name`,
+        [userId, hostId, rangeSeconds]
+    );
+
+    return result.rows.map((row) => {
+        const stats = normalizeStats(row);
+
+        return {
+            host_id: row.host_id,
+            host_name: row.host_name,
+            service_name: row.service_name,
+            environments: row.environments,
+            version: row.latest_version,
+            last_seen: row.last_seen,
+            ...stats,
+            throughput_rpm: Number(((stats.request_count / rangeSeconds) * 60).toFixed(2)),
+            status: classifyServiceHealth(stats)
+        };
+    });
+};
+
 module.exports = {
+    HEALTH_THRESHOLDS,
+    classifyServiceHealth,
+    fetchServices,
     verifyHostOwnership,
     fetchTraces,
     fetchRouteSummary,

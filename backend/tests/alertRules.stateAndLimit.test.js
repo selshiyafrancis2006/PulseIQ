@@ -204,8 +204,12 @@ describe('alert rule limit per user', () => {
             .get('/api/alert-rules')
             .set(authHeader(user.token));
 
+        const customRule = list.body.find(rule => rule.is_default === false);
+
+        expect(customRule).toBeDefined();
+
         const removed = await request(app)
-            .delete(`/api/alert-rules/${list.body[0].id}`)
+            .delete(`/api/alert-rules/${customRule.id}`)
             .set(authHeader(user.token));
 
         expect(removed.status).toBe(200);

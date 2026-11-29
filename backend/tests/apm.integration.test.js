@@ -1,4 +1,4 @@
-const {
+﻿const {
     app,
     pool,
     request,
@@ -144,7 +144,7 @@ describe('GET /api/apm/traces/summary', () => {
 
         await pool.query(
             `INSERT INTO traces
-                (host_id, method, route, service, status_code, duration_ms, timestamp)
+                (host_id, method, route, service_name, status_code, duration_ms, timestamp)
              VALUES
                 ($1, 'GET', '/historical', 'checkout', 200, 100, $2::timestamptz + INTERVAL '10 seconds'),
                 ($1, 'GET', '/historical', 'billing', 200, 500, $2::timestamptz + INTERVAL '20 seconds'),
@@ -233,7 +233,7 @@ describe('GET /api/apm/traces/overview', () => {
 
         await pool.query(
             `INSERT INTO traces
-                (host_id, method, route, service, status_code, duration_ms, timestamp)
+                (host_id, method, route, service_name, status_code, duration_ms, timestamp)
              VALUES
                 ($1, 'GET', '/historical', 'checkout', 200, 100, $2::timestamptz + INTERVAL '10 seconds'),
                 ($1, 'GET', '/historical', 'billing', 200, 500, $2::timestamptz + INTERVAL '20 seconds'),

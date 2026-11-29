@@ -3,6 +3,9 @@ const { ApmReporter } = require('./apm-reporter');
 
 const MAX_ROUTE_LENGTH = 255;
 const MAX_METHOD_LENGTH = 10;
+const MAX_SERVICE_NAME_LENGTH = 100;
+const MAX_ENVIRONMENT_LENGTH = 50;
+const MAX_VERSION_LENGTH = 50;
 const UNMATCHED_ROUTE = 'UNMATCHED';
 
 // nginx's convention for "client closed the connection before we answered".
@@ -19,6 +22,13 @@ const CLIENT_CLOSED_STATUS = 499;
  *   }));
  *
  * Or via env vars (PULSEIQ_BACKEND_URL / PULSEIQ_API_KEY) with no options.
+ *
+ * Service model: tag traces with the service that produced them so several
+ * apps (or one app in several environments) can share a host.
+ *   serviceName  / PULSEIQ_SERVICE_NAME     e.g. "checkout-api" (max 100).
+ *                Defaults to the host's name on the PulseIQ side.
+ *   environment  / PULSEIQ_ENVIRONMENT      e.g. "production" (max 50)
+ *   version      / PULSEIQ_SERVICE_VERSION  e.g. "1.4.2" or a git sha (max 50)
  *
  * How it behaves:
  *  - Requests are buffered and sent in batches (POST /api/agent/traces/batch)
@@ -76,6 +86,17 @@ function cleanRoute(route) {
         .slice(0, MAX_ROUTE_LENGTH);
 
     return cleaned || UNMATCHED_ROUTE;
+}
+
+// Service labels: no control characters, trimmed, capped to the backend's
+// column size (the backend rejects longer values).
+function cleanLabel(value, maxLength) {
+    if (value === undefined || value === null) return '';
+
+    return String(value)
+        .replace(/[\x00-\x1F\x7F]/g, '')
+        .trim()
+        .slice(0, maxLength);
 }
 
 function cleanMethod(method) {
@@ -194,10 +215,18 @@ function createApmMiddleware(options = {}) {
         return response.data;
     });
 
-    const service = String(options.serviceName || process.env.PULSEIQ_SERVICE_NAME || '')
-        .replace(/[\x00-\x1F\x7F]/g, '')
-        .trim()
-        .slice(0, 100);
+    const serviceName = cleanLabel(
+        options.serviceName || process.env.PULSEIQ_SERVICE_NAME,
+        MAX_SERVICE_NAME_LENGTH
+    );
+    const environment = cleanLabel(
+        options.environment || process.env.PULSEIQ_ENVIRONMENT,
+        MAX_ENVIRONMENT_LENGTH
+    );
+    const serviceVersion = cleanLabel(
+        options.version || process.env.PULSEIQ_SERVICE_VERSION,
+        MAX_VERSION_LENGTH
+    );
 
     const reporter = new ApmReporter({
         send,
@@ -243,7 +272,9 @@ function createApmMiddleware(options = {}) {
                     status_code: statusCode,
                     duration_ms: durationMs,
                     timestamp: startedAt,
-                    ...(service ? { service } : {})
+                    ...(serviceName ? { service_name: serviceName } : {}),
+                    ...(environment ? { environment } : {}),
+                    ...(serviceVersion ? { service_version: serviceVersion } : {})
                 });
             } catch (err) {
                 // Instrumentation must never take the host app down.

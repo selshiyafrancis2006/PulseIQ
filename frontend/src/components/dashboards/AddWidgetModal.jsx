@@ -17,6 +17,12 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
 
   const [severity, setSeverity] = useState('ALL')
 
+  // APM widget: optionally pinned to one service of the chosen host. The
+  // loaded list is tagged with its host so a slow answer for a host that is
+  // no longer selected is never offered.
+  const [apmService, setApmService] = useState('')
+  const [apmServices, setApmServices] = useState({ hostId: null, names: [] })
+
   useEffect(() => {
 
     const fetchMonitors = async () => {
@@ -33,6 +39,50 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
     fetchMonitors()
 
   }, [])
+
+  useEffect(() => {
+
+    if (widgetType !== 'apm_summary' || !hostId) {
+      return undefined
+    }
+
+    let ignore = false
+
+    const fetchApmServices = async () => {
+      try {
+        // 7d so a service that has been quiet for a while can still be picked
+        const res = await apiFetch(
+          `${API_BASE_URL}/api/apm/services?host_id=${encodeURIComponent(hostId)}&range=7d`
+        )
+
+        if (!res.ok) throw new Error(`Request failed (${res.status})`)
+
+        const body = await res.json()
+
+        if (ignore) return
+
+        const names = [...new Set(
+          (Array.isArray(body.services) ? body.services : [])
+            .map((service) => service.service_name)
+            .filter(Boolean)
+        )].sort((a, b) => a.localeCompare(b))
+
+        setApmServices({ hostId: String(hostId), names })
+      } catch (err) {
+        console.error('Failed to fetch APM services:', err)
+
+        if (!ignore) setApmServices({ hostId: String(hostId), names: [] })
+      }
+    }
+
+    fetchApmServices()
+
+    return () => { ignore = true }
+
+  }, [widgetType, hostId])
+
+  const apmServiceOptions =
+    apmServices.hostId === String(hostId) ? apmServices.names : []
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -65,8 +115,13 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
       const selectedHost = hosts.find((h) => h.id === Number(hostId))
       onAdd({
         type: 'apm_summary',
-        config: { host_id: Number(hostId) },
-        title: `APM Â· ${selectedHost?.name || 'Host'}`
+        config: {
+          host_id: Number(hostId),
+          ...(apmService ? { service: apmService } : {})
+        },
+        title: ['APM', selectedHost?.name || 'Host', apmService]
+          .filter(Boolean)
+          .join(' \u00b7 ')
       })
     }
   }
@@ -113,7 +168,10 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
               <label className="block text-sm text-gray-400 mb-1">Host</label>
               <select
                 value={hostId}
-                onChange={(e) => setHostId(e.target.value)}
+                onChange={(e) => {
+                  setHostId(e.target.value)
+                  setApmService('')
+                }}
                 className="
                   w-full
                   bg-[#0f0f0f]
@@ -128,6 +186,33 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                 {hosts.map((host) => (
                   <option key={host.id} value={host.id}>
                     {host.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {widgetType === 'apm_summary' && (
+            <div>
+              <label className="block text-sm text-gray-400 mb-1">Service</label>
+              <select
+                value={apmService}
+                onChange={(e) => setApmService(e.target.value)}
+                className="
+                  w-full
+                  bg-[#0f0f0f]
+                  border border-[#2a2a2a]
+                  rounded-lg
+                  px-3 py-2
+                  text-sm
+                  outline-none
+                  focus:border-emerald-500
+                "
+              >
+                <option value="">All services</option>
+                {apmServiceOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </select>

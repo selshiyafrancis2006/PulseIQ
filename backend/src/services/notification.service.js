@@ -1,4 +1,4 @@
-const db = require('../config/db');
+﻿const db = require('../config/db');
 const { checkHttp } = require('./httpCheck.service');
 const nodemailer = require('nodemailer');
 const { decryptUrl } = require('./notificationChannelCrypto.service');
@@ -102,6 +102,17 @@ function buildSlackPayload(event) {
             if (event.message) lines.push(escapeSlack(event.message));
             if (event.lastSuccessAt) lines.push(`Last successful run: ${event.lastSuccessAt}`);
             break;
+        case 'APM_ALERT':
+        case 'APM_RECOVERED': {
+            const apm = event.apm || {};
+            const recovered = event.type === 'APM_RECOVERED';
+            const emoji = recovered ? ':large_green_circle:' :
+                (event.severity === 'Critical' ? ':red_circle:' : ':warning:');
+            lines.push(`${emoji} *${escapeSlack(apm.hostName || 'Unknown host')}* ${recovered ? 'APM recovered' : 'APM alert'}: ${escapeSlack(apm.label || apm.metric || 'APM')}`);
+            if (event.message) lines.push(escapeSlack(event.message));
+            if (apm.requests != null) lines.push(`Requests: ${apm.requests}`);
+            break;
+        }
         default:
             lines.push(':test_tube: PulseIQ test notification');
     }
@@ -196,6 +207,15 @@ function buildWebhookPayload(event) {
         payload.stale_after_seconds = event.staleAfterSeconds ?? null;
     }
 
+    if (event.type === 'APM_ALERT' || event.type === 'APM_RECOVERED') {
+        const apm = event.apm || {};
+        payload.apm = {
+            ...apm,
+            host_name: apm.hostName ?? apm.host_name ?? null
+        };
+        payload.severity = event.severity ?? null;
+    }
+
     if (event.type === 'METRIC_ALERT' || event.type === 'METRIC_RECOVERED') {
         payload.host = event.host ?? null;
         payload.metric = {
@@ -259,6 +279,12 @@ function buildEmailMessage(event) {
         case 'METRIC_ALERT':
             subject = `${subjectPrefix} ${event.severity || 'Alert'}: ${event.metricLabel} on ${event.host?.name}`;
             break;
+        case 'APM_ALERT':
+            subject = `${subjectPrefix} APM alert: ${event.apm?.label || event.apm?.metric} on ${event.apm?.hostName}`;
+            break;
+        case 'APM_RECOVERED':
+            subject = `${subjectPrefix} APM recovered: ${event.apm?.label || event.apm?.metric} on ${event.apm?.hostName}`;
+            break;
         case 'METRIC_RECOVERED':
             subject = `${subjectPrefix} Recovered: ${event.metricLabel} on ${event.host?.name}`;
             break;
@@ -286,7 +312,19 @@ function buildEmailMessage(event) {
         event.type === 'METRIC_ALERT' ||
         event.type === 'METRIC_RECOVERED';
 
-    if (isMetricEvent) {
+    if (event.type === 'APM_ALERT' || event.type === 'APM_RECOVERED') {
+        const apm = event.apm || {};
+        lines.push(`Host: ${apm.hostName || 'Unknown'}`);
+        lines.push(`Metric: ${apm.label || apm.metric || 'Unknown'}`);
+        lines.push(`Value: ${apm.value ?? 'Unknown'} ${apm.unit || ''}`);
+        if (event.type === 'APM_ALERT') {
+            lines.push(`Rule: ${apm.operator} ${apm.threshold} ${apm.unit || ''}`);
+            lines.push(`Severity: ${event.severity || 'Warning'}`);
+        }
+        if (apm.service) lines.push(`Service: ${apm.service}`);
+        if (apm.route) lines.push(`Route: ${apm.route}`);
+        if (apm.requests != null) lines.push(`Requests: ${apm.requests}`);
+    } else if (isMetricEvent) {
         lines.push(`Host: ${event.host?.name ?? 'Unknown'}`);
         lines.push(`Metric: ${event.metricLabel ?? event.metricName}`);
         if (event.valueText) lines.push(`Value: ${event.valueText}`);
@@ -656,3 +694,4 @@ module.exports = {
     buildEmailMessage,
     createSmtpTransporter
 };
+

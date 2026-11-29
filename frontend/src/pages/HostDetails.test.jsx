@@ -118,7 +118,7 @@ describe('HostDetails page', () => {
     renderPage();
 
     expect(await screen.findByText('Offline')).toBeInTheDocument();
-    expect(screen.getAllByText('Last known')).toHaveLength(7);
+    expect(screen.getAllByText('Last known')).toHaveLength(10);
     expect(screen.getByText('Uptime').parentElement).toHaveTextContent('Offline');
     expect(screen.queryByText('Waiting for first heartbeat')).not.toBeInTheDocument();
   });
