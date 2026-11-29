@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { ApmReporter } = require('./apm-reporter');
+const tracing = require('./apm-tracing');
 
 const MAX_ROUTE_LENGTH = 255;
 const MAX_METHOD_LENGTH = 10;
@@ -242,10 +243,23 @@ function createApmMiddleware(options = {}) {
         installExitHooks(reporter);
     }
 
+    tracing.configure({
+        sampleRate: options.traceSampleRate ?? tracing.envNumber('PULSEIQ_TRACE_SAMPLE_RATE'),
+        slowMs: options.traceSlowMs ?? tracing.envNumber('PULSEIQ_TRACE_SLOW_MS'),
+        ignoreUrl: backendUrl
+    });
+    if (options.instrumentOutbound !== false) {
+        tracing.instrumentHttp();
+        tracing.instrumentFetch();
+    }
+    if (options.pg) tracing.instrumentPg(options.pg);
+
     function apmMiddleware(req, res, next) {
 
         const startedAt = new Date().toISOString();
         const start = process.hrtime.bigint();
+        const traceStore = tracing.startRequest(req.headers?.traceparent);
+        req.pulseiqTrace = traceStore;
         let recorded = false;
 
         // Runs once per request: on 'finish' for normal responses, on 'close'
@@ -266,15 +280,23 @@ function createApmMiddleware(options = {}) {
                     return;
                 }
 
+                const method = cleanMethod(req.method);
+                const route = cleanRoute(resolver(req));
                 reporter.add({
-                    method: cleanMethod(req.method),
-                    route: cleanRoute(resolver(req)),
+                    method,
+                    route,
                     status_code: statusCode,
                     duration_ms: durationMs,
                     timestamp: startedAt,
                     ...(serviceName ? { service_name: serviceName } : {}),
                     ...(environment ? { environment } : {}),
-                    ...(serviceVersion ? { service_version: serviceVersion } : {})
+                    ...(serviceVersion ? { service_version: serviceVersion } : {}),
+                    ...tracing.finishRequest(traceStore, {
+                        name: `${method} ${route}`,
+                        statusCode,
+                        durationMs,
+                        aborted
+                    })
                 });
             } catch (err) {
                 // Instrumentation must never take the host app down.
@@ -285,7 +307,7 @@ function createApmMiddleware(options = {}) {
         res.on('finish', () => record(false));
         res.on('close', () => record(!res.writableFinished));
 
-        next();
+        tracing.runWithContext(traceStore, next);
 
     }
 
@@ -300,6 +322,14 @@ function createApmMiddleware(options = {}) {
 
     return apmMiddleware;
 }
+
+createApmMiddleware.errorHandler = () => function apmErrorHandler(err, req, res, next) {
+    tracing.captureError(err, { trace: req.pulseiqTrace?.trace });
+    next(err);
+};
+createApmMiddleware.span = tracing.span;
+createApmMiddleware.captureError = tracing.captureError;
+createApmMiddleware.instrumentPg = tracing.instrumentPg;
 
 module.exports = createApmMiddleware;
 module.exports.createApmMiddleware = createApmMiddleware;

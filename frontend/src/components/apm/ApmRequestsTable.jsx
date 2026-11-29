@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import api from '../../services/api'
 import { formatMs, getApmRange, statusColor } from '../../utils/apm'
 
@@ -333,7 +334,17 @@ export default function ApmRequestsTable({
                     {new Date(trace.timestamp).toLocaleString()}
                   </td>
                   <td className="px-5 py-4 font-mono text-xs text-gray-400">{trace.method}</td>
-                  <td className="px-5 py-4 font-medium">{trace.route}</td>
+                  <td className="px-5 py-4 font-medium">
+                    {trace.trace_id ? (
+                      <Link
+                        to={`/apm/traces/${encodeURIComponent(trace.trace_id)}`}
+                        className="hover:underline text-emerald-400"
+                        title="View distributed trace"
+                      >
+                        {trace.route}
+                      </Link>
+                    ) : trace.route}
+                  </td>
                   <td className={`px-5 py-4 font-semibold ${statusColor(trace.status_code)}`}>
                     {trace.status_code ?? 'â€”'}
                   </td>

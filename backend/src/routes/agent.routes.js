@@ -18,6 +18,7 @@ const {
 } = require('../services/hostProcesses.service');
 const { validateCustomMetrics } = require('../services/customMetrics.service');
 const { saveCustomMetrics } = require('../services/customMetricsIngestion.service');
+const tracingService = require('../services/tracing.service');
 
 function cleanString(value, max = 255) {
     if (typeof value !== 'string') return null;
@@ -599,13 +600,15 @@ router.post('/traces', authenticateAgent, async (req, res) => {
 
         const labels = normalizeServiceFields(body);
 
-        // An empty service_name is filled with the host's name by the
-        // traces insert trigger.
+        // Preserve service metadata and real distributed trace identifiers.
+        const traceFields = tracingService.extractTraceFields(body);
+
         const result = await pool.query(
             `INSERT INTO traces
                 (host_id, method, route, status_code, duration_ms,
-                 service_name, environment, service_version)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                 service_name, environment, service_version,
+                 trace_id, span_id, parent_span_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              RETURNING *`,
             [
                 req.agentHost.id,
@@ -615,10 +618,20 @@ router.post('/traces', authenticateAgent, async (req, res) => {
                 duration_ms ?? null,
                 labels.service_name,
                 labels.environment,
-                labels.service_version
+                labels.service_version,
+                traceFields.trace_id,
+                traceFields.span_id,
+                traceFields.parent_span_id
             ]
         );
 
+        try {
+            await tracingService.saveDetails(req.agentHost.id, [
+                tracingService.prepareDetails(body)
+            ]);
+        } catch (detailErr) {
+            console.error('Agent trace detail ingestion error:', detailErr);
+        }
         return res.status(201).json(result.rows[0]);
     } catch (err) {
         console.error('Agent trace ingestion error:', err);
@@ -810,6 +823,9 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
             const serviceNames = [];
             const environments = [];
             const serviceVersions = [];
+            const traceIds = [];
+            const spanIds = [];
+            const parentSpanIds = [];
 
             for (const trace of acceptedTraces) {
                 methods.push(trace.method.trim().toUpperCase());
@@ -822,14 +838,21 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
                 serviceNames.push(labels.service_name);
                 environments.push(labels.environment);
                 serviceVersions.push(labels.service_version);
+
+                const traceFields = tracingService.extractTraceFields(trace);
+                traceIds.push(traceFields.trace_id);
+                spanIds.push(traceFields.span_id);
+                parentSpanIds.push(traceFields.parent_span_id);
             }
 
             await pool.query(
                 `INSERT INTO traces
                     (host_id, method, route, status_code, duration_ms, timestamp,
-                     service_name, environment, service_version)
+                     service_name, environment, service_version,
+                     trace_id, span_id, parent_span_id)
                  SELECT $1::int, t.method, t.route, t.status_code, t.duration_ms, t.ts,
-                        t.service_name, t.environment, t.service_version
+                        t.service_name, t.environment, t.service_version,
+                        t.trace_id, t.span_id, t.parent_span_id
                  FROM unnest(
                     $2::varchar[],
                     $3::varchar[],
@@ -838,9 +861,13 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
                     $6::timestamptz[],
                     $7::varchar[],
                     $8::varchar[],
-                    $9::varchar[]
+                    $9::varchar[],
+                    $10::varchar[],
+                    $11::varchar[],
+                    $12::varchar[]
                  ) AS t(method, route, status_code, duration_ms, ts,
-                        service_name, environment, service_version)`,
+                        service_name, environment, service_version,
+                        trace_id, span_id, parent_span_id)`,
                 [
                     req.agentHost.id,
                     methods,
@@ -850,11 +877,22 @@ router.post('/traces/batch', authenticateAgent, async (req, res) => {
                     timestamps,
                     serviceNames,
                     environments,
-                    serviceVersions
+                    serviceVersions,
+                    traceIds,
+                    spanIds,
+                    parentSpanIds
                 ]
             );
-        }
 
+            try {
+                await tracingService.saveDetails(
+                    req.agentHost.id,
+                    acceptedTraces.map(trace => tracingService.prepareDetails(trace))
+                );
+            } catch (detailErr) {
+                console.error('Agent trace batch detail ingestion error:', detailErr);
+            }
+        }
         return res.status(201).json({
             host_id: req.agentHost.id,
             accepted: acceptedTraces.length,

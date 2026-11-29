@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import HostSelector from '../components/shared/hostSelector'
@@ -9,12 +10,19 @@ import ApmRequestsTable from '../components/apm/ApmRequestsTable'
 import ApmRouteDetail from '../components/apm/ApmRouteDetail'
 import ApmServiceSelector from '../components/apm/ApmServiceSelector'
 import ApmServicesTable from '../components/apm/ApmServicesTable'
+import ErrorGroups from '../components/apm/ErrorGroups'
 import {
   DEFAULT_APM_RANGE,
   formatMs,
   formatPercent,
   getApmRange
 } from '../utils/apm'
+
+function statusColor(status) {
+  if (status >= 500) return 'text-red-400'
+  if (status >= 400) return 'text-yellow-400'
+  return 'text-emerald-400'
+}
 
 export default function Apm() {
 
@@ -305,6 +313,8 @@ export default function Apm() {
           )}
         </>
       )}
+
+      {selectedHostId && <ErrorGroups hostId={selectedHostId} />}
 
     </div>
   )

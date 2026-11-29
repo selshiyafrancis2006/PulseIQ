@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const http = require('http');
@@ -155,6 +155,9 @@ if (process.env.NODE_ENV !== 'test') {
 
             await import('./jobs/apm.job.js');
             console.log('APM alert job registered');
+
+await import('./jobs/tracing.job.js');
+            console.log('Tracing retention job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

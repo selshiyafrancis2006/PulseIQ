@@ -82,7 +82,7 @@ const fetchTraces = async (hostId, options = {}) => {
 
     const [rows, count] = await Promise.all([
         pool.query(
-            `SELECT id, method, route, status_code, duration_ms, timestamp,
+            `SELECT id, method, route, status_code, duration_ms, timestamp, trace_id,
                     service_name, environment, service_version
              FROM traces
              WHERE ${where}
@@ -175,6 +175,7 @@ const calculateApdex = (histogram, durationCount) => {
 // for the partial bucket at the beginning and the currently incomplete bucket.
 const fetchLongRangeAggregates = async (hostId, rangeSeconds, service = null) => {
     const result = await pool.query(
+
         `WITH bounds AS (
             SELECT
                 NOW() - make_interval(secs => $2::double precision) AS range_start,
