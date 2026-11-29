@@ -1,25 +1,6 @@
-﻿const metricOptions = [
-  {
-    label: 'CPU Usage',
-    value: 'cpu_usage'
-  },
-  {
-    label: 'Memory Usage',
-    value: 'memory_usage'
-  },
-  {
-    label: 'Disk Usage',
-    value: 'disk_usage'
-  },
-  {
-    label: 'Network In',
-    value: 'network_in'
-  },
-  {
-    label: 'Network Out',
-    value: 'network_out'
-  }
-]
+﻿import { METRIC_OPTIONS } from '../../config/metricNames'
+
+const metricOptions = METRIC_OPTIONS
 
 export default function MetricSelector({
   selectedMetrics,
@@ -222,6 +203,7 @@ export default function MetricSelector({
   )
 
 }
+
 
 
 

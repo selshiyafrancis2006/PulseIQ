@@ -31,6 +31,135 @@ CREATE INDEX IF NOT EXISTS idx_hosts_user ON hosts (user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_hosts_user_name
   ON hosts (user_id, name);
 
+-- Custom host metrics with dimensions and tags.
+CREATE TABLE IF NOT EXISTS custom_metrics (
+  id BIGSERIAL PRIMARY KEY,
+  host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  sample_id UUID NOT NULL,
+  metric_name VARCHAR(100) NOT NULL,
+  value DOUBLE PRECISION NOT NULL,
+  unit VARCHAR(32),
+  tags JSONB NOT NULL DEFAULT '{}'::jsonb,
+  collected_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT custom_metrics_name_check
+    CHECK (metric_name ~ '^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$'),
+  CONSTRAINT custom_metrics_tags_check
+    CHECK (jsonb_typeof(tags) = 'object'),
+  CONSTRAINT custom_metrics_sample_unique
+    UNIQUE (host_id, sample_id, metric_name, tags)
+);
+
+CREATE INDEX IF NOT EXISTS idx_custom_metrics_host_collected
+  ON custom_metrics (host_id, collected_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_custom_metrics_host_name_collected
+  ON custom_metrics (host_id, metric_name, collected_at DESC);
+
+-- Generic metric storage: observations and rollups for tagged metrics.
+-- Generic raw metric observations: one row per metric per sample.
+CREATE TABLE IF NOT EXISTS metric_observations (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL
+        REFERENCES hosts(id) ON DELETE CASCADE,
+    sample_id UUID NOT NULL,
+    metric_name VARCHAR(100) NOT NULL,
+    value DOUBLE PRECISION NOT NULL,
+    unit VARCHAR(32),
+    tags JSONB NOT NULL DEFAULT '{}'::jsonb,
+    collected_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT metric_observations_name_check
+        CHECK (metric_name ~ '^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$'),
+
+    CONSTRAINT metric_observations_value_check
+        CHECK (
+            value > '-Infinity'::DOUBLE PRECISION
+            AND value < 'Infinity'::DOUBLE PRECISION
+        ),
+
+    CONSTRAINT metric_observations_tags_check
+        CHECK (jsonb_typeof(tags) = 'object'),
+
+    CONSTRAINT metric_observations_sample_unique
+        UNIQUE (host_id, sample_id, metric_name, tags)
+);
+
+CREATE INDEX IF NOT EXISTS idx_metric_observations_host_collected
+    ON metric_observations (host_id, collected_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_metric_observations_host_name_collected
+    ON metric_observations (host_id, metric_name, collected_at DESC);
+
+
+-- Generic five-minute metric rollups.
+CREATE TABLE IF NOT EXISTS metric_rollups_5m_generic (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL
+        REFERENCES hosts(id) ON DELETE CASCADE,
+    metric_name VARCHAR(100) NOT NULL,
+    unit VARCHAR(32),
+    tags JSONB NOT NULL DEFAULT '{}'::jsonb,
+    bucket_start TIMESTAMPTZ NOT NULL,
+    value_avg DOUBLE PRECISION,
+    value_min DOUBLE PRECISION,
+    value_max DOUBLE PRECISION,
+    sample_count INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT metric_rollups_5m_generic_name_check
+        CHECK (metric_name ~ '^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$'),
+
+    CONSTRAINT metric_rollups_5m_generic_tags_check
+        CHECK (jsonb_typeof(tags) = 'object'),
+
+    CONSTRAINT metric_rollups_5m_generic_count_check
+        CHECK (sample_count > 0),
+
+    CONSTRAINT metric_rollups_5m_generic_bucket_unique
+        UNIQUE NULLS NOT DISTINCT
+        (host_id, metric_name, unit, tags, bucket_start)
+);
+
+CREATE INDEX IF NOT EXISTS idx_metric_rollups_5m_generic_host_metric_bucket
+    ON metric_rollups_5m_generic
+    (host_id, metric_name, bucket_start DESC);
+
+
+-- Generic hourly metric rollups.
+CREATE TABLE IF NOT EXISTS metric_rollups_1h_generic (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL
+        REFERENCES hosts(id) ON DELETE CASCADE,
+    metric_name VARCHAR(100) NOT NULL,
+    unit VARCHAR(32),
+    tags JSONB NOT NULL DEFAULT '{}'::jsonb,
+    bucket_start TIMESTAMPTZ NOT NULL,
+    value_avg DOUBLE PRECISION,
+    value_min DOUBLE PRECISION,
+    value_max DOUBLE PRECISION,
+    sample_count INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT metric_rollups_1h_generic_name_check
+        CHECK (metric_name ~ '^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$'),
+
+    CONSTRAINT metric_rollups_1h_generic_tags_check
+        CHECK (jsonb_typeof(tags) = 'object'),
+
+    CONSTRAINT metric_rollups_1h_generic_count_check
+        CHECK (sample_count > 0),
+
+    CONSTRAINT metric_rollups_1h_generic_bucket_unique
+        UNIQUE NULLS NOT DISTINCT
+        (host_id, metric_name, unit, tags, bucket_start)
+);
+
+CREATE INDEX IF NOT EXISTS idx_metric_rollups_1h_generic_host_metric_bucket
+    ON metric_rollups_1h_generic
+    (host_id, metric_name, bucket_start DESC);
+
 -- Remove the obsolete duplicate index.
 DROP INDEX IF EXISTS idx_hosts_user_name_unique;
 
@@ -57,6 +186,7 @@ CREATE TABLE IF NOT EXISTS alert_rules (
   threshold FLOAT NOT NULL,
   duration INTEGER DEFAULT 1,
   is_active BOOLEAN DEFAULT true,
+  is_default BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -355,10 +485,41 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_monitors_user ON monitors (user_id);
 
 ALTER TABLE alert_rules
+  ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE alert_rules
   ADD COLUMN IF NOT EXISTS user_id INTEGER
   REFERENCES users(id) ON DELETE CASCADE;
 
 CREATE INDEX IF NOT EXISTS idx_alert_rules_user ON alert_rules (user_id);
+
+ALTER TABLE alert_rules
+  ADD COLUMN IF NOT EXISTS host_id INTEGER
+  REFERENCES hosts(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_alert_rules_host_scope
+  ON alert_rules (user_id, host_id, is_active);
+
+-- Clear a rule's breach state when it is switched on or off, moved to another
+-- host, or pointed at another metric (see migrations/20261124_alert_rule_state_reset.sql).
+CREATE OR REPLACE FUNCTION reset_alert_rule_state() RETURNS trigger AS $$
+BEGIN
+  DELETE FROM alert_rule_states WHERE rule_id = NEW.id;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_alert_rule_state_reset ON alert_rules;
+
+CREATE TRIGGER trg_alert_rule_state_reset
+AFTER UPDATE OF is_active, host_id, metric_name ON alert_rules
+FOR EACH ROW
+WHEN (
+  OLD.is_active IS DISTINCT FROM NEW.is_active
+  OR OLD.host_id IS DISTINCT FROM NEW.host_id
+  OR OLD.metric_name IS DISTINCT FROM NEW.metric_name
+)
+EXECUTE PROCEDURE reset_alert_rule_state();
 
 ALTER TABLE hosts
   ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}';
@@ -379,6 +540,126 @@ CREATE TABLE IF NOT EXISTS traces (
 CREATE INDEX IF NOT EXISTS idx_traces_host_timestamp
   ON traces (host_id, timestamp DESC);
 
+ALTER TABLE traces
+  ADD COLUMN IF NOT EXISTS service_name VARCHAR(100),
+  ADD COLUMN IF NOT EXISTS environment VARCHAR(50),
+  ADD COLUMN IF NOT EXISTS service_version VARCHAR(50);
+
+CREATE OR REPLACE FUNCTION set_trace_service_name() RETURNS trigger AS $$
+BEGIN
+  IF NEW.service_name IS NULL OR btrim(NEW.service_name) = '' THEN
+    SELECT left(h.name, 100) INTO NEW.service_name
+    FROM hosts h
+    WHERE h.id = NEW.host_id;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_traces_service_name ON traces;
+
+CREATE TRIGGER trg_traces_service_name
+BEFORE INSERT ON traces
+FOR EACH ROW
+EXECUTE PROCEDURE set_trace_service_name();
+
+UPDATE traces t
+SET service_name = left(h.name, 100)
+FROM hosts h
+WHERE h.id = t.host_id
+  AND (t.service_name IS NULL OR btrim(t.service_name) = '');
+
+CREATE INDEX IF NOT EXISTS idx_traces_host_service_timestamp
+  ON traces (host_id, service_name, timestamp DESC);
+
+CREATE INDEX IF NOT EXISTS idx_traces_host_route_timestamp
+  ON traces (host_id, route, timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS apm_rollups (
+  id BIGSERIAL PRIMARY KEY,
+  host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  bucket_start TIMESTAMPTZ NOT NULL,
+  method VARCHAR(10) NOT NULL,
+  route VARCHAR(255) NOT NULL,
+  service_name VARCHAR(100),
+  environment VARCHAR(50),
+  service_version VARCHAR(50),
+  request_count BIGINT NOT NULL DEFAULT 0,
+  duration_count BIGINT NOT NULL DEFAULT 0,
+  duration_sum_ms BIGINT NOT NULL DEFAULT 0,
+  max_duration_ms INTEGER,
+  error_count BIGINT NOT NULL DEFAULT 0,
+  client_error_count BIGINT NOT NULL DEFAULT 0,
+  latency_histogram JSONB NOT NULL DEFAULT '{}'::jsonb,
+  CONSTRAINT apm_rollups_histogram_object
+    CHECK (jsonb_typeof(latency_histogram) = 'object'),
+  CONSTRAINT uq_apm_rollups_bucket UNIQUE NULLS NOT DISTINCT (host_id, bucket_start, method, route, service_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_apm_rollups_host_bucket
+  ON apm_rollups (host_id, bucket_start DESC);
+
+CREATE INDEX IF NOT EXISTS idx_apm_rollups_host_route_bucket
+  ON apm_rollups (host_id, route, bucket_start DESC);
+
+-- APM Phase 5: real tracing (trace ids, spans, grouped exceptions).
+
+ALTER TABLE traces
+    ADD COLUMN IF NOT EXISTS trace_id VARCHAR(32),
+    ADD COLUMN IF NOT EXISTS span_id VARCHAR(16),
+    ADD COLUMN IF NOT EXISTS parent_span_id VARCHAR(16);
+
+CREATE INDEX IF NOT EXISTS idx_traces_host_trace_id
+    ON traces (host_id, trace_id)
+    WHERE trace_id IS NOT NULL;
+
+-- One row per span. Rows are only written for traces the agent kept
+-- (tail sampling), so there is no foreign key to traces.
+CREATE TABLE IF NOT EXISTS spans (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    trace_id VARCHAR(32) NOT NULL,
+    span_id VARCHAR(16) NOT NULL,
+    parent_id VARCHAR(16),
+    kind VARCHAR(10) NOT NULL
+        CHECK (kind IN ('http', 'db', 'outbound', 'custom')),
+    name VARCHAR(200) NOT NULL,
+    duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
+    start_offset_ms INTEGER NOT NULL CHECK (start_offset_ms >= 0),
+    status VARCHAR(10) NOT NULL DEFAULT 'ok'
+        CHECK (status IN ('ok', 'error')),
+    attributes JSONB,
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (host_id, trace_id, span_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_spans_host_trace
+    ON spans (host_id, trace_id);
+
+CREATE INDEX IF NOT EXISTS idx_spans_timestamp
+    ON spans (timestamp);
+
+-- One row per captured exception; grouped by fingerprint for the error view.
+CREATE TABLE IF NOT EXISTS trace_errors (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    trace_id VARCHAR(32),
+    fingerprint VARCHAR(40) NOT NULL,
+    error_class VARCHAR(100) NOT NULL,
+    message VARCHAR(1000) NOT NULL DEFAULT '',
+    stack TEXT,
+    method VARCHAR(10),
+    route VARCHAR(255),
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_trace_errors_host_fingerprint
+    ON trace_errors (host_id, fingerprint, timestamp DESC);
+
+CREATE INDEX IF NOT EXISTS idx_trace_errors_host_timestamp
+    ON trace_errors (host_id, timestamp DESC);
+
 CREATE TABLE IF NOT EXISTS metric_baselines (
   id SERIAL PRIMARY KEY,
   host_id INTEGER REFERENCES hosts(id) ON DELETE CASCADE,
@@ -398,11 +679,27 @@ CREATE TABLE IF NOT EXISTS anomalies (
   baseline_mean FLOAT NOT NULL,
   baseline_stddev FLOAT NOT NULL,
   deviation_score FLOAT NOT NULL,
+  bucket_start TIMESTAMPTZ,
   timestamp TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_anomalies_host_timestamp
   ON anomalies (host_id, timestamp DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_anomalies_host_metric_bucket
+  ON anomalies (host_id, metric_name, bucket_start)
+  WHERE bucket_start IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS anomaly_detection_buckets (
+  host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  metric_name VARCHAR(50) NOT NULL,
+  bucket_start TIMESTAMPTZ NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (host_id, metric_name, bucket_start)
+);
+
+CREATE INDEX IF NOT EXISTS idx_anomaly_detection_buckets_processed
+  ON anomaly_detection_buckets (processed_at);
 
 ALTER TABLE monitors
   ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}';
@@ -995,3 +1292,25 @@ CREATE TABLE IF NOT EXISTS host_processes (
     processes JSONB NOT NULL DEFAULT '[]'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+
+-- ===== load average + swap metrics =====
+ALTER TABLE metrics
+    ADD COLUMN IF NOT EXISTS load_avg FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage FLOAT;
+
+ALTER TABLE metric_rollups_5m
+    ADD COLUMN IF NOT EXISTS load_avg_avg FLOAT,
+    ADD COLUMN IF NOT EXISTS load_avg_min FLOAT,
+    ADD COLUMN IF NOT EXISTS load_avg_max FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_avg FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_min FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_max FLOAT;
+
+ALTER TABLE metric_rollups_1h
+    ADD COLUMN IF NOT EXISTS load_avg_avg FLOAT,
+    ADD COLUMN IF NOT EXISTS load_avg_min FLOAT,
+    ADD COLUMN IF NOT EXISTS load_avg_max FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_avg FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_min FLOAT,
+    ADD COLUMN IF NOT EXISTS swap_usage_max FLOAT;

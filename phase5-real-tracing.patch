@@ -1,0 +1,3201 @@
+diff --git a/agent/apm-middleware.js b/agent/apm-middleware.js
+index 588246b..6a8c388 100644
+--- a/agent/apm-middleware.js
++++ b/agent/apm-middleware.js
+@@ -1,4 +1,5 @@
+ const axios = require('axios');
++const tracing = require('./apm-tracing');
+ 
+ /**
+  * PulseIQ APM middleware — reports per-request timing to PulseIQ.
+@@ -11,6 +12,14 @@ const axios = require('axios');
+  *   }));
+  *
+  * Or via env vars (PULSEIQ_BACKEND_URL / PULSEIQ_API_KEY) with no options.
++ *
++ * Tracing (optional extras):
++ *   app.use(pulseiqApm.errorHandler());         // after your routes: captures exceptions
++ *   pulseiqApm({ ..., pg: require('pg') });      // trace database queries
++ *   await pulseiqApm.span('name', async () => ...); // custom spans
++ * Options: traceSampleRate (PULSEIQ_TRACE_SAMPLE_RATE, default 0.1) and
++ * traceSlowMs (PULSEIQ_TRACE_SLOW_MS, default 1000). Errors and slow requests
++ * always keep their span detail; the rest is sampled.
+  */
+ function createApmMiddleware(options = {}) {
+ 
+@@ -22,10 +31,27 @@ function createApmMiddleware(options = {}) {
+         return (req, res, next) => next();
+     }
+ 
++    tracing.configure({
++        sampleRate: options.traceSampleRate ?? tracing.envNumber('PULSEIQ_TRACE_SAMPLE_RATE'),
++        slowMs: options.traceSlowMs ?? tracing.envNumber('PULSEIQ_TRACE_SLOW_MS'),
++        ignoreUrl: backendUrl
++    });
++
++    if (options.instrumentOutbound !== false) {
++        tracing.instrumentHttp();
++        tracing.instrumentFetch();
++    }
++
++    if (options.pg) tracing.instrumentPg(options.pg);
++
+     return function apmMiddleware(req, res, next) {
+ 
+         const startTime = Date.now();
+ 
++        // Trace context for this request; honors an incoming W3C traceparent.
++        const traceStore = tracing.startRequest(req.headers['traceparent']);
++        req.pulseiqTrace = traceStore;
++
+         res.on('finish', () => {
+ 
+             const duration_ms = Date.now() - startTime;
+@@ -44,7 +70,12 @@ function createApmMiddleware(options = {}) {
+                     method: req.method,
+                     route,
+                     status_code: res.statusCode,
+-                    duration_ms
++                    duration_ms,
++                    ...tracing.finishRequest(traceStore, {
++                        name: `${req.method} ${route}`,
++                        statusCode: res.statusCode,
++                        durationMs: duration_ms
++                    })
+                 },
+                 {
+                     headers: { 'X-API-Key': apiKey },
+@@ -56,9 +87,22 @@ function createApmMiddleware(options = {}) {
+ 
+         });
+ 
+-        next();
++        // Everything the request does from here on (including async work)
++        // sees this trace context via AsyncLocalStorage.
++        tracing.runWithContext(traceStore, next);
+ 
+     };
+ }
+ 
++// Place after your routes to record the exception behind a failed request.
++createApmMiddleware.errorHandler = () =>
++    function apmErrorHandler(err, req, res, next) {
++        tracing.captureError(err, { trace: req.pulseiqTrace?.trace });
++        next(err);
++    };
++
++createApmMiddleware.span = tracing.span;
++createApmMiddleware.captureError = tracing.captureError;
++createApmMiddleware.instrumentPg = tracing.instrumentPg;
++
+ module.exports = createApmMiddleware;
+\ No newline at end of file
+diff --git a/agent/apm-tracing.js b/agent/apm-tracing.js
+new file mode 100644
+index 0000000..37ebc2f
+--- /dev/null
++++ b/agent/apm-tracing.js
+@@ -0,0 +1,555 @@
++const { AsyncLocalStorage } = require('node:async_hooks');
++const crypto = require('node:crypto');
++
++/**
++ * PulseIQ APM tracing core.
++ *
++ * - One trace context per incoming request, held in AsyncLocalStorage.
++ * - Honors / propagates the W3C `traceparent` header.
++ * - Spans: the request itself (kind "http"), outbound HTTP/fetch calls
++ *   ("outbound"), database queries ("db") and custom spans ("custom").
++ * - Tail-based sampling: span detail is kept for errors and slow requests,
++ *   and for a random sample of everything else. Trace rows (for metrics)
++ *   are never dropped by this module.
++ *
++ * All state is bounded: at most MAX_SPANS_PER_TRACE spans per request.
++ */
++
++const MAX_SPANS_PER_TRACE = 50;
++const MAX_NAME_LENGTH = 200;
++const MAX_STACK_CHARS = 4000;
++const MAX_STACK_LINES = 20;
++const MAX_MESSAGE_CHARS = 1000;
++
++const storage = new AsyncLocalStorage();
++
++const TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
++
++const options = {
++    sampleRate: 0.1,
++    slowMs: 1000,
++    ignoredHosts: new Set()
++};
++
++// ---------- ids / W3C trace context ----------
++
++function randomHex(bytes) {
++    // The all-zero id is invalid in W3C trace context; practically unreachable.
++    let hex;
++    do {
++        hex = crypto.randomBytes(bytes).toString('hex');
++    } while (/^0+$/.test(hex));
++    return hex;
++}
++
++const newTraceId = () => randomHex(16);
++const newSpanId = () => randomHex(8);
++
++function parseTraceparent(header) {
++    if (typeof header !== 'string') return null;
++
++    const match = TRACEPARENT_RE.exec(header.trim().toLowerCase());
++    if (!match) return null;
++
++    const [, version, traceId, parentId, flags] = match;
++
++    if (version === 'ff') return null;
++    if (/^0+$/.test(traceId) || /^0+$/.test(parentId)) return null;
++
++    return {
++        traceId,
++        parentId,
++        sampled: (parseInt(flags, 16) & 1) === 1
++    };
++}
++
++const formatTraceparent = (traceId, spanId, sampled) =>
++    `00-${traceId}-${spanId}-${sampled ? '01' : '00'}`;
++
++// ---------- configuration ----------
++
++function configure(next = {}) {
++    if (next.sampleRate !== undefined) {
++        const rate = Number(next.sampleRate);
++        if (Number.isFinite(rate)) {
++            options.sampleRate = Math.min(1, Math.max(0, rate));
++        }
++    }
++
++    if (next.slowMs !== undefined) {
++        const slow = Number(next.slowMs);
++        if (Number.isFinite(slow) && slow >= 0) options.slowMs = slow;
++    }
++
++    if (next.ignoreUrl) {
++        // Never trace the agent's own calls to the PulseIQ backend.
++        try {
++            options.ignoredHosts.add(new URL(next.ignoreUrl).host.toLowerCase());
++        } catch {
++            /* ignore malformed url */
++        }
++    }
++}
++
++function envNumber(name) {
++    const raw = process.env[name];
++    if (raw === undefined || raw === '') return undefined;
++    const n = Number(raw);
++    return Number.isFinite(n) ? n : undefined;
++}
++
++// ---------- request context ----------
++
++function hrNowMs() {
++    return Number(process.hrtime.bigint()) / 1e6;
++}
++
++/**
++ * Starts the trace context for one incoming request.
++ * `incoming` is the traceparent header value (or undefined).
++ */
++function startRequest(incoming) {
++    const parent = parseTraceparent(incoming);
++    const headSampled = parent
++        ? parent.sampled
++        : Math.random() < options.sampleRate;
++
++    const trace = {
++        traceId: parent ? parent.traceId : newTraceId(),
++        rootSpanId: newSpanId(),
++        parentSpanId: parent ? parent.parentId : null,
++        headSampled,
++        startMs: hrNowMs(),
++        spans: [],
++        droppedSpans: 0,
++        error: null
++    };
++
++    return { trace, spanId: trace.rootSpanId };
++}
++
++const currentStore = () => storage.getStore();
++
++function runWithContext(store, fn) {
++    return storage.run(store, fn);
++}
++
++// ---------- spans ----------
++
++function sanitizeName(name) {
++    const text = String(name ?? '').replace(/[\x00-\x1F\x7F]/g, ' ').trim();
++    return (text || 'unnamed').slice(0, MAX_NAME_LENGTH);
++}
++
++/**
++ * Begins a child span of the current context. Returns a handle with
++ * `end(err?)`, or a no-op handle when there is no active request.
++ */
++function beginSpan(kind, name, attributes) {
++    const store = storage.getStore();
++
++    if (!store) return { end() {}, store: null };
++
++    const { trace } = store;
++    const spanId = newSpanId();
++    const parentId = store.spanId;
++    const startMs = hrNowMs();
++    let ended = false;
++
++    return {
++        spanId,
++        store: { trace, spanId },
++        end(err, extraAttributes) {
++            if (ended) return;
++            ended = true;
++
++            if (err) captureError(err, { trace });
++
++            if (trace.spans.length >= MAX_SPANS_PER_TRACE) {
++                trace.droppedSpans += 1;
++                return;
++            }
++
++            const span = {
++                span_id: spanId,
++                parent_id: parentId,
++                kind,
++                name: sanitizeName(name),
++                duration_ms: Math.max(0, Math.round(hrNowMs() - startMs)),
++                start_offset_ms: Math.max(0, Math.round(startMs - trace.startMs)),
++                status: err ? 'error' : 'ok'
++            };
++
++            const attrs = { ...(attributes || {}), ...(extraAttributes || {}) };
++            if (Object.keys(attrs).length) span.attributes = attrs;
++
++            trace.spans.push(span);
++        }
++    };
++}
++
++/**
++ * Manual span helper for custom code:
++ *   const rows = await span('load-report', async () => loadReport(id));
++ * Works with sync and async functions. Errors are recorded and re-thrown.
++ */
++function span(name, fn, spanOptions = {}) {
++    if (typeof fn !== 'function') {
++        throw new TypeError('span(name, fn): fn must be a function');
++    }
++
++    const handle = beginSpan(spanOptions.kind || 'custom', name, spanOptions.attributes);
++
++    if (!handle.store) return fn();
++
++    return storage.run(handle.store, () => {
++        let result;
++
++        try {
++            result = fn();
++        } catch (err) {
++            handle.end(err);
++            throw err;
++        }
++
++        if (result && typeof result.then === 'function') {
++            return result.then(
++                (value) => {
++                    handle.end();
++                    return value;
++                },
++                (err) => {
++                    handle.end(err);
++                    throw err;
++                }
++            );
++        }
++
++        handle.end();
++        return result;
++    });
++}
++
++// ---------- error capture ----------
++
++function normalizeError(err) {
++    if (err instanceof Error) {
++        const stackLines = String(err.stack || '')
++            .split('\n')
++            .slice(0, MAX_STACK_LINES)
++            .join('\n');
++
++        return {
++            class: String(err.name || err.constructor?.name || 'Error').slice(0, 100),
++            message: String(err.message ?? '').slice(0, MAX_MESSAGE_CHARS),
++            stack: stackLines.slice(0, MAX_STACK_CHARS)
++        };
++    }
++
++    return {
++        class: 'NonErrorThrown',
++        message: String(err).slice(0, MAX_MESSAGE_CHARS),
++        stack: ''
++    };
++}
++
++/**
++ * Records an exception on the current request's trace (first one wins).
++ * Also usable manually: pulseiqApm.captureError(err).
++ */
++function captureError(err, context) {
++    const trace = context?.trace || storage.getStore()?.trace;
++
++    if (!trace || trace.error) return;
++
++    trace.error = normalizeError(err);
++}
++
++// ---------- finishing a request ----------
++
++/**
++ * Called when the response finished or the connection closed.
++ * Returns the fields to merge into the trace payload sent to PulseIQ.
++ */
++function finishRequest(store, { name, statusCode, durationMs, aborted = false }) {
++    const { trace } = store;
++    const isError = Boolean(trace.error) || statusCode >= 500 || aborted;
++    const hasSpanError = trace.spans.some((s) => s.status === 'error');
++    const isSlow = durationMs >= options.slowMs;
++
++    const fields = {
++        trace_id: trace.traceId,
++        span_id: trace.rootSpanId
++    };
++
++    if (trace.parentSpanId) fields.parent_span_id = trace.parentSpanId;
++
++    if (trace.error) fields.error = trace.error;
++
++    const keepDetail =
++        trace.headSampled || isError || hasSpanError || isSlow;
++
++    if (keepDetail) {
++        fields.spans = [
++            {
++                span_id: trace.rootSpanId,
++                parent_id: trace.parentSpanId,
++                kind: 'http',
++                name: sanitizeName(name),
++                duration_ms: Math.max(0, Math.round(durationMs)),
++                start_offset_ms: 0,
++                status: isError ? 'error' : 'ok',
++                attributes: { 'http.status_code': statusCode }
++            },
++            ...trace.spans
++        ];
++
++        if (trace.droppedSpans) fields.dropped_spans = trace.droppedSpans;
++    }
++
++    return fields;
++}
++
++// ---------- auto-instrumentation ----------
++
++let httpInstrumented = false;
++let fetchInstrumented = false;
++let pgInstrumented = false;
++
++function isIgnoredHost(host) {
++    return options.ignoredHosts.has(String(host || '').toLowerCase());
++}
++
++function outboundTarget(clientRequest) {
++    // Node sets the Host header (including a non-default port) when the
++    // request is created, so it is the most reliable "host:port" we have.
++    const host = String(
++        clientRequest.getHeader?.('host') || clientRequest.host || 'unknown'
++    );
++    const path = String(clientRequest.path || '/').split('?')[0];
++
++    return {
++        host,
++        label: `${clientRequest.method || 'GET'} ${host}${path}`
++    };
++}
++
++function wrapClientRequest(original) {
++    return function patchedRequest(...args) {
++        const clientRequest = original.apply(this, args);
++
++        const store = storage.getStore();
++        if (!store) return clientRequest;
++
++        const target = outboundTarget(clientRequest);
++
++        if (isIgnoredHost(target.host)) {
++            return clientRequest;
++        }
++
++        const handle = beginSpan('outbound', target.label);
++
++        try {
++            // Propagate the trace to the downstream service.
++            if (!clientRequest.getHeader('traceparent')) {
++                clientRequest.setHeader(
++                    'traceparent',
++                    formatTraceparent(store.trace.traceId, handle.spanId, store.trace.headSampled)
++                );
++            }
++        } catch {
++            /* headers already sent - skip propagation */
++        }
++
++        let finished = false;
++        const finish = (err, attrs) => {
++            if (finished) return;
++            finished = true;
++            handle.end(err, attrs);
++        };
++
++        clientRequest.once('response', (res) => {
++            const code = res.statusCode;
++            const done = () =>
++                finish(
++                    code >= 500 ? new Error(`HTTP ${code} from ${target.host}`) : null,
++                    { 'http.status_code': code }
++                );
++            res.once('end', done);
++            res.once('close', done);
++        });
++        clientRequest.once('error', (err) => finish(err));
++        clientRequest.once('close', () => finish(null));
++
++        return clientRequest;
++    };
++}
++
++function instrumentHttp() {
++    if (httpInstrumented) return;
++    httpInstrumented = true;
++
++    for (const name of ['http', 'https']) {
++        const mod = require(name);
++        const originalRequest = mod.request;
++        const patchedRequest = wrapClientRequest(originalRequest);
++
++        mod.request = patchedRequest;
++        mod.get = function patchedGet(...args) {
++            const req = patchedRequest.apply(this, args);
++            req.end();
++            return req;
++        };
++    }
++}
++
++function instrumentFetch() {
++    if (fetchInstrumented || typeof globalThis.fetch !== 'function') return;
++    fetchInstrumented = true;
++
++    const originalFetch = globalThis.fetch;
++
++    globalThis.fetch = function patchedFetch(input, init) {
++        const store = storage.getStore();
++        if (!store) return originalFetch.call(this, input, init);
++
++        let method = 'GET';
++        let url;
++
++        try {
++            const raw = typeof input === 'string' || input instanceof URL
++                ? String(input)
++                : input.url;
++            url = new URL(raw);
++            method = String(init?.method || input?.method || 'GET').toUpperCase();
++        } catch {
++            return originalFetch.call(this, input, init);
++        }
++
++        if (isIgnoredHost(url.host)) {
++            return originalFetch.call(this, input, init);
++        }
++
++        const handle = beginSpan('outbound', `${method} ${url.host}${url.pathname}`);
++
++        const headers = new Headers(init?.headers || (typeof input === 'object' ? input.headers : undefined));
++        if (!headers.has('traceparent')) {
++            headers.set(
++                'traceparent',
++                formatTraceparent(store.trace.traceId, handle.spanId, store.trace.headSampled)
++            );
++        }
++
++        return originalFetch.call(this, input, { ...(init || {}), headers }).then(
++            (res) => {
++                handle.end(
++                    res.status >= 500 ? new Error(`HTTP ${res.status} from ${url.host}`) : null,
++                    { 'http.status_code': res.status }
++                );
++                return res;
++            },
++            (err) => {
++                handle.end(err);
++                throw err;
++            }
++        );
++    };
++}
++
++// Reduces a SQL statement to a safe, low-cardinality label: literals are
++// stripped so parameter values / secrets never leave the process.
++function summarizeSql(text) {
++    const sql = String(text ?? '')
++        .replace(/'(?:[^']|'')*'/g, '?')
++        .replace(/\b\d+(?:\.\d+)?\b/g, '?')
++        .replace(/\s+/g, ' ')
++        .trim();
++
++    return (sql || 'query').slice(0, 150);
++}
++
++/**
++ * Optional `pg` wrapper. Pass the `pg` module you use:
++ *   pulseiqApm.instrumentPg(require('pg'));
++ * Patches Client.prototype.query, which Pool.query also goes through.
++ */
++function instrumentPg(pg) {
++    if (pgInstrumented || !pg?.Client?.prototype?.query) return false;
++    pgInstrumented = true;
++
++    const proto = pg.Client.prototype;
++    const original = proto.query;
++
++    proto.query = function patchedQuery(...args) {
++        const store = storage.getStore();
++        if (!store) return original.apply(this, args);
++
++        const first = args[0];
++        const text = typeof first === 'string' ? first : first?.text;
++        const handle = beginSpan('db', summarizeSql(text));
++
++        const last = args[args.length - 1];
++
++        if (typeof last === 'function') {
++            args[args.length - 1] = function wrappedCallback(err, ...rest) {
++                handle.end(err || null);
++                return last.call(this, err, ...rest);
++            };
++            return original.apply(this, args);
++        }
++
++        let result;
++
++        try {
++            result = original.apply(this, args);
++        } catch (err) {
++            handle.end(err);
++            throw err;
++        }
++
++        if (result && typeof result.then === 'function') {
++            result.then(
++                () => handle.end(),
++                (err) => handle.end(err)
++            );
++        } else if (result && typeof result.on === 'function') {
++            result.on('end', () => handle.end());
++            result.on('error', (err) => handle.end(err));
++        } else {
++            handle.end();
++        }
++
++        return result;
++    };
++
++    return true;
++}
++
++// For tests: undo module-level patches is intentionally unsupported;
++// only reset configuration/ignored hosts.
++function resetForTests() {
++    options.sampleRate = 0.1;
++    options.slowMs = 1000;
++    options.ignoredHosts.clear();
++}
++
++module.exports = {
++    MAX_SPANS_PER_TRACE,
++    parseTraceparent,
++    formatTraceparent,
++    configure,
++    envNumber,
++    startRequest,
++    currentStore,
++    runWithContext,
++    finishRequest,
++    beginSpan,
++    span,
++    captureError,
++    normalizeError,
++    summarizeSql,
++    instrumentHttp,
++    instrumentFetch,
++    instrumentPg,
++    resetForTests
++};
+diff --git a/agent/apm-tracing.test.js b/agent/apm-tracing.test.js
+new file mode 100644
+index 0000000..3ee00ec
+--- /dev/null
++++ b/agent/apm-tracing.test.js
+@@ -0,0 +1,339 @@
++const { test, beforeEach } = require('node:test');
++const assert = require('node:assert/strict');
++const http = require('node:http');
++
++const tracing = require('./apm-tracing');
++const createApmMiddleware = require('./apm-middleware');
++
++beforeEach(() => tracing.resetForTests());
++
++const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
++const PARENT_ID = '00f067aa0ba902b7';
++
++function listen(handler) {
++    return new Promise((resolve) => {
++        const server = http.createServer(handler);
++        server.listen(0, '127.0.0.1', () => resolve(server));
++    });
++}
++
++const close = (server) => new Promise((resolve) => server.close(resolve));
++
++function get(url, headers = {}) {
++    return new Promise((resolve, reject) => {
++        http.get(url, { headers }, (res) => {
++            let body = '';
++            res.on('data', (c) => (body += c));
++            res.on('end', () => resolve({ status: res.statusCode, body }));
++        }).on('error', reject);
++    });
++}
++
++// ---------- W3C traceparent ----------
++
++test('parseTraceparent accepts a valid header', () => {
++    const parsed = tracing.parseTraceparent(`00-${TRACE_ID}-${PARENT_ID}-01`);
++
++    assert.deepEqual(parsed, { traceId: TRACE_ID, parentId: PARENT_ID, sampled: true });
++    assert.equal(tracing.parseTraceparent(`00-${TRACE_ID}-${PARENT_ID}-00`).sampled, false);
++});
++
++test('parseTraceparent rejects malformed and forbidden values', () => {
++    const bad = [
++        undefined,
++        '',
++        'garbage',
++        `ff-${TRACE_ID}-${PARENT_ID}-01`,
++        `00-${'0'.repeat(32)}-${PARENT_ID}-01`,
++        `00-${TRACE_ID}-${'0'.repeat(16)}-01`,
++        `00-${TRACE_ID.slice(1)}-${PARENT_ID}-01`
++    ];
++
++    for (const value of bad) {
++        assert.equal(tracing.parseTraceparent(value), null, String(value));
++    }
++});
++
++test('startRequest continues an incoming trace and creates a fresh one otherwise', () => {
++    const continued = tracing.startRequest(`00-${TRACE_ID}-${PARENT_ID}-01`);
++    assert.equal(continued.trace.traceId, TRACE_ID);
++    assert.equal(continued.trace.parentSpanId, PARENT_ID);
++    assert.match(continued.trace.rootSpanId, /^[0-9a-f]{16}$/);
++
++    const fresh = tracing.startRequest(undefined);
++    assert.match(fresh.trace.traceId, /^[0-9a-f]{32}$/);
++    assert.equal(fresh.trace.parentSpanId, null);
++});
++
++// ---------- spans ----------
++
++test('span() nests, records errors and rethrows', async () => {
++    const store = tracing.startRequest(undefined);
++
++    await tracing.runWithContext(store, async () => {
++        await tracing.span('outer', async () => {
++            await tracing.span('inner', async () => 1);
++        });
++
++        await assert.rejects(
++            tracing.span('boom', async () => {
++                throw new TypeError('bad thing');
++            }),
++            /bad thing/
++        );
++    });
++
++    const byName = Object.fromEntries(store.trace.spans.map((s) => [s.name, s]));
++
++    assert.equal(byName.inner.parent_id, byName.outer.span_id);
++    assert.equal(byName.outer.parent_id, store.trace.rootSpanId);
++    assert.equal(byName.boom.status, 'error');
++    assert.equal(store.trace.error.class, 'TypeError');
++    assert.match(store.trace.error.stack, /TypeError: bad thing/);
++});
++
++test('span() is a pass-through outside a request', async () => {
++    assert.equal(await tracing.span('x', async () => 42), 42);
++    assert.equal(tracing.span('y', () => 7), 7);
++});
++
++test('span count is bounded', () => {
++    const store = tracing.startRequest(undefined);
++
++    tracing.runWithContext(store, () => {
++        for (let i = 0; i < tracing.MAX_SPANS_PER_TRACE + 10; i += 1) {
++            tracing.span(`s${i}`, () => i);
++        }
++    });
++
++    assert.equal(store.trace.spans.length, tracing.MAX_SPANS_PER_TRACE);
++    assert.equal(store.trace.droppedSpans, 10);
++});
++
++test('error stack is truncated', () => {
++    const err = new Error('x'.repeat(5000));
++    err.stack = `Error: ${'x'.repeat(5000)}\n` + 'at f (file.js:1:1)\n'.repeat(100);
++
++    const normalized = tracing.normalizeError(err);
++
++    assert.ok(normalized.stack.length <= 4000);
++    assert.ok(normalized.message.length <= 1000);
++});
++
++// ---------- tail sampling ----------
++
++function finish(store, overrides = {}) {
++    return tracing.finishRequest(store, {
++        name: 'GET /x',
++        statusCode: 200,
++        durationMs: 20,
++        ...overrides
++    });
++}
++
++test('tail sampling: fast successful unsampled requests drop span detail', () => {
++    tracing.configure({ sampleRate: 0 });
++    const fields = finish(tracing.startRequest(undefined));
++
++    assert.equal(fields.spans, undefined);
++    assert.match(fields.trace_id, /^[0-9a-f]{32}$/);
++});
++
++test('tail sampling: errors, slow requests and sampled requests keep spans', () => {
++    tracing.configure({ sampleRate: 0, slowMs: 500 });
++
++    assert.ok(finish(tracing.startRequest(undefined), { statusCode: 503 }).spans);
++    assert.ok(finish(tracing.startRequest(undefined), { durationMs: 900 }).spans);
++    assert.ok(finish(tracing.startRequest(undefined), { aborted: true }).spans);
++
++    const withError = tracing.startRequest(undefined);
++    tracing.captureError(new Error('e'), { trace: withError.trace });
++    assert.ok(finish(withError).spans);
++
++    tracing.configure({ sampleRate: 1 });
++    assert.ok(finish(tracing.startRequest(undefined)).spans);
++
++    // Upstream said "sampled": honor it even with a local rate of 0.
++    tracing.configure({ sampleRate: 0 });
++    assert.ok(finish(tracing.startRequest(`00-${TRACE_ID}-${PARENT_ID}-01`)).spans);
++});
++
++test('kept traces include the root http span first', () => {
++    tracing.configure({ sampleRate: 1 });
++    const store = tracing.startRequest(`00-${TRACE_ID}-${PARENT_ID}-01`);
++    const fields = finish(store, { name: 'GET /widgets/:id' });
++
++    assert.equal(fields.spans[0].kind, 'http');
++    assert.equal(fields.spans[0].span_id, store.trace.rootSpanId);
++    assert.equal(fields.spans[0].parent_id, PARENT_ID);
++    assert.equal(fields.spans[0].name, 'GET /widgets/:id');
++    assert.equal(fields.parent_span_id, PARENT_ID);
++});
++
++// ---------- SQL summaries ----------
++
++test('summarizeSql strips literals so values never leave the process', () => {
++    const sql = tracing.summarizeSql(
++        "SELECT * FROM users WHERE email = 'a@b.com' AND id = 42   AND x = 'it''s'"
++    );
++
++    assert.equal(sql, 'SELECT * FROM users WHERE email = ? AND id = ? AND x = ?');
++});
++
++// ---------- pg wrapper ----------
++
++test('instrumentPg records db spans for promise and callback styles', async () => {
++    class Client {
++        query(text, cb) {
++            if (typeof cb === 'function') {
++                setImmediate(() => cb(null, { rows: [] }));
++                return undefined;
++            }
++            if (/fail/.test(text)) return Promise.reject(new Error('db down'));
++            return Promise.resolve({ rows: [] });
++        }
++    }
++
++    assert.equal(tracing.instrumentPg({ Client }), true);
++
++    const store = tracing.startRequest(undefined);
++
++    await tracing.runWithContext(store, async () => {
++        const client = new Client();
++        await client.query('SELECT 1');
++        await new Promise((resolve) => client.query('SELECT 2', resolve));
++        await assert.rejects(client.query('SELECT fail'), /db down/);
++    });
++
++    // Let the rejection handler attached by the wrapper run.
++    await new Promise((resolve) => setImmediate(resolve));
++
++    const dbSpans = store.trace.spans.filter((s) => s.kind === 'db');
++    assert.equal(dbSpans.length, 3);
++    assert.equal(dbSpans.filter((s) => s.status === 'error').length, 1);
++    assert.equal(store.trace.error.message, 'db down');
++});
++
++// ---------- end to end: middleware + outbound http + fetch ----------
++
++test('middleware reports trace ids, outbound spans and propagates traceparent', async () => {
++    const received = [];
++
++    // Fake PulseIQ backend
++    const backend = await listen((req, res) => {
++        let body = '';
++        req.on('data', (c) => (body += c));
++        req.on('end', () => {
++            received.push(JSON.parse(body));
++            res.statusCode = 201;
++            res.end('{}');
++        });
++    });
++
++    // Downstream service we call; echoes the traceparent it received
++    const downstream = await listen((req, res) => {
++        res.end(String(req.headers.traceparent || ''));
++    });
++
++    const backendUrl = `http://127.0.0.1:${backend.address().port}`;
++    const downstreamUrl = `http://127.0.0.1:${downstream.address().port}/orders?secret=1`;
++
++    const apm = createApmMiddleware({
++        backendUrl,
++        apiKey: 'test-key',
++        traceSampleRate: 1
++    });
++
++    const app = await listen((req, res) => {
++        apm(req, res, async () => {
++            try {
++                const echoed = await get(downstreamUrl);
++                const viaFetch = await fetch(downstreamUrl.replace('/orders', '/fetched'));
++                await viaFetch.text();
++                res.end(echoed.body);
++            } catch (err) {
++                res.statusCode = 500;
++                res.end(err.message);
++            }
++        });
++    });
++
++    try {
++        const incoming = `00-${TRACE_ID}-${PARENT_ID}-01`;
++        const { body: echoedHeader } = await get(
++            `http://127.0.0.1:${app.address().port}/checkout`,
++            { traceparent: incoming }
++        );
++
++        // Wait for the fire-and-forget report.
++        for (let i = 0; i < 50 && received.length === 0; i += 1) {
++            await new Promise((resolve) => setTimeout(resolve, 20));
++        }
++
++        assert.equal(received.length, 1, 'exactly one trace reported (backend calls not traced)');
++
++        const payload = received[0];
++        assert.equal(payload.trace_id, TRACE_ID);
++        assert.equal(payload.parent_span_id, PARENT_ID);
++
++        const root = payload.spans.find((s) => s.kind === 'http');
++        assert.equal(root.span_id, payload.span_id);
++
++        const outbound = payload.spans.filter((s) => s.kind === 'outbound');
++        assert.equal(outbound.length, 2);
++        assert.ok(outbound.every((s) => s.parent_id === payload.span_id));
++        assert.ok(outbound.every((s) => !s.name.includes('secret=1')), 'query string stripped');
++
++        // The downstream service saw our trace id with a new parent (the outbound span).
++        const echoed = tracing.parseTraceparent(echoedHeader);
++        assert.equal(echoed.traceId, TRACE_ID);
++        assert.ok(outbound.some((s) => s.span_id === echoed.parentId));
++    } finally {
++        await Promise.all([close(app), close(downstream), close(backend)]);
++    }
++});
++
++test('errorHandler records the exception behind a 500', async () => {
++    const received = [];
++
++    const backend = await listen((req, res) => {
++        let body = '';
++        req.on('data', (c) => (body += c));
++        req.on('end', () => {
++            received.push(JSON.parse(body));
++            res.statusCode = 201;
++            res.end('{}');
++        });
++    });
++
++    const apm = createApmMiddleware({
++        backendUrl: `http://127.0.0.1:${backend.address().port}`,
++        apiKey: 'k',
++        traceSampleRate: 0
++    });
++    const onError = createApmMiddleware.errorHandler();
++
++    const app = await listen((req, res) => {
++        apm(req, res, () => {
++            const err = new RangeError('exploded');
++            onError(err, req, res, () => {
++                res.statusCode = 500;
++                res.end('fail');
++            });
++        });
++    });
++
++    try {
++        await get(`http://127.0.0.1:${app.address().port}/boom`);
++
++        for (let i = 0; i < 50 && received.length === 0; i += 1) {
++            await new Promise((resolve) => setTimeout(resolve, 20));
++        }
++
++        assert.equal(received[0].error.class, 'RangeError');
++        assert.equal(received[0].error.message, 'exploded');
++        assert.ok(received[0].spans, 'errors always keep span detail even at sampleRate 0');
++    } finally {
++        await Promise.all([close(app), close(backend)]);
++    }
++});
+diff --git a/backend/init.sql b/backend/init.sql
+index 840999d..3111531 100644
+--- a/backend/init.sql
++++ b/backend/init.sql
+@@ -379,6 +379,63 @@ CREATE TABLE IF NOT EXISTS traces (
+ CREATE INDEX IF NOT EXISTS idx_traces_host_timestamp
+   ON traces (host_id, timestamp DESC);
+ 
++-- APM Phase 5: real tracing (trace ids, spans, grouped exceptions).
++
++ALTER TABLE traces
++    ADD COLUMN IF NOT EXISTS trace_id VARCHAR(32),
++    ADD COLUMN IF NOT EXISTS span_id VARCHAR(16),
++    ADD COLUMN IF NOT EXISTS parent_span_id VARCHAR(16);
++
++CREATE INDEX IF NOT EXISTS idx_traces_host_trace_id
++    ON traces (host_id, trace_id)
++    WHERE trace_id IS NOT NULL;
++
++-- One row per span. Rows are only written for traces the agent kept
++-- (tail sampling), so there is no foreign key to traces.
++CREATE TABLE IF NOT EXISTS spans (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32) NOT NULL,
++    span_id VARCHAR(16) NOT NULL,
++    parent_id VARCHAR(16),
++    kind VARCHAR(10) NOT NULL
++        CHECK (kind IN ('http', 'db', 'outbound', 'custom')),
++    name VARCHAR(200) NOT NULL,
++    duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
++    start_offset_ms INTEGER NOT NULL CHECK (start_offset_ms >= 0),
++    status VARCHAR(10) NOT NULL DEFAULT 'ok'
++        CHECK (status IN ('ok', 'error')),
++    attributes JSONB,
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    UNIQUE (host_id, trace_id, span_id)
++);
++
++CREATE INDEX IF NOT EXISTS idx_spans_host_trace
++    ON spans (host_id, trace_id);
++
++CREATE INDEX IF NOT EXISTS idx_spans_timestamp
++    ON spans (timestamp);
++
++-- One row per captured exception; grouped by fingerprint for the error view.
++CREATE TABLE IF NOT EXISTS trace_errors (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32),
++    fingerprint VARCHAR(40) NOT NULL,
++    error_class VARCHAR(100) NOT NULL,
++    message VARCHAR(1000) NOT NULL DEFAULT '',
++    stack TEXT,
++    method VARCHAR(10),
++    route VARCHAR(255),
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_fingerprint
++    ON trace_errors (host_id, fingerprint, timestamp DESC);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_timestamp
++    ON trace_errors (host_id, timestamp DESC);
++
+ CREATE TABLE IF NOT EXISTS metric_baselines (
+   id SERIAL PRIMARY KEY,
+   host_id INTEGER REFERENCES hosts(id) ON DELETE CASCADE,
+diff --git a/backend/migrations/20261201_apm_tracing.sql b/backend/migrations/20261201_apm_tracing.sql
+new file mode 100644
+index 0000000..bb9ad09
+--- /dev/null
++++ b/backend/migrations/20261201_apm_tracing.sql
+@@ -0,0 +1,56 @@
++-- APM Phase 5: real tracing (trace ids, spans, grouped exceptions).
++
++ALTER TABLE traces
++    ADD COLUMN IF NOT EXISTS trace_id VARCHAR(32),
++    ADD COLUMN IF NOT EXISTS span_id VARCHAR(16),
++    ADD COLUMN IF NOT EXISTS parent_span_id VARCHAR(16);
++
++CREATE INDEX IF NOT EXISTS idx_traces_host_trace_id
++    ON traces (host_id, trace_id)
++    WHERE trace_id IS NOT NULL;
++
++-- One row per span. Rows are only written for traces the agent kept
++-- (tail sampling), so there is no foreign key to traces.
++CREATE TABLE IF NOT EXISTS spans (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32) NOT NULL,
++    span_id VARCHAR(16) NOT NULL,
++    parent_id VARCHAR(16),
++    kind VARCHAR(10) NOT NULL
++        CHECK (kind IN ('http', 'db', 'outbound', 'custom')),
++    name VARCHAR(200) NOT NULL,
++    duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
++    start_offset_ms INTEGER NOT NULL CHECK (start_offset_ms >= 0),
++    status VARCHAR(10) NOT NULL DEFAULT 'ok'
++        CHECK (status IN ('ok', 'error')),
++    attributes JSONB,
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    UNIQUE (host_id, trace_id, span_id)
++);
++
++CREATE INDEX IF NOT EXISTS idx_spans_host_trace
++    ON spans (host_id, trace_id);
++
++CREATE INDEX IF NOT EXISTS idx_spans_timestamp
++    ON spans (timestamp);
++
++-- One row per captured exception; grouped by fingerprint for the error view.
++CREATE TABLE IF NOT EXISTS trace_errors (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32),
++    fingerprint VARCHAR(40) NOT NULL,
++    error_class VARCHAR(100) NOT NULL,
++    message VARCHAR(1000) NOT NULL DEFAULT '',
++    stack TEXT,
++    method VARCHAR(10),
++    route VARCHAR(255),
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_fingerprint
++    ON trace_errors (host_id, fingerprint, timestamp DESC);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_timestamp
++    ON trace_errors (host_id, timestamp DESC);
+diff --git a/backend/src/app.js b/backend/src/app.js
+index d7d0a0a..bdbcc1e 100644
+--- a/backend/src/app.js
++++ b/backend/src/app.js
+@@ -152,6 +152,9 @@ if (process.env.NODE_ENV !== 'test') {
+ 
+             await import('./jobs/baseline.job.js');
+             console.log('Baseline job registered');
++
++            await import('./jobs/tracing.job.js');
++            console.log('Tracing retention job registered');
+         } catch (err) {
+             console.error('Failed to register background jobs:', err);
+         }
+diff --git a/backend/src/controllers/tracing.controller.js b/backend/src/controllers/tracing.controller.js
+new file mode 100644
+index 0000000..de010d6
+--- /dev/null
++++ b/backend/src/controllers/tracing.controller.js
+@@ -0,0 +1,91 @@
++const apmService = require('../services/apm.service');
++const tracingService = require('../services/tracing.service');
++
++// Returns the validated host id, or sends the error response and returns null.
++async function resolveOwnedHost(req, res) {
++    const raw = req.query.host_id;
++
++    if (!raw) {
++        res.status(400).json({ error: 'host_id is required' });
++        return null;
++    }
++
++    if (!/^\d{1,10}$/.test(String(raw)) || Number(raw) > 2147483647) {
++        res.status(400).json({ error: 'Invalid host_id' });
++        return null;
++    }
++
++    const hostId = Number(raw);
++    const owns = await apmService.verifyHostOwnership(hostId, req.user.id);
++
++    if (!owns) {
++        res.status(404).json({ error: 'Host not found' });
++        return null;
++    }
++
++    return hostId;
++}
++
++// GET /api/apm/traces/:ref?host_id=  (ref = 32-hex trace id or traces.id)
++const getTraceDetail = async (req, res, next) => {
++    try {
++        const ref = String(req.params.ref || '');
++
++        // Not a trace reference (e.g. /traces/summary): let other routes match.
++        if (!tracingService.TRACE_ID_RE.test(ref) && !/^\d+$/.test(ref)) {
++            return next();
++        }
++
++        const hostId = await resolveOwnedHost(req, res);
++        if (hostId === null) return;
++
++        const detail = await tracingService.fetchTraceDetail(hostId, ref);
++
++        if (!detail) {
++            return res.status(404).json({ error: 'Trace not found' });
++        }
++
++        return res.json(detail);
++    } catch (err) {
++        console.error(err);
++        return res.status(500).json({ error: 'Failed to fetch trace' });
++    }
++};
++
++// GET /api/apm/errors?host_id=&range=&limit=
++const getErrorGroups = async (req, res) => {
++    try {
++        const hostId = await resolveOwnedHost(req, res);
++        if (hostId === null) return;
++
++        const range = req.query.range === undefined ? '24h' : String(req.query.range);
++
++        if (!tracingService.isValidErrorRange(range)) {
++            return res.status(400).json({
++                error: `range must be one of: ${Object.keys(tracingService.ERROR_RANGES).join(', ')}`
++            });
++        }
++
++        let limit = 50;
++
++        if (req.query.limit !== undefined) {
++            limit = Number(req.query.limit);
++
++            if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
++                return res.status(400).json({ error: 'limit must be an integer from 1 to 200' });
++            }
++        }
++
++        const groups = await tracingService.fetchErrorGroups(hostId, { range, limit });
++
++        return res.json(groups);
++    } catch (err) {
++        console.error(err);
++        return res.status(500).json({ error: 'Failed to fetch errors' });
++    }
++};
++
++module.exports = {
++    getTraceDetail,
++    getErrorGroups
++};
+diff --git a/backend/src/jobs/tracing.job.js b/backend/src/jobs/tracing.job.js
+new file mode 100644
+index 0000000..c8ab403
+--- /dev/null
++++ b/backend/src/jobs/tracing.job.js
+@@ -0,0 +1,12 @@
++const cron = require('node-cron');
++const { cleanupTracingData } = require('../services/tracing.service');
++
++// Daily cleanup of span and exception rows (TRACE_RETENTION_DAYS, default 7).
++cron.schedule('30 3 * * *', async () => {
++    try {
++        const summary = await cleanupTracingData();
++        console.log('Tracing retention complete:', summary);
++    } catch (err) {
++        console.error('Tracing retention error:', err);
++    }
++});
+diff --git a/backend/src/routes/agent.routes.js b/backend/src/routes/agent.routes.js
+index 96cd6b9..eacdebe 100644
+--- a/backend/src/routes/agent.routes.js
++++ b/backend/src/routes/agent.routes.js
+@@ -10,6 +10,7 @@ const {
+     resolveCollectedAt,
+     saveHostProcesses
+ } = require('../services/hostProcesses.service');
++const tracingService = require('../services/tracing.service');
+ 
+ function cleanString(value, max = 255) {
+     if (typeof value !== 'string') return null;
+@@ -482,20 +483,36 @@ router.post('/traces', authenticateAgent, async (req, res) => {
+             return res.status(400).json({ error: 'Invalid duration_ms' });
+         }
+ 
++        const traceFields = tracingService.extractTraceFields(body);
++
+         const result = await pool.query(
+             `INSERT INTO traces
+-                (host_id, method, route, status_code, duration_ms)
+-             VALUES ($1, $2, $3, $4, $5)
++                (host_id, method, route, status_code, duration_ms,
++                 trace_id, span_id, parent_span_id)
++             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              RETURNING *`,
+             [
+                 req.agentHost.id,
+                 method.trim().toUpperCase(),
+                 route.trim(),
+                 status_code ?? null,
+-                duration_ms ?? null
++                duration_ms ?? null,
++                traceFields.trace_id,
++                traceFields.span_id,
++                traceFields.parent_span_id
+             ]
+         );
+ 
++        // Span / exception detail is best effort: it must never fail the
++        // request-level trace that was already stored.
++        try {
++            await tracingService.saveDetails(req.agentHost.id, [
++                tracingService.prepareDetails(body)
++            ]);
++        } catch (detailErr) {
++            console.error('Agent trace detail ingestion error:', detailErr);
++        }
++
+         return res.status(201).json(result.rows[0]);
+     } catch (err) {
+         console.error('Agent trace ingestion error:', err);
+diff --git a/backend/src/routes/apm.routes.js b/backend/src/routes/apm.routes.js
+index e39fe97..1620aa4 100644
+--- a/backend/src/routes/apm.routes.js
++++ b/backend/src/routes/apm.routes.js
+@@ -5,8 +5,14 @@ const {
+     getTraces,
+     getRouteSummary
+ } = require('../controllers/apm.controller');
++const {
++    getTraceDetail,
++    getErrorGroups
++} = require('../controllers/tracing.controller');
+ 
+ router.get('/traces', getTraces);
+ router.get('/traces/summary', getRouteSummary);
++router.get('/traces/:ref', getTraceDetail);
++router.get('/errors', getErrorGroups);
+ 
+ module.exports = router;
+\ No newline at end of file
+diff --git a/backend/src/services/apm.service.js b/backend/src/services/apm.service.js
+index 3e36546..9c659b5 100644
+--- a/backend/src/services/apm.service.js
++++ b/backend/src/services/apm.service.js
+@@ -13,7 +13,7 @@ const verifyHostOwnership = async (hostId, userId) => {
+ const fetchTraces = async (hostId, limit = 100) => {
+ 
+     const result = await pool.query(
+-        `SELECT id, method, route, status_code, duration_ms, timestamp
++        `SELECT id, method, route, status_code, duration_ms, timestamp, trace_id
+          FROM traces
+          WHERE host_id = $1
+          ORDER BY timestamp DESC
+diff --git a/backend/src/services/tracing.service.js b/backend/src/services/tracing.service.js
+new file mode 100644
+index 0000000..2f4b499
+--- /dev/null
++++ b/backend/src/services/tracing.service.js
+@@ -0,0 +1,407 @@
++const crypto = require('crypto');
++const pool = require('../config/db');
++
++// ---------- limits ----------
++
++const MAX_SPANS_PER_TRACE = 50;
++const MAX_ATTRIBUTES_JSON = 1000;
++const MAX_INT = 2147483647;
++const INSERT_CHUNK = 500;
++const SPAN_KINDS = new Set(['http', 'db', 'outbound', 'custom']);
++const SPAN_STATUSES = new Set(['ok', 'error']);
++
++const TRACE_ID_RE = /^[0-9a-f]{32}$/;
++const SPAN_ID_RE = /^[0-9a-f]{16}$/;
++
++const ERROR_RANGES = {
++    '1h': '1 hour',
++    '6h': '6 hours',
++    '24h': '24 hours',
++    '7d': '7 days'
++};
++
++const DEFAULT_RETENTION_DAYS = 7;
++
++// ---------- validation helpers ----------
++
++function cleanText(value, max) {
++    if (typeof value !== 'string') return '';
++    // eslint-disable-next-line no-control-regex
++    return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ').trim().slice(0, max);
++}
++
++function cleanId(value, pattern) {
++    if (typeof value !== 'string') return null;
++    const id = value.trim().toLowerCase();
++    if (!pattern.test(id) || /^0+$/.test(id)) return null;
++    return id;
++}
++
++function cleanDuration(value) {
++    const n = Number(value);
++    if (!Number.isFinite(n) || n < 0) return null;
++    return Math.min(Math.round(n), MAX_INT);
++}
++
++/**
++ * Trace context fields of one trace item. Invalid values become null rather
++ * than rejecting the whole request, so older agents and bad ids never
++ * break plain request ingestion.
++ */
++function extractTraceFields(item) {
++    const traceId = cleanId(item?.trace_id, TRACE_ID_RE);
++
++    if (!traceId) {
++        return { trace_id: null, span_id: null, parent_span_id: null };
++    }
++
++    return {
++        trace_id: traceId,
++        span_id: cleanId(item.span_id, SPAN_ID_RE),
++        parent_span_id: cleanId(item.parent_span_id, SPAN_ID_RE)
++    };
++}
++
++function sanitizeSpans(rawSpans) {
++    if (!Array.isArray(rawSpans)) return [];
++
++    const seen = new Set();
++    const spans = [];
++
++    for (const raw of rawSpans) {
++        if (spans.length >= MAX_SPANS_PER_TRACE) break;
++        if (!raw || typeof raw !== 'object') continue;
++
++        const spanId = cleanId(raw.span_id, SPAN_ID_RE);
++        const kind = typeof raw.kind === 'string' ? raw.kind : '';
++        const duration = cleanDuration(raw.duration_ms);
++        const offset = cleanDuration(raw.start_offset_ms);
++        const name = cleanText(raw.name, 200);
++
++        if (!spanId || seen.has(spanId)) continue;
++        if (!SPAN_KINDS.has(kind) || duration === null || offset === null || !name) continue;
++
++        seen.add(spanId);
++
++        let attributes = null;
++        if (raw.attributes && typeof raw.attributes === 'object' && !Array.isArray(raw.attributes)) {
++            const json = JSON.stringify(raw.attributes);
++            if (json.length <= MAX_ATTRIBUTES_JSON) attributes = json;
++        }
++
++        spans.push({
++            span_id: spanId,
++            parent_id: cleanId(raw.parent_id, SPAN_ID_RE),
++            kind,
++            name,
++            duration_ms: duration,
++            start_offset_ms: offset,
++            status: SPAN_STATUSES.has(raw.status) ? raw.status : 'ok',
++            attributes
++        });
++    }
++
++    return spans;
++}
++
++function sanitizeError(raw) {
++    if (!raw || typeof raw !== 'object') return null;
++
++    const errorClass = cleanText(raw.class, 100);
++    if (!errorClass) return null;
++
++    return {
++        error_class: errorClass,
++        message: cleanText(raw.message, 1000),
++        stack: typeof raw.stack === 'string' ? raw.stack.slice(0, 4000) : ''
++    };
++}
++
++/**
++ * Groups the "same" exception together: class + the top stack frame
++ * (function and file name, without line numbers), or a digit-stripped
++ * message when there is no stack.
++ */
++function fingerprintError({ error_class: errorClass, message, stack }) {
++    const frame = String(stack || '')
++        .split('\n')
++        .map((line) => line.trim())
++        .find((line) => line.startsWith('at '));
++
++    let signature;
++
++    if (frame) {
++        const withParens = /^at\s+(.*?)\s+\((.*)\)$/.exec(frame);
++        const fn = withParens ? withParens[1] : 'anonymous';
++        const location = (withParens ? withParens[2] : frame.slice(3))
++            .replace(/:\d+(:\d+)?$/, '')
++            .split(/[\\/]/)
++            .pop();
++        signature = `${fn} (${location})`;
++    } else {
++        signature = String(message || '').replace(/[0-9a-f-]{8,}|\d+/gi, 'N');
++    }
++
++    return crypto
++        .createHash('sha1')
++        .update(`${errorClass}\n${signature}`)
++        .digest('hex');
++}
++
++/**
++ * Validates the tracing part of one ingested trace item. Returns null when
++ * there is nothing to store (no trace id, or neither spans nor an error).
++ */
++function prepareDetails(item) {
++    const { trace_id: traceId } = extractTraceFields(item);
++
++    if (!traceId) return null;
++
++    const spans = sanitizeSpans(item.spans);
++    const error = sanitizeError(item.error);
++
++    if (spans.length === 0 && !error) return null;
++
++    return {
++        traceId,
++        spans,
++        error,
++        method: cleanText(item.method, 10).toUpperCase() || null,
++        route: cleanText(item.route, 255) || null
++    };
++}
++
++// ---------- writes ----------
++
++function multiRowInsert(table, columns, rows, suffix = '') {
++    const values = [];
++    const placeholders = rows.map((row, rowIndex) => {
++        const base = rowIndex * columns.length;
++        values.push(...row);
++        return `(${columns.map((_, i) => `$${base + i + 1}`).join(', ')})`;
++    });
++
++    return {
++        text: `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${placeholders.join(', ')} ${suffix}`,
++        values
++    };
++}
++
++/**
++ * Stores spans and exceptions for already-validated details
++ * (see prepareDetails). Safe to call with an empty list.
++ */
++async function saveDetails(hostId, detailsList, db = pool) {
++    const spanRows = [];
++    const errorRows = [];
++
++    for (const details of detailsList) {
++        if (!details) continue;
++
++        for (const s of details.spans) {
++            spanRows.push([
++                hostId,
++                details.traceId,
++                s.span_id,
++                s.parent_id,
++                s.kind,
++                s.name,
++                s.duration_ms,
++                s.start_offset_ms,
++                s.status,
++                s.attributes
++            ]);
++        }
++
++        if (details.error) {
++            errorRows.push([
++                hostId,
++                details.traceId,
++                fingerprintError(details.error),
++                details.error.error_class,
++                details.error.message,
++                details.error.stack,
++                details.method,
++                details.route
++            ]);
++        }
++    }
++
++    for (let i = 0; i < spanRows.length; i += INSERT_CHUNK) {
++        const { text, values } = multiRowInsert(
++            'spans',
++            [
++                'host_id', 'trace_id', 'span_id', 'parent_id', 'kind', 'name',
++                'duration_ms', 'start_offset_ms', 'status', 'attributes'
++            ],
++            spanRows.slice(i, i + INSERT_CHUNK),
++            'ON CONFLICT (host_id, trace_id, span_id) DO NOTHING'
++        );
++        await db.query(text, values);
++    }
++
++    for (let i = 0; i < errorRows.length; i += INSERT_CHUNK) {
++        const { text, values } = multiRowInsert(
++            'trace_errors',
++            [
++                'host_id', 'trace_id', 'fingerprint', 'error_class',
++                'message', 'stack', 'method', 'route'
++            ],
++            errorRows.slice(i, i + INSERT_CHUNK)
++        );
++        await db.query(text, values);
++    }
++
++    return { spans: spanRows.length, errors: errorRows.length };
++}
++
++// ---------- reads ----------
++
++const TRACE_COLUMNS = `id, host_id, method, route, status_code, duration_ms,
++                       timestamp, trace_id, span_id, parent_span_id`;
++
++/**
++ * `ref` is either a 32-hex trace id or a numeric traces.id (so the page
++ * works from any Recent Requests row, even ones recorded before tracing).
++ */
++async function fetchTraceDetail(hostId, ref) {
++    let trace = null;
++
++    if (TRACE_ID_RE.test(ref)) {
++        const result = await pool.query(
++            `SELECT ${TRACE_COLUMNS}
++               FROM traces
++              WHERE host_id = $1 AND trace_id = $2
++              ORDER BY timestamp ASC
++              LIMIT 1`,
++            [hostId, ref]
++        );
++        trace = result.rows[0] || null;
++    } else if (/^\d{1,10}$/.test(ref) && Number(ref) <= MAX_INT) {
++        const result = await pool.query(
++            `SELECT ${TRACE_COLUMNS}
++               FROM traces
++              WHERE host_id = $1 AND id = $2`,
++            [hostId, Number(ref)]
++        );
++        trace = result.rows[0] || null;
++    } else {
++        return null;
++    }
++
++    const traceId = trace ? trace.trace_id : (TRACE_ID_RE.test(ref) ? ref : null);
++
++    let spans = [];
++    let errors = [];
++
++    if (traceId) {
++        const [spanResult, errorResult] = await Promise.all([
++            pool.query(
++                `SELECT span_id, parent_id, kind, name, duration_ms,
++                        start_offset_ms, status, attributes
++                   FROM spans
++                  WHERE host_id = $1 AND trace_id = $2
++                  ORDER BY start_offset_ms ASC, id ASC`,
++                [hostId, traceId]
++            ),
++            pool.query(
++                `SELECT error_class, message, stack, method, route, timestamp
++                   FROM trace_errors
++                  WHERE host_id = $1 AND trace_id = $2
++                  ORDER BY timestamp ASC`,
++                [hostId, traceId]
++            )
++        ]);
++
++        spans = spanResult.rows;
++        errors = errorResult.rows;
++    }
++
++    if (!trace && spans.length === 0 && errors.length === 0) return null;
++
++    return {
++        trace_id: traceId,
++        trace,
++        spans,
++        errors,
++        has_spans: spans.length > 0
++    };
++}
++
++function isValidErrorRange(range) {
++    return Object.prototype.hasOwnProperty.call(ERROR_RANGES, range);
++}
++
++async function fetchErrorGroups(hostId, { range = '24h', limit = 50 } = {}) {
++    const interval = ERROR_RANGES[range];
++
++    const result = await pool.query(
++        `WITH grouped AS (
++             SELECT fingerprint,
++                    error_class,
++                    COUNT(*)::int AS count,
++                    MAX(timestamp) AS last_seen,
++                    (ARRAY_AGG(message   ORDER BY timestamp DESC))[1] AS message,
++                    (ARRAY_AGG(stack     ORDER BY timestamp DESC))[1] AS stack,
++                    (ARRAY_AGG(method    ORDER BY timestamp DESC))[1] AS method,
++                    (ARRAY_AGG(route     ORDER BY timestamp DESC))[1] AS route,
++                    (ARRAY_AGG(trace_id  ORDER BY timestamp DESC))[1] AS last_trace_id
++               FROM trace_errors
++              WHERE host_id = $1
++                AND timestamp >= NOW() - $2::interval
++              GROUP BY fingerprint, error_class
++         )
++         SELECT g.*,
++                (SELECT MIN(e.timestamp)
++                   FROM trace_errors e
++                  WHERE e.host_id = $1 AND e.fingerprint = g.fingerprint) AS first_seen
++           FROM grouped g
++          ORDER BY g.last_seen DESC
++          LIMIT $3`,
++        [hostId, interval, limit]
++    );
++
++    return result.rows;
++}
++
++// ---------- retention ----------
++
++function getRetentionDays() {
++    const configured = Number(process.env.TRACE_RETENTION_DAYS);
++
++    return Number.isInteger(configured) && configured >= 1 && configured <= 365
++        ? configured
++        : DEFAULT_RETENTION_DAYS;
++}
++
++async function cleanupTracingData(days = getRetentionDays()) {
++    const [spans, errors] = await Promise.all([
++        pool.query(
++            `DELETE FROM spans WHERE timestamp < NOW() - make_interval(days => $1)`,
++            [days]
++        ),
++        pool.query(
++            `DELETE FROM trace_errors WHERE timestamp < NOW() - make_interval(days => $1)`,
++            [days]
++        )
++    ]);
++
++    return { spans: spans.rowCount, errors: errors.rowCount, days };
++}
++
++module.exports = {
++    MAX_SPANS_PER_TRACE,
++    TRACE_ID_RE,
++    ERROR_RANGES,
++    extractTraceFields,
++    sanitizeSpans,
++    sanitizeError,
++    fingerprintError,
++    prepareDetails,
++    saveDetails,
++    fetchTraceDetail,
++    isValidErrorRange,
++    fetchErrorGroups,
++    getRetentionDays,
++    cleanupTracingData
++};
+diff --git a/backend/tests/apmTracing.integration.test.js b/backend/tests/apmTracing.integration.test.js
+new file mode 100644
+index 0000000..fe3a48e
+--- /dev/null
++++ b/backend/tests/apmTracing.integration.test.js
+@@ -0,0 +1,433 @@
++const {
++    app,
++    pool,
++    request,
++    resetDb,
++    createUser,
++    authHeader
++} = require('./helpers');
++const tracing = require('../src/services/tracing.service');
++
++const TRACE_A = '4bf92f3577b34da6a3ce929d0e0e4736';
++const TRACE_B = '0af7651916cd43dd8448eb211c80319c';
++const ROOT = '00f067aa0ba902b7';
++const CHILD_DB = 'b7ad6b7169203331';
++const CHILD_HTTP = 'c7ad6b7169203332';
++
++let owner;
++let other;
++let host;
++
++const registerHost = async (user, name) => {
++    const res = await request(app)
++        .post('/api/hosts/register')
++        .set(authHeader(user.token))
++        .send({ name });
++
++    expect(res.status).toBe(201);
++
++    return { id: res.body.id, apiKey: res.body.api_key };
++};
++
++const sendTrace = (body, key = host.apiKey) =>
++    request(app).post('/api/agent/traces').set('x-api-key', key).send(body);
++
++const getDetail = (ref, hostId = host.id, user = owner) =>
++    request(app)
++        .get(`/api/apm/traces/${ref}`)
++        .query(hostId === null ? {} : { host_id: hostId })
++        .set(authHeader(user.token));
++
++const getErrors = (query, user = owner) =>
++    request(app)
++        .get('/api/apm/errors')
++        .query({ host_id: host.id, ...query })
++        .set(authHeader(user.token));
++
++const baseTrace = (overrides = {}) => ({
++    method: 'GET',
++    route: '/orders/:id',
++    status_code: 200,
++    duration_ms: 120,
++    ...overrides
++});
++
++const tracedBody = (overrides = {}) =>
++    baseTrace({
++        trace_id: TRACE_A,
++        span_id: ROOT,
++        spans: [
++            {
++                span_id: ROOT,
++                parent_id: null,
++                kind: 'http',
++                name: 'GET /orders/:id',
++                duration_ms: 120,
++                start_offset_ms: 0,
++                status: 'ok'
++            },
++            {
++                span_id: CHILD_HTTP,
++                parent_id: ROOT,
++                kind: 'outbound',
++                name: 'GET payments.internal/charge',
++                duration_ms: 60,
++                start_offset_ms: 50,
++                status: 'ok',
++                attributes: { 'http.status_code': 200 }
++            },
++            {
++                span_id: CHILD_DB,
++                parent_id: ROOT,
++                kind: 'db',
++                name: 'SELECT * FROM orders WHERE id = ?',
++                duration_ms: 15,
++                start_offset_ms: 10,
++                status: 'ok'
++            }
++        ],
++        ...overrides
++    });
++
++beforeAll(async () => {
++    await resetDb();
++    owner = await createUser();
++    other = await createUser();
++    host = await registerHost(owner, 'trace-host');
++});
++
++afterAll(async () => {
++    await pool.end();
++});
++
++// ---------- pure validation ----------
++
++describe('trace field validation', () => {
++    test('extractTraceFields keeps valid ids and nulls invalid ones', () => {
++        expect(
++            tracing.extractTraceFields({
++                trace_id: TRACE_A.toUpperCase(),
++                span_id: ROOT,
++                parent_span_id: 'nope'
++            })
++        ).toEqual({ trace_id: TRACE_A, span_id: ROOT, parent_span_id: null });
++
++        expect(tracing.extractTraceFields({ trace_id: 'x' })).toEqual({
++            trace_id: null,
++            span_id: null,
++            parent_span_id: null
++        });
++
++        expect(
++            tracing.extractTraceFields({ trace_id: '0'.repeat(32), span_id: ROOT }).trace_id
++        ).toBeNull();
++    });
++
++    test('sanitizeSpans drops invalid spans, dedupes ids and caps the count', () => {
++        const good = tracedBody().spans[1];
++
++        const spans = tracing.sanitizeSpans([
++            good,
++            good,
++            { ...good, span_id: 'bad' },
++            { ...good, span_id: 'd7ad6b7169203333', kind: 'weird' },
++            { ...good, span_id: 'e7ad6b7169203334', duration_ms: -1 },
++            { ...good, span_id: 'f7ad6b7169203335', name: '   ' },
++            null,
++            'text'
++        ]);
++
++        expect(spans).toHaveLength(1);
++
++        const many = Array.from({ length: 80 }, (_, i) => ({
++            ...good,
++            span_id: i.toString(16).padStart(16, 'a')
++        }));
++        expect(tracing.sanitizeSpans(many)).toHaveLength(tracing.MAX_SPANS_PER_TRACE);
++    });
++
++    test('fingerprints ignore line numbers and digits but not the error class', () => {
++        const stackAt = (line) =>
++            `Error: x\n    at charge (/srv/app/payments.js:${line}:9)\n    at next (/srv/app/other.js:1:1)`;
++
++        const a = tracing.fingerprintError({
++            error_class: 'TypeError',
++            message: 'order 12 failed',
++            stack: stackAt(10)
++        });
++        const b = tracing.fingerprintError({
++            error_class: 'TypeError',
++            message: 'order 9981 failed',
++            stack: stackAt(42)
++        });
++        const c = tracing.fingerprintError({
++            error_class: 'RangeError',
++            message: 'order 12 failed',
++            stack: stackAt(10)
++        });
++
++        expect(a).toBe(b);
++        expect(a).not.toBe(c);
++
++        // No stack: falls back to the digit-normalised message.
++        expect(
++            tracing.fingerprintError({ error_class: 'E', message: 'user 5 not found', stack: '' })
++        ).toBe(
++            tracing.fingerprintError({ error_class: 'E', message: 'user 77 not found', stack: '' })
++        );
++    });
++
++    test('prepareDetails returns null when there is nothing to store', () => {
++        expect(tracing.prepareDetails(baseTrace())).toBeNull();
++        expect(tracing.prepareDetails(baseTrace({ trace_id: TRACE_A }))).toBeNull();
++        expect(tracing.prepareDetails(tracedBody({ trace_id: 'bad' }))).toBeNull();
++    });
++});
++
++// ---------- ingestion + trace detail ----------
++
++describe('trace ingestion and detail', () => {
++    test('stores trace ids and spans, and serves a waterfall-ready detail', async () => {
++        const res = await sendTrace(tracedBody());
++
++        expect(res.status).toBe(201);
++        expect(res.body.trace_id).toBe(TRACE_A);
++        expect(res.body.span_id).toBe(ROOT);
++
++        const detail = await getDetail(TRACE_A);
++
++        expect(detail.status).toBe(200);
++        expect(detail.body.has_spans).toBe(true);
++        expect(detail.body.trace.route).toBe('/orders/:id');
++        expect(detail.body.spans.map((s) => s.kind)).toEqual(['http', 'db', 'outbound']);
++        expect(detail.body.spans[0].start_offset_ms).toBe(0);
++        expect(detail.body.spans[2].attributes).toEqual({ 'http.status_code': 200 });
++    });
++
++    test('the detail is also reachable by the numeric row id', async () => {
++        const row = await pool.query('SELECT id FROM traces WHERE trace_id = $1', [TRACE_A]);
++
++        const detail = await getDetail(row.rows[0].id);
++
++        expect(detail.status).toBe(200);
++        expect(detail.body.trace_id).toBe(TRACE_A);
++        expect(detail.body.spans).toHaveLength(3);
++    });
++
++    test('retried delivery does not duplicate spans', async () => {
++        await sendTrace(tracedBody());
++
++        const count = await pool.query(
++            'SELECT COUNT(*)::int AS n FROM spans WHERE host_id = $1 AND trace_id = $2',
++            [host.id, TRACE_A]
++        );
++
++        expect(count.rows[0].n).toBe(3);
++    });
++
++    test('requests without tracing data still work and show an empty waterfall', async () => {
++        const res = await sendTrace(baseTrace({ route: '/legacy' }));
++
++        expect(res.status).toBe(201);
++        expect(res.body.trace_id).toBeNull();
++
++        const detail = await getDetail(res.body.id);
++
++        expect(detail.status).toBe(200);
++        expect(detail.body.has_spans).toBe(false);
++        expect(detail.body.trace.route).toBe('/legacy');
++    });
++
++    test('malformed tracing fields never fail request ingestion', async () => {
++        const res = await sendTrace(
++            baseTrace({
++                route: '/messy',
++                trace_id: 'not-a-trace-id',
++                spans: 'oops',
++                error: 42
++            })
++        );
++
++        expect(res.status).toBe(201);
++        expect(res.body.trace_id).toBeNull();
++
++        const withBadSpans = await sendTrace(
++            tracedBody({
++                trace_id: TRACE_B,
++                spans: [{ nonsense: true }, 7, { kind: 'db' }]
++            })
++        );
++
++        expect(withBadSpans.status).toBe(201);
++        expect(withBadSpans.body.trace_id).toBe(TRACE_B);
++    });
++
++    test('validates host_id, ids and unknown traces', async () => {
++        expect((await getDetail(TRACE_A, null)).status).toBe(400);
++        expect((await getDetail(TRACE_A, 'abc')).status).toBe(400);
++        expect((await getDetail('f'.repeat(32))).status).toBe(404);
++        expect((await getDetail('99999999')).status).toBe(404);
++    });
++
++    test('does not shadow /traces/summary', async () => {
++        const res = await request(app)
++            .get('/api/apm/traces/summary')
++            .query({ host_id: host.id })
++            .set(authHeader(owner.token));
++
++        expect(res.status).toBe(200);
++        expect(Array.isArray(res.body)).toBe(true);
++    });
++
++    test('another user cannot read this host\'s traces or errors', async () => {
++        expect((await getDetail(TRACE_A, host.id, other)).status).toBe(404);
++        expect((await getErrors({}, other)).status).toBe(404);
++    });
++
++    test('a host cannot attach spans to another host\'s trace id', async () => {
++        const otherHost = await registerHost(other, 'other-host');
++
++        const res = await sendTrace(
++            tracedBody({
++                trace_id: TRACE_A,
++                span_id: 'a1a1a1a1a1a1a1a1',
++                spans: [
++                    {
++                        span_id: 'a1a1a1a1a1a1a1a1',
++                        parent_id: null,
++                        kind: 'http',
++                        name: 'GET /evil',
++                        duration_ms: 1,
++                        start_offset_ms: 0,
++                        status: 'ok'
++                    }
++                ]
++            }),
++            otherHost.apiKey
++        );
++
++        expect(res.status).toBe(201);
++
++        // The owner's view of that trace id is unchanged.
++        const detail = await getDetail(TRACE_A);
++        expect(detail.body.spans).toHaveLength(3);
++        expect(detail.body.spans.some((s) => s.name === 'GET /evil')).toBe(false);
++    });
++});
++
++// ---------- grouped errors ----------
++
++describe('grouped errors', () => {
++    const errorTraceId = (n) => n.toString(16).padStart(32, 'e');
++
++    const errorTrace = (n, errorClass, message, line = 10) =>
++        tracedBody({
++            trace_id: errorTraceId(n),
++            span_id: ROOT,
++            status_code: 500,
++            spans: [],
++            error: {
++                class: errorClass,
++                message,
++                stack: `${errorClass}: ${message}\n    at charge (/srv/app/payments.js:${line}:9)`
++            }
++        });
++
++    test('groups repeats of the same exception with count, first and last seen', async () => {
++        await sendTrace(errorTrace(1, 'TypeError', 'order 1 failed', 10));
++        await sendTrace(errorTrace(2, 'TypeError', 'order 2 failed', 11));
++        await sendTrace(errorTrace(3, 'TypeError', 'order 3 failed', 12));
++        await sendTrace(errorTrace(4, 'RangeError', 'out of range', 5));
++
++        const res = await getErrors({ range: '1h' });
++
++        expect(res.status).toBe(200);
++        expect(res.body).toHaveLength(2);
++
++        const typeErrors = res.body.find((g) => g.error_class === 'TypeError');
++
++        expect(typeErrors.count).toBe(3);
++        expect(new Date(typeErrors.first_seen).getTime()).toBeLessThanOrEqual(
++            new Date(typeErrors.last_seen).getTime()
++        );
++        expect(typeErrors.message).toMatch(/order \d failed/);
++        expect(typeErrors.stack).toMatch(/payments\.js/);
++        expect(typeErrors.last_trace_id).toMatch(/^[0-9a-f]{32}$/);
++    });
++
++    test('exceptions appear in that trace\'s detail', async () => {
++        const detail = await getDetail(errorTraceId(4));
++
++        expect(detail.status).toBe(200);
++        expect(detail.body.errors[0].error_class).toBe('RangeError');
++    });
++
++    test('validates range and limit', async () => {
++        expect((await getErrors({ range: '3d' })).status).toBe(400);
++        expect((await getErrors({ limit: '0' })).status).toBe(400);
++        expect((await getErrors({ limit: '500' })).status).toBe(400);
++        expect((await getErrors({ range: '7d', limit: '1' })).body).toHaveLength(1);
++    });
++
++    test('first_seen looks beyond the selected range', async () => {
++        await pool.query(
++            `UPDATE trace_errors SET timestamp = NOW() - INTERVAL '3 days'
++              WHERE host_id = $1 AND error_class = 'TypeError'
++                AND id = (SELECT MIN(id) FROM trace_errors
++                           WHERE host_id = $1 AND error_class = 'TypeError')`,
++            [host.id]
++        );
++
++        const res = await getErrors({ range: '1h' });
++        const group = res.body.find((g) => g.error_class === 'TypeError');
++
++        expect(group.count).toBe(2);
++        expect(Date.now() - new Date(group.first_seen).getTime()).toBeGreaterThan(
++            2 * 24 * 3600 * 1000
++        );
++    });
++});
++
++// ---------- retention ----------
++
++describe('retention', () => {
++    test('cleanupTracingData removes only rows older than the window', async () => {
++        await pool.query(
++            `UPDATE spans SET timestamp = NOW() - INTERVAL '10 days'
++              WHERE host_id = $1 AND span_id = $2`,
++            [host.id, CHILD_DB]
++        );
++        await pool.query(
++            `UPDATE trace_errors SET timestamp = NOW() - INTERVAL '10 days'
++              WHERE host_id = $1 AND error_class = 'RangeError'`,
++            [host.id]
++        );
++
++        const summary = await tracing.cleanupTracingData(7);
++
++        expect(summary.spans).toBeGreaterThanOrEqual(1);
++        expect(summary.errors).toBe(1);
++
++        const left = await pool.query(
++            'SELECT COUNT(*)::int AS n FROM spans WHERE host_id = $1 AND span_id = $2',
++            [host.id, CHILD_DB]
++        );
++        expect(left.rows[0].n).toBe(0);
++    });
++
++    test('TRACE_RETENTION_DAYS is validated with a default of 7', () => {
++        const original = process.env.TRACE_RETENTION_DAYS;
++
++        process.env.TRACE_RETENTION_DAYS = '30';
++        expect(tracing.getRetentionDays()).toBe(30);
++
++        process.env.TRACE_RETENTION_DAYS = '-4';
++        expect(tracing.getRetentionDays()).toBe(7);
++
++        process.env.TRACE_RETENTION_DAYS = 'abc';
++        expect(tracing.getRetentionDays()).toBe(7);
++
++        if (original === undefined) delete process.env.TRACE_RETENTION_DAYS;
++        else process.env.TRACE_RETENTION_DAYS = original;
++    });
++});
+diff --git a/backend/tests/setup/globalSetup.js b/backend/tests/setup/globalSetup.js
+index d407757..31075b8 100644
+--- a/backend/tests/setup/globalSetup.js
++++ b/backend/tests/setup/globalSetup.js
+@@ -52,6 +52,64 @@ module.exports = async function globalSetup() {
+                     REFERENCES users(id) ON DELETE SET NULL;
+         `);
+ 
++        // APM tracing (migrations/20261201_apm_tracing.sql)
++        await client.query(`
++ALTER TABLE traces
++    ADD COLUMN IF NOT EXISTS trace_id VARCHAR(32),
++    ADD COLUMN IF NOT EXISTS span_id VARCHAR(16),
++    ADD COLUMN IF NOT EXISTS parent_span_id VARCHAR(16);
++
++CREATE INDEX IF NOT EXISTS idx_traces_host_trace_id
++    ON traces (host_id, trace_id)
++    WHERE trace_id IS NOT NULL;
++
++-- One row per span. Rows are only written for traces the agent kept
++-- (tail sampling), so there is no foreign key to traces.
++CREATE TABLE IF NOT EXISTS spans (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32) NOT NULL,
++    span_id VARCHAR(16) NOT NULL,
++    parent_id VARCHAR(16),
++    kind VARCHAR(10) NOT NULL
++        CHECK (kind IN ('http', 'db', 'outbound', 'custom')),
++    name VARCHAR(200) NOT NULL,
++    duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
++    start_offset_ms INTEGER NOT NULL CHECK (start_offset_ms >= 0),
++    status VARCHAR(10) NOT NULL DEFAULT 'ok'
++        CHECK (status IN ('ok', 'error')),
++    attributes JSONB,
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++    UNIQUE (host_id, trace_id, span_id)
++);
++
++CREATE INDEX IF NOT EXISTS idx_spans_host_trace
++    ON spans (host_id, trace_id);
++
++CREATE INDEX IF NOT EXISTS idx_spans_timestamp
++    ON spans (timestamp);
++
++-- One row per captured exception; grouped by fingerprint for the error view.
++CREATE TABLE IF NOT EXISTS trace_errors (
++    id BIGSERIAL PRIMARY KEY,
++    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
++    trace_id VARCHAR(32),
++    fingerprint VARCHAR(40) NOT NULL,
++    error_class VARCHAR(100) NOT NULL,
++    message VARCHAR(1000) NOT NULL DEFAULT '',
++    stack TEXT,
++    method VARCHAR(10),
++    route VARCHAR(255),
++    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_fingerprint
++    ON trace_errors (host_id, fingerprint, timestamp DESC);
++
++CREATE INDEX IF NOT EXISTS idx_trace_errors_host_timestamp
++    ON trace_errors (host_id, timestamp DESC);
++        `);
++
+         await client.query(`
+             ALTER TABLE monitor_results
+                 ADD COLUMN IF NOT EXISTS certificate_expires_at TIMESTAMPTZ,
+diff --git a/docs/apm-tracing.md b/docs/apm-tracing.md
+new file mode 100644
+index 0000000..456de79
+--- /dev/null
++++ b/docs/apm-tracing.md
+@@ -0,0 +1,62 @@
++# APM tracing
++
++The APM middleware records one trace per request and, for the requests it keeps,
++the spans inside it (outbound calls, database queries, custom code) plus any
++exception.
++
++## Setup
++
++```js
++const pulseiqApm = require('./apm-middleware');
++
++app.use(pulseiqApm({
++  backendUrl: 'http://localhost:5000',
++  apiKey: '<host API key>',
++  pg: require('pg'),            // optional: trace database queries
++  traceSampleRate: 0.1          // optional, default 0.1
++}));
++
++// ...your routes...
++
++app.use(pulseiqApm.errorHandler()); // after the routes: records exceptions
++```
++
++Custom spans:
++
++```js
++const rows = await pulseiqApm.span('load-report', () => loadReport(id));
++```
++
++## What gets traced
++
++- **Trace context**: every request gets a `trace_id` and `span_id`. An incoming
++  W3C `traceparent` header is honored, and outbound `http`, `https` and
++  `fetch` calls carry a `traceparent` for the downstream service.
++- **Spans**: kinds `http` (the request), `outbound`, `db` and `custom`.
++  SQL is stored with literals replaced by `?`, and query strings are removed
++  from outbound URLs. At most 50 spans are kept per request.
++- **Exceptions**: class, message and a truncated stack. The Errors section on the
++  APM page groups them (count, first seen, last seen).
++
++## Sampling
++
++Tail-based: span detail is always kept for errors (5xx, captured exceptions,
++aborted requests, failed spans) and slow requests, and for a random share of
++everything else. Request-level traces (used for latency and error rates) are
++sent either way.
++
++| Option | Env var | Default |
++| --- | --- | --- |
++| `traceSampleRate` | `PULSEIQ_TRACE_SAMPLE_RATE` | `0.1` |
++| `traceSlowMs` | `PULSEIQ_TRACE_SLOW_MS` | `1000` |
++
++## Retention
++
++Spans and exceptions are deleted after `TRACE_RETENTION_DAYS` (default 7) by a
++daily job.
++
++## API
++
++- `GET /api/apm/traces/:ref?host_id=` - one trace with spans and exceptions.
++  `ref` is a 32-hex trace id or the row id from Recent Requests.
++- `GET /api/apm/errors?host_id=&range=1h|6h|24h|7d&limit=` - grouped exceptions.
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index 3af1f22..d6b407b 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -23,6 +23,7 @@ const Settings = lazy(() => import('./pages/Settings'))
+ const Hosts = lazy(() => import('./pages/Hosts'))
+ const HostDetails = lazy(() => import('./pages/HostDetails'))
+ const Apm = lazy(() => import('./pages/Apm'))
++const ApmTraceDetail = lazy(() => import('./pages/ApmTraceDetail'))
+ const Anomalies = lazy(() => import('./pages/Anomalies'))
+ const Dashboards = lazy(() => import('./pages/Dashboards'))
+ const DashboardBuilder = lazy(() => import('./pages/DashboardBuilder'))
+@@ -217,6 +218,17 @@ export default function App() {
+   }
+ />
+ 
++<Route
++  path="/apm/traces/:ref"
++  element={
++    <ProtectedRoute>
++      <DashboardLayout>
++        <ApmTraceDetail />
++      </DashboardLayout>
++    </ProtectedRoute>
++  }
++/>
++
+ <Route
+   path="/anomalies"
+   element={
+diff --git a/frontend/src/components/apm/ErrorGroups.jsx b/frontend/src/components/apm/ErrorGroups.jsx
+new file mode 100644
+index 0000000..f21bea4
+--- /dev/null
++++ b/frontend/src/components/apm/ErrorGroups.jsx
+@@ -0,0 +1,187 @@
++import { useEffect, useState } from 'react'
++import { Link } from 'react-router-dom'
++import api from '../../services/api'
++import usePageVisible from '../../hooks/usePageVisible'
++
++const RANGES = ['1h', '6h', '24h', '7d']
++const REFRESH_MS = 15000
++
++export default function ErrorGroups({ hostId }) {
++  const visible = usePageVisible()
++
++  const [range, setRange] = useState('24h')
++  const [reloadKey, setReloadKey] = useState(0)
++  // Latest response tagged with the request (host/range/retry) it answers;
++  // responses for any other request are ignored, so rows from a previous
++  // host or range never show and "loading" needs no synchronous reset.
++  const [result, setResult] = useState({ key: null, groups: [], error: null })
++  const [expandedState, setExpandedState] = useState({ key: null, set: new Set() })
++
++  const requestKey = `${hostId}|${range}|${reloadKey}`
++
++  useEffect(() => {
++    if (!hostId) return undefined
++
++    let cancelled = false
++
++    const run = () =>
++      api
++        .get('/apm/errors', { params: { host_id: hostId, range } })
++        .then((res) => {
++          if (!cancelled) {
++            setResult({ key: requestKey, groups: res.data, error: null })
++          }
++        })
++        .catch((err) => {
++          if (cancelled) return
++          console.error('Failed to fetch APM errors:', err)
++          setResult({ key: requestKey, groups: [], error: 'Failed to load errors.' })
++        })
++
++    run()
++
++    // Poll only while the tab is visible.
++    const interval = visible ? setInterval(run, REFRESH_MS) : null
++
++    return () => {
++      cancelled = true
++      if (interval) clearInterval(interval)
++    }
++  }, [hostId, range, requestKey, visible])
++
++  const current = result.key === requestKey
++  const loading = !current
++  const error = current ? result.error : null
++  const groups = current ? result.groups : []
++  const expanded = expandedState.key === requestKey ? expandedState.set : new Set()
++
++  const toggle = (fingerprint) =>
++    setExpandedState((prev) => {
++      const set = new Set(prev.key === requestKey ? prev.set : [])
++      if (set.has(fingerprint)) set.delete(fingerprint)
++      else set.add(fingerprint)
++      return { key: requestKey, set }
++    })
++
++  return (
++    <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
++      <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a2a2a]">
++        <h2 className="text-lg font-semibold">Errors</h2>
++
++        <select
++          aria-label="Error range"
++          value={range}
++          onChange={(e) => setRange(e.target.value)}
++          className="rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-1 text-sm"
++        >
++          {RANGES.map((r) => (
++            <option key={r} value={r}>
++              Last {r}
++            </option>
++          ))}
++        </select>
++      </div>
++
++      {error ? (
++        <div
++          role="alert"
++          className="flex items-center justify-between p-5 text-sm text-red-300"
++        >
++          <span>{error}</span>
++          <button
++            type="button"
++            onClick={() => setReloadKey((k) => k + 1)}
++            className="rounded-lg border border-red-400/50 px-3 py-1 hover:bg-red-500/20"
++          >
++            Retry
++          </button>
++        </div>
++      ) : loading ? (
++        <p className="p-5 text-sm text-gray-500">Loading...</p>
++      ) : groups.length === 0 ? (
++        <p className="p-5 text-sm text-gray-500">
++          No exceptions captured in this time range. Add{' '}
++          <code className="text-gray-300">app.use(pulseiqApm.errorHandler())</code>{' '}
++          after your routes to record them.
++        </p>
++      ) : (
++        <table className="w-full text-sm">
++          <thead>
++            <tr className="border-b border-[#2a2a2a] text-left text-gray-500 uppercase text-xs tracking-widest">
++              <th className="px-5 py-3">Exception</th>
++              <th className="px-5 py-3">Route</th>
++              <th className="px-5 py-3">Count</th>
++              <th className="px-5 py-3">First seen</th>
++              <th className="px-5 py-3">Last seen</th>
++              <th className="px-5 py-3" />
++            </tr>
++          </thead>
++          <tbody>
++            {groups.map((group) => (
++              <FragmentRows
++                key={group.fingerprint}
++                group={group}
++                hostId={hostId}
++                open={expanded.has(group.fingerprint)}
++                onToggle={() => toggle(group.fingerprint)}
++              />
++            ))}
++          </tbody>
++        </table>
++      )}
++    </div>
++  )
++}
++
++function FragmentRows({ group, hostId, open, onToggle }) {
++  return (
++    <>
++      <tr className="border-b border-[#2a2a2a] align-top">
++        <td className="px-5 py-4">
++          <button
++            type="button"
++            onClick={onToggle}
++            aria-expanded={open}
++            className="text-left"
++          >
++            <span className="font-semibold text-red-400">{group.error_class}</span>
++            <span className="block max-w-md truncate text-gray-400">{group.message}</span>
++          </button>
++        </td>
++        <td className="px-5 py-4 text-gray-400">
++          {group.method && (
++            <span className="font-mono text-xs mr-2">{group.method}</span>
++          )}
++          {group.route}
++        </td>
++        <td className="px-5 py-4 font-semibold">{group.count}</td>
++        <td className="px-5 py-4 text-gray-400">
++          {new Date(group.first_seen).toLocaleString()}
++        </td>
++        <td className="px-5 py-4 text-gray-400">
++          {new Date(group.last_seen).toLocaleString()}
++        </td>
++        <td className="px-5 py-4">
++          {group.last_trace_id && (
++            <Link
++              to={`/apm/traces/${group.last_trace_id}?host_id=${hostId}`}
++              className="text-blue-400 hover:text-blue-300"
++            >
++              Latest trace
++            </Link>
++          )}
++        </td>
++      </tr>
++
++      {open && group.stack && (
++        <tr className="border-b border-[#2a2a2a]">
++          <td colSpan={6} className="px-5 pb-4">
++            <pre className="max-h-64 overflow-auto rounded-lg bg-black/40 p-3 text-xs text-gray-400">
++              {group.stack}
++            </pre>
++          </td>
++        </tr>
++      )}
++    </>
++  )
++}
+diff --git a/frontend/src/components/apm/ErrorGroups.test.jsx b/frontend/src/components/apm/ErrorGroups.test.jsx
+new file mode 100644
+index 0000000..5f23509
+--- /dev/null
++++ b/frontend/src/components/apm/ErrorGroups.test.jsx
+@@ -0,0 +1,101 @@
++import { beforeEach, describe, expect, test, vi } from 'vitest'
++import { fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { MemoryRouter } from 'react-router-dom'
++import api from '../../services/api'
++import ErrorGroups from './ErrorGroups'
++
++vi.mock('../../services/api', () => ({
++  default: { get: vi.fn() }
++}))
++
++const group = (overrides = {}) => ({
++  fingerprint: 'f1',
++  error_class: 'TypeError',
++  message: 'cannot read x',
++  stack: 'TypeError: cannot read x\n    at charge (payments.js:1:1)',
++  method: 'POST',
++  route: '/checkout',
++  count: 4,
++  first_seen: '2026-11-28T10:00:00.000Z',
++  last_seen: '2026-11-29T10:00:00.000Z',
++  last_trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
++  ...overrides
++})
++
++const renderGroups = (hostId = 1) =>
++  render(
++    <MemoryRouter>
++      <ErrorGroups hostId={hostId} />
++    </MemoryRouter>
++  )
++
++beforeEach(() => {
++  api.get.mockReset()
++})
++
++describe('ErrorGroups', () => {
++  test('lists grouped errors with count and a link to the latest trace', async () => {
++    api.get.mockResolvedValue({ data: [group()] })
++
++    renderGroups()
++
++    expect(await screen.findByText('TypeError')).toBeInTheDocument()
++    expect(screen.getByText('4')).toBeInTheDocument()
++    expect(screen.getByRole('link', { name: 'Latest trace' })).toHaveAttribute(
++      'href',
++      '/apm/traces/4bf92f3577b34da6a3ce929d0e0e4736?host_id=1'
++    )
++    expect(api.get).toHaveBeenCalledWith('/apm/errors', {
++      params: { host_id: 1, range: '24h' }
++    })
++  })
++
++  test('expands a group to show its stack', async () => {
++    api.get.mockResolvedValue({ data: [group()] })
++
++    renderGroups()
++
++    fireEvent.click(await screen.findByRole('button', { name: /TypeError/ }))
++
++    expect(screen.getByText(/at charge/)).toBeInTheDocument()
++  })
++
++  test('changing the range refetches', async () => {
++    api.get.mockResolvedValue({ data: [] })
++
++    renderGroups()
++
++    await screen.findByText(/No exceptions captured/)
++
++    fireEvent.change(screen.getByLabelText('Error range'), { target: { value: '7d' } })
++
++    await waitFor(() =>
++      expect(api.get).toHaveBeenLastCalledWith('/apm/errors', {
++        params: { host_id: 1, range: '7d' }
++      })
++    )
++  })
++
++  test('shows an error state with retry, and resets rows when the host changes', async () => {
++    api.get.mockRejectedValueOnce(new Error('boom'))
++    api.get.mockResolvedValueOnce({ data: [group()] })
++
++    const { rerender } = renderGroups(1)
++
++    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load errors.')
++
++    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
++    expect(await screen.findByText('TypeError')).toBeInTheDocument()
++
++    // Switching host clears the old rows while the new request is pending.
++    api.get.mockReturnValue(new Promise(() => {}))
++    rerender(
++      <MemoryRouter>
++        <ErrorGroups hostId={2} />
++      </MemoryRouter>
++    )
++
++    await waitFor(() => expect(screen.queryByText('TypeError')).not.toBeInTheDocument())
++    expect(screen.getByText('Loading...')).toBeInTheDocument()
++  })
++})
+diff --git a/frontend/src/pages/Apm.jsx b/frontend/src/pages/Apm.jsx
+index 13d3e7c..fff222f 100644
+--- a/frontend/src/pages/Apm.jsx
++++ b/frontend/src/pages/Apm.jsx
+@@ -1,7 +1,9 @@
+ import { useEffect, useState } from 'react'
++import { Link } from 'react-router-dom'
+ import api from '../services/api'
+ import useHosts from '../hooks/useHosts'
+ import HostSelector from '../components/shared/hostSelector'
++import ErrorGroups from '../components/apm/ErrorGroups'
+ 
+ function statusColor(status) {
+   if (status >= 500) return 'text-red-400'
+@@ -156,7 +158,14 @@ export default function Apm() {
+                     {new Date(trace.timestamp).toLocaleTimeString()}
+                   </td>
+                   <td className="px-5 py-4 font-mono text-xs text-gray-400">{trace.method}</td>
+-                  <td className="px-5 py-4 font-medium">{trace.route}</td>
++                  <td className="px-5 py-4 font-medium">
++                    <Link
++                      to={`/apm/traces/${trace.trace_id || trace.id}?host_id=${selectedHostId}`}
++                      className="hover:text-blue-400 hover:underline"
++                    >
++                      {trace.route}
++                    </Link>
++                  </td>
+                   <td className={`px-5 py-4 font-semibold ${statusColor(trace.status_code)}`}>
+                     {trace.status_code}
+                   </td>
+@@ -169,6 +178,9 @@ export default function Apm() {
+ 
+       </div>
+ 
++      {/* ERRORS */}
++      {selectedHostId && <ErrorGroups hostId={selectedHostId} />}
++
+     </div>
+   )
+ }
+\ No newline at end of file
+diff --git a/frontend/src/pages/ApmTraceDetail.jsx b/frontend/src/pages/ApmTraceDetail.jsx
+new file mode 100644
+index 0000000..862a459
+--- /dev/null
++++ b/frontend/src/pages/ApmTraceDetail.jsx
+@@ -0,0 +1,236 @@
++import { useEffect, useMemo, useState } from 'react'
++import { Link, useParams, useSearchParams } from 'react-router-dom'
++import api from '../services/api'
++import { buildWaterfall, SPAN_KIND_STYLES } from '../utils/spanTree'
++
++function statusColor(status) {
++  if (status >= 500) return 'text-red-400'
++  if (status >= 400) return 'text-yellow-400'
++  return 'text-emerald-400'
++}
++
++const KIND_LABELS = { http: 'HTTP', outbound: 'Outbound', db: 'DB', custom: 'Custom' }
++
++export default function ApmTraceDetail() {
++  const { ref } = useParams()
++  const [searchParams] = useSearchParams()
++  const hostId = searchParams.get('host_id')
++
++  const [reloadKey, setReloadKey] = useState(0)
++  // The latest response, tagged with the request it belongs to. Anything
++  // from a different trace/host/retry is ignored, so loading is derived
++  // rather than set synchronously and stale data can never show.
++  const [result, setResult] = useState({ key: null, data: null, error: null })
++
++  const requestKey = `${ref}|${hostId}|${reloadKey}`
++
++  useEffect(() => {
++    if (!hostId) return undefined
++
++    let cancelled = false
++
++    api
++      .get(`/apm/traces/${encodeURIComponent(ref)}`, { params: { host_id: hostId } })
++      .then((res) => {
++        if (!cancelled) setResult({ key: requestKey, data: res.data, error: null })
++      })
++      .catch((err) => {
++        if (cancelled) return
++        setResult({
++          key: requestKey,
++          data: null,
++          error:
++            err?.response?.status === 404
++              ? 'Trace not found. It may have been removed by retention.'
++              : 'Failed to load this trace.'
++        })
++      })
++
++    return () => {
++      cancelled = true
++    }
++  }, [ref, hostId, requestKey])
++
++  const current = result.key === requestKey
++  const loading = Boolean(hostId) && !current
++  const error = !hostId
++    ? 'This link is missing its host. Open the trace from the APM page.'
++    : current
++      ? result.error
++      : null
++  const detail = current ? result.data : null
++
++  const trace = detail?.trace
++  const { rows, totalMs } = useMemo(
++    () => buildWaterfall(detail?.spans || [], trace?.duration_ms || 0),
++    [detail, trace]
++  )
++
++  return (
++    <div className="space-y-6 text-white">
++      <div>
++        <Link
++          to="/apm"
++          className="text-sm text-gray-400 hover:text-white"
++        >
++          ← Back to APM
++        </Link>
++      </div>
++
++      {loading && <p className="text-sm text-gray-500">Loading trace...</p>}
++
++      {!loading && error && (
++        <div
++          role="alert"
++          className="flex items-center justify-between rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300"
++        >
++          <span>{error}</span>
++          <button
++            type="button"
++            onClick={() => setReloadKey((k) => k + 1)}
++            className="rounded-lg border border-red-400/50 px-3 py-1 hover:bg-red-500/20"
++          >
++            Retry
++          </button>
++        </div>
++      )}
++
++      {!loading && !error && detail && (
++        <>
++          {/* HEADER */}
++          <div>
++            <h1 className="text-2xl font-bold break-all">
++              {trace ? (
++                <>
++                  <span className="font-mono text-lg text-gray-400">{trace.method}</span>{' '}
++                  {trace.route}
++                </>
++              ) : (
++                'Trace'
++              )}
++            </h1>
++
++            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-400">
++              {trace && (
++                <>
++                  <span className={`font-semibold ${statusColor(trace.status_code)}`}>
++                    {trace.status_code}
++                  </span>
++                  <span>{trace.duration_ms} ms</span>
++                  <span>{new Date(trace.timestamp).toLocaleString()}</span>
++                </>
++              )}
++              {detail.trace_id && (
++                <span className="font-mono text-xs text-gray-500">
++                  trace {detail.trace_id}
++                </span>
++              )}
++            </div>
++          </div>
++
++          {/* WATERFALL */}
++          <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
++            <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a2a2a]">
++              <h2 className="text-lg font-semibold">Waterfall</h2>
++
++              <div className="flex gap-3 text-xs text-gray-400">
++                {Object.entries(KIND_LABELS).map(([kind, label]) => (
++                  <span key={kind} className="flex items-center gap-1">
++                    <span className={`inline-block h-2 w-2 rounded-sm ${SPAN_KIND_STYLES[kind]}`} />
++                    {label}
++                  </span>
++                ))}
++              </div>
++            </div>
++
++            {!detail.has_spans ? (
++              <p className="p-5 text-sm text-gray-500">
++                No span detail was kept for this request. The agent keeps full
++                detail for errors and slow requests and samples the rest, so
++                fast successful requests are often recorded without spans.
++              </p>
++            ) : (
++              <div className="overflow-x-auto">
++                <div className="min-w-[640px]">
++                  <div className="flex border-b border-[#2a2a2a] text-xs uppercase tracking-widest text-gray-500">
++                    <div className="w-72 shrink-0 px-5 py-2">Span</div>
++                    <div className="flex-1 flex justify-between px-3 py-2">
++                      <span>0 ms</span>
++                      <span>{Math.round(totalMs)} ms</span>
++                    </div>
++                  </div>
++
++                  {rows.map((row) => (
++                    <div
++                      key={row.span_id}
++                      data-testid="span-row"
++                      className="flex items-center border-b border-[#2a2a2a] last:border-0 text-sm"
++                    >
++                      <div
++                        className="w-72 shrink-0 px-5 py-2 truncate"
++                        style={{ paddingLeft: `${20 + row.depth * 16}px` }}
++                        title={`${row.name} (${row.duration_ms} ms)`}
++                      >
++                        <span
++                          className={row.status === 'error' ? 'text-red-400' : 'text-gray-200'}
++                        >
++                          {row.name}
++                        </span>
++                      </div>
++
++                      <div className="relative flex-1 h-6 mx-3">
++                        <div
++                          className={`absolute top-1 h-4 rounded-sm ${SPAN_KIND_STYLES[row.kind] || 'bg-gray-500'} ${
++                            row.status === 'error' ? 'ring-2 ring-red-400' : ''
++                          }`}
++                          style={{
++                            left: `${row.leftPct}%`,
++                            width: `${Math.min(row.widthPct, 100 - row.leftPct)}%`
++                          }}
++                        />
++                        <span
++                          className="absolute top-0 text-xs text-gray-400 whitespace-nowrap"
++                          style={{
++                            left: `${Math.min(row.leftPct + row.widthPct, 90)}%`,
++                            paddingLeft: '6px'
++                          }}
++                        >
++                          {row.duration_ms} ms
++                        </span>
++                      </div>
++                    </div>
++                  ))}
++                </div>
++              </div>
++            )}
++          </div>
++
++          {/* EXCEPTIONS */}
++          {detail.errors.length > 0 && (
++            <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl overflow-hidden">
++              <h2 className="px-5 py-4 text-lg font-semibold border-b border-[#2a2a2a]">
++                Exceptions
++              </h2>
++
++              {detail.errors.map((err, index) => (
++                <div
++                  key={`${err.error_class}-${index}`}
++                  className="p-5 border-b border-[#2a2a2a] last:border-0"
++                >
++                  <p className="font-semibold text-red-400">{err.error_class}</p>
++                  <p className="mt-1 text-sm text-gray-300 break-words">{err.message}</p>
++
++                  {err.stack && (
++                    <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-black/40 p-3 text-xs text-gray-400">
++                      {err.stack}
++                    </pre>
++                  )}
++                </div>
++              ))}
++            </div>
++          )}
++        </>
++      )}
++    </div>
++  )
++}
+diff --git a/frontend/src/pages/ApmTraceDetail.test.jsx b/frontend/src/pages/ApmTraceDetail.test.jsx
+new file mode 100644
+index 0000000..ca67f2a
+--- /dev/null
++++ b/frontend/src/pages/ApmTraceDetail.test.jsx
+@@ -0,0 +1,109 @@
++import { beforeEach, describe, expect, test, vi } from 'vitest'
++import { fireEvent, render, screen, waitFor } from '@testing-library/react'
++import { MemoryRouter, Route, Routes } from 'react-router-dom'
++import api from '../services/api'
++import ApmTraceDetail from './ApmTraceDetail'
++
++vi.mock('../services/api', () => ({
++  default: { get: vi.fn() }
++}))
++
++const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736'
++
++const detail = (overrides = {}) => ({
++  trace_id: TRACE_ID,
++  has_spans: true,
++  trace: {
++    id: 7,
++    method: 'GET',
++    route: '/orders/:id',
++    status_code: 500,
++    duration_ms: 120,
++    timestamp: '2026-11-29T10:00:00.000Z'
++  },
++  spans: [
++    { span_id: 'a'.repeat(16), parent_id: null, kind: 'http', name: 'GET /orders/:id', duration_ms: 120, start_offset_ms: 0, status: 'error' },
++    { span_id: 'b'.repeat(16), parent_id: 'a'.repeat(16), kind: 'db', name: 'SELECT * FROM orders WHERE id = ?', duration_ms: 15, start_offset_ms: 10, status: 'ok' },
++    { span_id: 'c'.repeat(16), parent_id: 'a'.repeat(16), kind: 'outbound', name: 'GET payments/charge', duration_ms: 60, start_offset_ms: 50, status: 'ok' }
++  ],
++  errors: [
++    { error_class: 'TypeError', message: 'cannot read x', stack: 'TypeError: cannot read x\n    at charge (payments.js:1:1)' }
++  ],
++  ...overrides
++})
++
++const renderAt = (path) =>
++  render(
++    <MemoryRouter initialEntries={[path]}>
++      <Routes>
++        <Route path="/apm/traces/:ref" element={<ApmTraceDetail />} />
++        <Route path="/apm" element={<p>APM home</p>} />
++      </Routes>
++    </MemoryRouter>
++  )
++
++beforeEach(() => {
++  api.get.mockReset()
++})
++
++describe('ApmTraceDetail', () => {
++  test('renders the waterfall rows in tree order with exceptions', async () => {
++    api.get.mockResolvedValue({ data: detail() })
++
++    renderAt(`/apm/traces/${TRACE_ID}?host_id=3`)
++
++    await waitFor(() => expect(screen.getAllByTestId('span-row')).toHaveLength(3))
++
++    expect(api.get).toHaveBeenCalledWith(`/apm/traces/${TRACE_ID}`, {
++      params: { host_id: '3' }
++    })
++
++    const names = screen.getAllByTestId('span-row').map((row) => row.textContent)
++    expect(names[0]).toContain('GET /orders/:id')
++    expect(names[1]).toContain('SELECT * FROM orders')
++    expect(names[2]).toContain('payments/charge')
++
++    expect(screen.getByText('Exceptions')).toBeInTheDocument()
++    expect(screen.getByText('TypeError')).toBeInTheDocument()
++  })
++
++  test('explains when span detail was sampled out', async () => {
++    api.get.mockResolvedValue({
++      data: detail({ has_spans: false, spans: [], errors: [] })
++    })
++
++    renderAt('/apm/traces/7?host_id=3')
++
++    expect(await screen.findByText(/No span detail was kept/)).toBeInTheDocument()
++    expect(screen.queryByTestId('span-row')).not.toBeInTheDocument()
++  })
++
++  test('shows an error with a working retry button', async () => {
++    api.get.mockRejectedValueOnce({ response: { status: 500 } })
++    api.get.mockResolvedValueOnce({ data: detail() })
++
++    renderAt(`/apm/traces/${TRACE_ID}?host_id=3`)
++
++    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load this trace.')
++
++    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
++
++    await waitFor(() => expect(screen.getAllByTestId('span-row')).toHaveLength(3))
++    expect(api.get).toHaveBeenCalledTimes(2)
++  })
++
++  test('404 explains the trace may have expired', async () => {
++    api.get.mockRejectedValue({ response: { status: 404 } })
++
++    renderAt(`/apm/traces/${TRACE_ID}?host_id=3`)
++
++    expect(await screen.findByRole('alert')).toHaveTextContent('Trace not found')
++  })
++
++  test('a link without host_id does not call the API', async () => {
++    renderAt(`/apm/traces/${TRACE_ID}`)
++
++    expect(await screen.findByRole('alert')).toHaveTextContent('missing its host')
++    expect(api.get).not.toHaveBeenCalled()
++  })
++})
+diff --git a/frontend/src/utils/spanTree.js b/frontend/src/utils/spanTree.js
+new file mode 100644
+index 0000000..044b6e1
+--- /dev/null
++++ b/frontend/src/utils/spanTree.js
+@@ -0,0 +1,67 @@
++// Turns a flat list of spans into waterfall rows: depth-first order (children
++// under their parent, siblings by start time), an indent level, and the bar's
++// left/width as percentages of the whole trace.
++
++const MAX_DEPTH = 12
++
++export function buildWaterfall(spans, totalMsHint = 0) {
++  if (!Array.isArray(spans) || spans.length === 0) {
++    return { rows: [], totalMs: Math.max(0, Number(totalMsHint) || 0) }
++  }
++
++  const byId = new Map(spans.map((s) => [s.span_id, s]))
++  const children = new Map()
++  const roots = []
++
++  for (const span of spans) {
++    // A parent that is not in this trace (e.g. the calling service's span)
++    // makes this span a root here.
++    if (span.parent_id && byId.has(span.parent_id) && span.parent_id !== span.span_id) {
++      if (!children.has(span.parent_id)) children.set(span.parent_id, [])
++      children.get(span.parent_id).push(span)
++    } else {
++      roots.push(span)
++    }
++  }
++
++  const byStart = (a, b) => a.start_offset_ms - b.start_offset_ms
++
++  const totalMs = Math.max(
++    Number(totalMsHint) || 0,
++    ...spans.map((s) => s.start_offset_ms + s.duration_ms),
++    1
++  )
++
++  const rows = []
++  const visited = new Set()
++
++  const walk = (span, depth) => {
++    if (visited.has(span.span_id)) return
++    visited.add(span.span_id)
++
++    rows.push({
++      ...span,
++      depth: Math.min(depth, MAX_DEPTH),
++      leftPct: (span.start_offset_ms / totalMs) * 100,
++      widthPct: Math.max((span.duration_ms / totalMs) * 100, 0.5)
++    })
++
++    for (const child of (children.get(span.span_id) || []).sort(byStart)) {
++      walk(child, depth + 1)
++    }
++  }
++
++  for (const root of roots.sort(byStart)) walk(root, 0)
++
++  // Spans caught in a parent cycle never get visited; show them flat.
++  for (const span of spans) walk(span, 0)
++
++  return { rows, totalMs }
++}
++
++export const SPAN_KIND_STYLES = {
++  http: 'bg-blue-500',
++  outbound: 'bg-purple-500',
++  db: 'bg-emerald-500',
++  custom: 'bg-sky-500'
++}
+diff --git a/frontend/src/utils/spanTree.test.js b/frontend/src/utils/spanTree.test.js
+new file mode 100644
+index 0000000..866aba9
+--- /dev/null
++++ b/frontend/src/utils/spanTree.test.js
+@@ -0,0 +1,63 @@
++import { describe, expect, test } from 'vitest'
++import { buildWaterfall } from './spanTree'
++
++const span = (id, parent, start, duration, extra = {}) => ({
++  span_id: id,
++  parent_id: parent,
++  kind: 'custom',
++  name: id,
++  start_offset_ms: start,
++  duration_ms: duration,
++  status: 'ok',
++  ...extra
++})
++
++describe('buildWaterfall', () => {
++  test('returns an empty waterfall for no spans', () => {
++    expect(buildWaterfall([], 50)).toEqual({ rows: [], totalMs: 50 })
++    expect(buildWaterfall(null).rows).toEqual([])
++  })
++
++  test('orders children under their parent with depth and percentages', () => {
++    const { rows, totalMs } = buildWaterfall([
++      span('child-b', 'root', 60, 20),
++      span('root', null, 0, 100),
++      span('child-a', 'root', 10, 30),
++      span('grandchild', 'child-a', 15, 10)
++    ])
++
++    expect(totalMs).toBe(100)
++    expect(rows.map((r) => [r.span_id, r.depth])).toEqual([
++      ['root', 0],
++      ['child-a', 1],
++      ['grandchild', 2],
++      ['child-b', 1]
++    ])
++    expect(rows[1].leftPct).toBe(10)
++    expect(rows[1].widthPct).toBe(30)
++  })
++
++  test('a parent missing from the trace makes the span a root', () => {
++    const { rows } = buildWaterfall([span('root', 'upstream-span', 0, 50)])
++
++    expect(rows).toHaveLength(1)
++    expect(rows[0].depth).toBe(0)
++  })
++
++  test('uses the trace duration when it is longer than every span', () => {
++    const { totalMs, rows } = buildWaterfall([span('root', null, 0, 40)], 200)
++
++    expect(totalMs).toBe(200)
++    expect(rows[0].widthPct).toBe(20)
++  })
++
++  test('tiny spans stay visible and cycles do not loop forever', () => {
++    const { rows } = buildWaterfall([
++      span('a', 'b', 0, 0),
++      span('b', 'a', 0, 100)
++    ])
++
++    expect(rows).toHaveLength(2)
++    expect(rows.every((r) => r.widthPct >= 0.5)).toBe(true)
++  })
++})

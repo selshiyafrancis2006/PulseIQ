@@ -1,43 +1,66 @@
-﻿export const METRICS = {
-  cpu_usage: {
-    name: "CPU Usage",
-    description:
-      "Triggers when CPU usage exceeds the configured threshold.",
-    thresholds: { warning: 75, critical: 90 },
-    unit: "%",
-  },
+﻿import SHARED_METRICS from '../../../shared/metrics.json'
 
-  memory_usage: {
-    name: "Memory Usage",
-    description:
-      "Triggers when memory usage exceeds the configured threshold.",
-      thresholds: { warning: 75, critical: 90 },
-    unit: "%",
-  },
+export const METRICS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(SHARED_METRICS).map(([key, metric]) => [
+      key,
+      Object.freeze({
+        ...metric,
+        label: metric.name,
+        live: metric.capabilities.liveUpdates,
+        axis: metric.unit === '%'
+          ? 'y'
+          : metric.unit === 'KB/s'
+            ? 'yNetwork'
+            : 'yOther'
+      })
+    ])
+  )
+)
 
-  disk_usage: {
-    name: "Disk Usage",
-    description:
-      "Triggers when disk usage exceeds the configured threshold.",
-      thresholds: { warning: 75, critical: 90 },
-    unit: "%",
-  },
+export const METRIC_NAMES = Object.freeze(Object.keys(METRICS))
 
-  network_in: {
-    name: "Incoming Network",
-    description:
-      "Triggers when incoming network traffic exceeds the configured threshold.",
-      thresholds: null,
-    unit: "KB/s",
-  },
+export const BUILT_IN_METRICS = Object.freeze(
+  METRIC_NAMES.map(name => Object.freeze({
+    ...METRICS[name],
+    name,
+    label: METRICS[name].name
+  }))
+)
 
-  network_out: {
-    name: "Outgoing Network",
-    description:
-      "Triggers when outgoing network traffic exceeds the configured threshold.",
-      thresholds: null,
-    unit: "KB/s", 
-  }
-};
+export const METRIC_KEYS = METRIC_NAMES
 
+export const METRIC_OPTIONS = Object.freeze(
+  METRIC_NAMES
+    .filter(name => METRICS[name].capabilities.query)
+    .map(name => ({
+      label: METRICS[name].name,
+      value: name
+    }))
+)
+
+export const DASHBOARD_METRIC_OPTIONS = Object.freeze(
+  METRIC_NAMES
+    .filter(name => METRICS[name].capabilities.dashboardWidgets)
+    .map(name => ({
+      label: METRICS[name].name,
+      value: name
+    }))
+)
+
+export const METRIC_COLORS = Object.freeze(
+  Object.fromEntries(
+    METRIC_NAMES.map(name => [name, METRICS[name].color])
+  )
+)
+
+export const PERCENT_METRIC_KEYS = Object.freeze(
+  METRIC_NAMES.filter(name => METRICS[name].unit === '%')
+)
+
+export const LIVE_METRIC_KEYS = Object.freeze(
+  METRIC_NAMES.filter(name => METRICS[name].live)
+)
+
+export const getMetricAxisId = key => METRICS[key]?.axis ?? 'y'
 

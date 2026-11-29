@@ -1,9 +1,12 @@
-const cron = require('node-cron');
+﻿const cron = require('node-cron');
 const {
     recomputeBaselines
 } = require('../services/baseline.service');
+const {
+    recomputeApmBaselines
+} = require('../services/apmAlerting.service');
 
-// Baseline recomputation — runs every 30 minutes
+// Baseline recomputation â€” runs every 30 minutes
 cron.schedule('*/30 * * * *', async () => {
     try {
         await recomputeBaselines();
@@ -12,3 +15,14 @@ cron.schedule('*/30 * * * *', async () => {
         console.error('Baseline recomputation error:', err);
     }
 });
+
+// Route-level APM latency baselines â€” runs every 30 minutes
+cron.schedule('*/30 * * * *', async () => {
+    try {
+        const routes = await recomputeApmBaselines();
+        console.log(`APM route baselines updated: ${routes}`);
+    } catch (err) {
+        console.error('APM baseline recomputation error:', err);
+    }
+});
+

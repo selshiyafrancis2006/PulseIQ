@@ -1,0 +1,216 @@
+{
+  "cpu_usage": {
+    "name": "CPU Usage",
+    "required": true,
+    "notificationLabel": "CPU usage",
+    "description": "Triggers when CPU usage exceeds the configured threshold.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 75,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#10b981",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "memory_usage": {
+    "name": "Memory Usage",
+    "required": true,
+    "notificationLabel": "Memory usage",
+    "description": "Triggers when memory usage exceeds the configured threshold.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 75,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#38bdf8",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "disk_usage": {
+    "name": "Disk Usage",
+    "required": true,
+    "notificationLabel": "Disk usage",
+    "description": "Triggers when disk usage exceeds the configured threshold.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 75,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#f59e0b",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "network_in": {
+    "name": "Incoming Network",
+    "required": true,
+    "notificationLabel": "Incoming network",
+    "description": "Triggers when incoming network traffic exceeds the configured threshold.",
+    "unit": "KB/s",
+    "thresholds": null,
+    "minValue": 0,
+    "maxValue": null,
+    "color": "#a78bfa",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "network_out": {
+    "name": "Outgoing Network",
+    "required": true,
+    "notificationLabel": "Outgoing network",
+    "description": "Triggers when outgoing network traffic exceeds the configured threshold.",
+    "unit": "KB/s",
+    "thresholds": null,
+    "minValue": 0,
+    "maxValue": null,
+    "color": "#fb7185",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "load_avg": {
+    "name": "Load Average (1m)",
+    "required": false,
+    "notificationLabel": "Load average",
+    "description": "Triggers when system load average exceeds the configured threshold.",
+    "unit": "",
+    "thresholds": null,
+    "minValue": 0,
+    "maxValue": null,
+    "color": "#c084fc",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "swap_usage": {
+    "name": "Swap Usage",
+    "required": false,
+    "notificationLabel": "Swap usage",
+    "description": "Triggers when swap usage exceeds the configured threshold.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 75,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#f97316",
+    "capabilities": {
+      "agentIngestion": true,
+      "query": true,
+      "liveUpdates": true,
+      "baseline": true,
+      "alertRules": true,
+      "dashboardWidgets": true
+    }
+  },
+  "apm_p95_ms": {
+    "name": "APM P95 Latency",
+    "required": false,
+    "notificationLabel": "APM P95 latency",
+    "description": "Triggers when the 95th percentile request duration exceeds the configured threshold.",
+    "unit": "ms",
+    "thresholds": {
+      "warning": 1000,
+      "critical": 5000
+    },
+    "minValue": 0,
+    "maxValue": null,
+    "color": "#f59e0b",
+    "capabilities": {
+      "agentIngestion": false,
+      "query": false,
+      "liveUpdates": false,
+      "baseline": false,
+      "alertRules": true,
+      "dashboardWidgets": false
+    },
+    "apm": true
+  },
+  "apm_error_rate": {
+    "name": "APM Error Rate",
+    "required": false,
+    "notificationLabel": "APM error rate",
+    "description": "Triggers when the percentage of failed APM requests exceeds the configured threshold.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 5,
+      "critical": 25
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#ef4444",
+    "capabilities": {
+      "agentIngestion": false,
+      "query": false,
+      "liveUpdates": false,
+      "baseline": false,
+      "alertRules": true,
+      "dashboardWidgets": false
+    },
+    "apm": true
+  },
+  "apm_throughput_drop": {
+    "name": "APM Throughput Drop",
+    "required": false,
+    "apm": true,
+    "notificationLabel": "APM throughput drop",
+    "description": "Triggers when request throughput drops significantly compared with its recent baseline.",
+    "unit": "%",
+    "thresholds": {
+      "warning": 30,
+      "critical": 90
+    },
+    "minValue": 0,
+    "maxValue": 100,
+    "color": "#a78bfa",
+    "capabilities": {
+      "agentIngestion": false,
+      "query": false,
+      "liveUpdates": false,
+      "baseline": false,
+      "alertRules": true,
+      "dashboardWidgets": false
+    }
+  }
+}

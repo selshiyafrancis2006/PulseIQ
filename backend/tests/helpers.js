@@ -6,7 +6,7 @@ let counter = 0;
 
 async function resetDb() {
     await pool.query(
-        'TRUNCATE users, metrics, logs, traces RESTART IDENTITY CASCADE'
+        'TRUNCATE users, metrics, logs, traces, apm_rollups RESTART IDENTITY CASCADE'
     );
 }
 

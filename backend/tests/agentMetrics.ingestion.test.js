@@ -57,6 +57,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+    await pool.query('TRUNCATE metric_observations RESTART IDENTITY');
     await pool.query('TRUNCATE metrics RESTART IDENTITY');
     await pool.query('UPDATE hosts SET last_seen_at = NULL');
 });
@@ -78,7 +79,88 @@ describe('POST /api/agent/metrics - storing', () => {
         const stored = await pool.query('SELECT * FROM metrics WHERE host_id = $1', [hostId]);
         expect(stored.rows).toHaveLength(1);
         expect(stored.rows[0].cpu_usage).toBe(12.5);
+
+        const observations = await pool.query(
+            `SELECT metric_name, value, unit, tags
+             FROM metric_observations
+             WHERE host_id = $1
+             ORDER BY metric_name`,
+            [hostId]
+        );
+
+        expect(observations.rows).toHaveLength(5);
+        expect(observations.rows).toEqual(expect.arrayContaining([
+            { metric_name: 'cpu_usage', value: 12.5, unit: '%', tags: {} },
+            { metric_name: 'memory_usage', value: 48, unit: '%', tags: {} },
+            { metric_name: 'disk_usage', value: 71.2, unit: '%', tags: {} },
+            { metric_name: 'network_in', value: 1500, unit: 'KB/s', tags: {} },
+            { metric_name: 'network_out', value: 900, unit: 'KB/s', tags: {} }
+        ]));
         expect(await countMetrics(otherHostId)).toBe(0);
+    });
+
+    test('stores optional load_avg and swap_usage metrics', async () => {
+        const res = await send({
+            ...validMetrics,
+            load_avg: 2.75,
+            swap_usage: 35.5
+        });
+
+        expect(res.status).toBe(201);
+        expect(res.body).toEqual(expect.objectContaining({
+            load_avg: 2.75,
+            swap_usage: 35.5
+        }));
+
+        const stored = await pool.query(
+            'SELECT load_avg, swap_usage FROM metrics WHERE host_id = $1',
+            [hostId]
+        );
+
+        expect(stored.rows[0]).toEqual({
+            load_avg: 2.75,
+            swap_usage: 35.5
+        });
+
+        const observations = await pool.query(
+            `SELECT metric_name, value, unit
+             FROM metric_observations
+             WHERE host_id = $1
+               AND metric_name IN ('load_avg', 'swap_usage')
+             ORDER BY metric_name`,
+            [hostId]
+        );
+
+        expect(observations.rows).toEqual([
+            { metric_name: 'load_avg', value: 2.75, unit: '' },
+            { metric_name: 'swap_usage', value: 35.5, unit: '%' }
+        ]);
+    });
+
+    test('accepts missing optional metrics and stores NULL without observations', async () => {
+        const res = await send(validMetrics);
+
+        expect(res.status).toBe(201);
+
+        const stored = await pool.query(
+            'SELECT load_avg, swap_usage FROM metrics WHERE host_id = $1',
+            [hostId]
+        );
+
+        expect(stored.rows[0]).toEqual({
+            load_avg: null,
+            swap_usage: null
+        });
+
+        const observations = await pool.query(
+            `SELECT metric_name
+             FROM metric_observations
+             WHERE host_id = $1
+               AND metric_name IN ('load_avg', 'swap_usage')`,
+            [hostId]
+        );
+
+        expect(observations.rows).toHaveLength(0);
     });
 
     test('ignores a host_id sent in the body and uses the key owner instead', async () => {
@@ -124,6 +206,12 @@ describe('POST /api/agent/metrics - storing', () => {
         expect(duplicate.status).toBe(200);
         expect(duplicate.body.id).toBe(first.body.id);
         expect(duplicate.body.cpu_usage).toBe(first.body.cpu_usage);
+
+        const observations = await pool.query(
+            'SELECT COUNT(*) FROM metric_observations WHERE host_id = $1',
+            [hostId]
+        );
+        expect(Number(observations.rows[0].count)).toBe(5);
         expect(await countMetrics(hostId)).toBe(1);
     });
     test('uses the server clock, not a timestamp sent by the agent', async () => {
@@ -151,6 +239,12 @@ describe('POST /api/agent/metrics - storing', () => {
         expect(high.status).toBe(201);
     });
 
+    test('load_avg above 100 is valid (it is not a percentage)', async () => {
+        const res = await send({ ...validMetrics, load_avg: 125.5 });
+
+        expect(res.status).toBe(201);
+    });
+
     test('network rates above 100 are valid (they are not percentages)', async () => {
         const res = await send({ ...validMetrics, network_in: 5_000_000, network_out: 250_000 });
 
@@ -168,7 +262,10 @@ describe('POST /api/agent/metrics - validation', () => {
         ['string network_out', { network_out: '900' }, 'network_out'],
         ['null disk_usage', { disk_usage: null }, 'disk_usage'],
         ['NaN-like cpu_usage', { cpu_usage: 'NaN' }, 'cpu_usage'],
-        ['boolean memory_usage', { memory_usage: true }, 'memory_usage']
+        ['boolean memory_usage', { memory_usage: true }, 'memory_usage'],
+        ['negative load_avg', { load_avg: -1 }, 'load_avg'],
+        ['swap_usage above 100', { swap_usage: 100.1 }, 'swap_usage'],
+        ['negative swap_usage', { swap_usage: -1 }, 'swap_usage']
     ])('rejects %s and stores nothing', async (_label, override, field) => {
         const res = await send({ ...validMetrics, ...override });
 

@@ -23,6 +23,7 @@ const Settings = lazy(() => import('./pages/Settings'))
 const Hosts = lazy(() => import('./pages/Hosts'))
 const HostDetails = lazy(() => import('./pages/HostDetails'))
 const Apm = lazy(() => import('./pages/Apm'))
+const ApmTraceDetail = lazy(() => import('./pages/ApmTraceDetail'))
 const Anomalies = lazy(() => import('./pages/Anomalies'))
 const Dashboards = lazy(() => import('./pages/Dashboards'))
 const DashboardBuilder = lazy(() => import('./pages/DashboardBuilder'))
@@ -212,6 +213,17 @@ export default function App() {
     <ProtectedRoute>
       <DashboardLayout>
         <Apm />
+      </DashboardLayout>
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="/apm/traces/:ref"
+  element={
+    <ProtectedRoute>
+      <DashboardLayout>
+        <ApmTraceDetail />
       </DashboardLayout>
     </ProtectedRoute>
   }

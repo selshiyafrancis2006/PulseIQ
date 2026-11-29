@@ -11,7 +11,11 @@ const JWT_SECRET = require('../config/jwt');
 const DEFAULT_ALERT_RULES = [
     { metric_name: 'cpu_usage', operator: '>', threshold: 80, duration: 3 },
     { metric_name: 'memory_usage', operator: '>', threshold: 85, duration: 3 },
-    { metric_name: 'disk_usage', operator: '>', threshold: 90, duration: 1 }
+    { metric_name: 'disk_usage', operator: '>', threshold: 90, duration: 1 },
+    // APM rules are evaluated once a minute by jobs/apm.job.js, so duration 3
+    // means 3 consecutive minutes over the threshold.
+    { metric_name: 'apm_p95_ms', operator: '>', threshold: 1000, duration: 3 },
+    { metric_name: 'apm_error_rate', operator: '>', threshold: 5, duration: 3 }
 ];
 
 const register = async (email, password) => {
@@ -41,9 +45,9 @@ const register = async (email, password) => {
 
     for (const rule of DEFAULT_ALERT_RULES) {
         await pool.query(
-            `INSERT INTO alert_rules (metric_name, operator, threshold, duration, user_id)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [rule.metric_name, rule.operator, rule.threshold, rule.duration, user.id]
+            `INSERT INTO alert_rules (metric_name, operator, threshold, duration, user_id, is_default)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [rule.metric_name, rule.operator, rule.threshold, rule.duration, user.id, true]
         );
     }
 

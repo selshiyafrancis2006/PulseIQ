@@ -1,13 +1,44 @@
-
 import { severityConfig } from "../../config/alertSeverity";
 
-export default function AlertCard({ alert, onAcknowledge, isAcknowledging = false, acknowledgementError }) {
-  const severity =
-    severityConfig[
-      (alert.severity || "info").toLowerCase()
-    ] || severityConfig.info;
+const APM_LABELS = {
+  apm_p95_ms: "APM P95 LATENCY",
+  apm_p95_latency: "APM P95 LATENCY",
+  apm_error_rate: "APM ERROR RATE",
+  apm_throughput_drop: "APM THROUGHPUT DROP",
+};
 
-  const isHostOffline = alert.metric_name === "host_offline";
+const APM_UNITS = {
+  apm_p95_ms: "ms",
+  apm_p95_latency: "ms",
+  apm_error_rate: "%",
+  apm_throughput_drop: "%",
+};
+
+export default function AlertCard({
+  alert,
+  onAcknowledge,
+  isAcknowledging = false,
+  acknowledgementError,
+}) {
+  const severity =
+    severityConfig[(alert.severity || "info").toLowerCase()] ||
+    severityConfig.info;
+
+  const metricName = alert.metric_name || "";
+  const isHostOffline = metricName === "host_offline";
+  const isApmAlert = metricName.startsWith("apm_");
+  const apmUnit = APM_UNITS[metricName] || "";
+  const metricLabel =
+    APM_LABELS[metricName] ||
+    metricName.replace(/_/g, " ").toUpperCase();
+
+  const status = isApmAlert
+    ? alert.resolved_at
+      ? "Resolved"
+      : "Triggered"
+    : alert.current_value > alert.threshold_value
+      ? "Triggered"
+      : "Resolved";
 
   return (
     <div
@@ -35,9 +66,7 @@ export default function AlertCard({ alert, onAcknowledge, isAcknowledging = fals
           </span>
 
           <h3 className="font-semibold text-lg">
-            {isHostOffline
-              ? "HOST OFFLINE"
-              : alert.metric_name?.replace("_", " ").toUpperCase()}
+            {isHostOffline ? "HOST OFFLINE" : metricLabel}
           </h3>
         </div>
 
@@ -56,30 +85,39 @@ export default function AlertCard({ alert, onAcknowledge, isAcknowledging = fals
           </p>
         </div>
       ) : (
-        <div className="mt-4 grid grid-cols-3 gap-4">
-          <div className="bg-[#151515] p-3 rounded-lg">
-            <p className="text-gray-500 text-xs">Current Value</p>
-            <p className="text-xl font-bold">
-              {alert.current_value}
-            </p>
+        <>
+          <div className="mt-4 grid grid-cols-3 gap-4">
+            <div className="bg-[#151515] p-3 rounded-lg">
+              <p className="text-gray-500 text-xs">Current Value</p>
+              <p className="text-xl font-bold">
+                {alert.current_value}{isApmAlert ? apmUnit : ""}
+              </p>
+            </div>
+
+            <div className="bg-[#151515] p-3 rounded-lg">
+              <p className="text-gray-500 text-xs">Threshold</p>
+              <p className="text-xl font-bold">
+                {alert.threshold_value}{isApmAlert ? apmUnit : ""}
+              </p>
+            </div>
+
+            <div className="bg-[#151515] p-3 rounded-lg">
+              <p className="text-gray-500 text-xs">Status</p>
+              <p className="text-emerald-400 font-semibold">
+                {status}
+              </p>
+            </div>
           </div>
 
-          <div className="bg-[#151515] p-3 rounded-lg">
-            <p className="text-gray-500 text-xs">Threshold</p>
-            <p className="text-xl font-bold">
-              {alert.threshold_value}
-            </p>
-          </div>
-
-          <div className="bg-[#151515] p-3 rounded-lg">
-            <p className="text-gray-500 text-xs">Status</p>
-            <p className="text-emerald-400 font-semibold">
-              {alert.current_value > alert.threshold_value
-                ? "Triggered"
-                : "Resolved"}
-            </p>
-          </div>
-        </div>
+          {isApmAlert && (alert.service_name || alert.route) && (
+            <div className="mt-3 text-gray-400 text-sm space-y-1">
+              {alert.service_name && (
+                <p>Service: {alert.service_name}</p>
+              )}
+              {alert.route && <p>Route: {alert.route}</p>}
+            </div>
+          )}
+        </>
       )}
 
       {acknowledgementError && (
@@ -87,6 +125,7 @@ export default function AlertCard({ alert, onAcknowledge, isAcknowledging = fals
           {acknowledgementError}
         </p>
       )}
+
       <div className="mt-4 flex items-center justify-end">
         {alert.acknowledged_at ? (
           <span className="text-emerald-400 text-sm">
