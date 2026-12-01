@@ -1,9 +1,16 @@
 // '5m' and '1h' are the metric rollups; 'cleanup' is the daily retention job.
-const JOB_NAMES = ['5m', '1h', 'cleanup', 'apm-reconciliation'];
+const JOB_NAMES = ['5m', '1h', 'anomaly-fast', 'anomaly-hourly', 'baselines', 'apm-baselines', 'cleanup', 'apm-reconciliation'];
 
 const STALE_AFTER_MS = {
     '5m': 15 * 60 * 1000,
     '1h': 90 * 60 * 1000,
+    // Fast anomaly detection runs every five minutes.
+    'anomaly-fast': 15 * 60 * 1000,
+    // Hourly anomaly detection runs after the hourly metric rollup.
+    'anomaly-hourly': 2 * 60 * 60 * 1000,
+    // Baseline recomputation runs every 30 minutes.
+    baselines: 90 * 60 * 1000,
+    'apm-baselines': 90 * 60 * 1000,
     // Runs once a day at 03:00, so allow a little over a day.
     cleanup: 26 * 60 * 60 * 1000,
     // Runs hourly; allow two hours before marking reconciliation stale.
@@ -17,12 +24,13 @@ const jobs = Object.fromEntries(
             lastSuccessAt: null,
             lastFailureAt: null,
             lastError: null,
-            consecutiveFailures: 0
+            consecutiveFailures: 0,
+            lastResult: null
         }
     ])
 );
 
-function recordRollupSuccess(jobName, completedAt = new Date()) {
+function recordRollupSuccess(jobName, completedAt = new Date(), result = null) {
     if (!jobs[jobName]) {
         throw new Error(`Unknown metric rollup job: ${jobName}`);
     }
@@ -31,7 +39,8 @@ function recordRollupSuccess(jobName, completedAt = new Date()) {
         ...jobs[jobName],
         lastSuccessAt: completedAt.toISOString(),
         lastError: null,
-        consecutiveFailures: 0
+        consecutiveFailures: 0,
+        lastResult: result
     };
 }
 
@@ -83,7 +92,8 @@ function hydrateRollupHealth(rows) {
             lastSuccessAt: validDateOrNull(row.lastSuccessAt),
             lastFailureAt: validDateOrNull(row.lastFailureAt),
             lastError: typeof row.lastError === 'string' ? row.lastError : null,
-            consecutiveFailures: Number.isInteger(failures) && failures >= 0 ? failures : 0
+            consecutiveFailures: Number.isInteger(failures) && failures >= 0 ? failures : 0,
+            lastResult: row.lastResult ?? null
         };
     }
 }

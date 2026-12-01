@@ -16,6 +16,8 @@ const BASELINE_WINDOWS = 6;
 // Route anomaly detection.
 const ANOMALY_Z_THRESHOLD = Number(process.env.APM_ANOMALY_Z_THRESHOLD) || 3;
 const ANOMALY_MIN_RATIO = Number(process.env.APM_ANOMALY_MIN_RATIO) || 1.5;
+// z-score at or above which a route anomaly is stored as 'critical'.
+const ANOMALY_CRITICAL_Z = Number(process.env.APM_ANOMALY_CRITICAL_Z) || 5;
 const ANOMALY_COOLDOWN_MINUTES =
     Number(process.env.APM_ANOMALY_COOLDOWN_MINUTES) || 30;
 const ANOMALY_WINDOW_MINUTES = 5;
@@ -567,9 +569,10 @@ async function detectApmAnomalies(now = new Date()) {
          )
          INSERT INTO anomalies
             (host_id, metric_name, value, baseline_mean, baseline_stddev,
-             deviation_score, service_name, route, timestamp)
+             deviation_score, service_name, route, timestamp, severity)
          SELECT s.host_id, 'apm_p95_ms', s.p95, s.mean_p95, s.stddev_p95,
-                s.z, NULLIF(s.service_name, ''), s.route, $1::timestamptz
+                s.z, NULLIF(s.service_name, ''), s.route, $1::timestamptz,
+                CASE WHEN s.z >= $7::float8 THEN 'critical' ELSE 'warning' END
          FROM scored s
          WHERE s.z > $4
            AND s.p95 > s.mean_p95 * $5
@@ -589,7 +592,8 @@ async function detectApmAnomalies(now = new Date()) {
             ANOMALY_MIN_REQUESTS,
             ANOMALY_Z_THRESHOLD,
             ANOMALY_MIN_RATIO,
-            ANOMALY_COOLDOWN_MINUTES
+            ANOMALY_COOLDOWN_MINUTES,
+            Math.max(ANOMALY_CRITICAL_Z, ANOMALY_Z_THRESHOLD)
         ]
     );
 

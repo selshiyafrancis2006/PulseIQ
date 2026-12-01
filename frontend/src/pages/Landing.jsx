@@ -155,11 +155,11 @@ export default function Landing() {
           },
           {
             title: 'Anomaly Detection',
-            desc: 'PulseIQ uses a moving average algorithm — built from scratch — that learns what normal looks like for your server. The moment a metric deviates more than 40% above average, it flags an anomaly. No black box AI. Pure logic you can explain.',
+            desc: 'PulseIQ learns what normal looks like for each of your servers from its last 7 days of hourly history. When a completed hour strays more than 3 standard deviations from that baseline, it flags an anomaly. No black box AI. Pure statistics you can explain.',
             color: 'text-emerald-400',
             border: 'border-purple-900',
             bg: 'bg-purple-900/10',
-            stat: '40%',
+            stat: '3σ',
             statLabel: 'deviation threshold',
           },
           {

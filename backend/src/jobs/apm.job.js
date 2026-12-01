@@ -3,6 +3,7 @@ const {
     evaluateApmRules,
     detectApmAnomalies
 } = require('../services/apmAlerting.service');
+const { dispatchAnomalyNotifications } = require('../services/anomalyNotification.service');
 
 async function runApmAlertJob() {
     // Rule evaluation: scoped rules, recovery, maintenance muting.
@@ -25,6 +26,12 @@ async function runApmAlertJob() {
         }
     } catch (err) {
         console.error('APM anomaly detection failed:', err);
+    }
+
+    try {
+        await dispatchAnomalyNotifications();
+    } catch (err) {
+        console.error('APM anomaly notification dispatch failed:', err);
     }
 }
 

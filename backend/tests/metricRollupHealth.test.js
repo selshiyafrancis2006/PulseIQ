@@ -1,4 +1,4 @@
-﻿describe('metric rollup health service', () => {
+describe('metric rollup health service', () => {
     let health;
 
     beforeEach(() => {
@@ -146,6 +146,60 @@
         });
     });
 
+    test('tracks fast anomaly detection success independently', () => {
+        const completedAt = new Date('2026-11-19T05:05:00.000Z');
+
+        health.recordRollupSuccess('anomaly-fast', completedAt);
+
+        expect(
+            health.getRollupHealth(
+                new Date('2026-11-19T05:06:00.000Z')
+            ).jobs['anomaly-fast']
+        ).toMatchObject({
+            lastSuccessAt: completedAt.toISOString(),
+            healthy: true,
+            staleAfterSeconds: 900,
+            consecutiveFailures: 0
+        });
+    });
+
+    test('marks fast anomaly detection stale after 15 minutes', () => {
+        health.recordRollupSuccess(
+            'anomaly-fast',
+            new Date('2026-11-19T05:00:00.000Z')
+        );
+
+        expect(
+            health.getRollupHealth(
+                new Date('2026-11-19T05:15:01.000Z')
+            ).jobs['anomaly-fast']
+        ).toMatchObject({
+            healthy: false,
+            status: 'stale',
+            staleAfterSeconds: 900,
+            lastSuccessAgeSeconds: 901
+        });
+    });
+
+    test('hydrates saved fast anomaly detection state', () => {
+        health.hydrateRollupHealth([
+            {
+                jobName: 'anomaly-fast',
+                lastSuccessAt: '2026-11-20T11:58:00.000Z',
+                consecutiveFailures: 0
+            }
+        ]);
+
+        expect(
+            health.getRollupHealth(
+                new Date('2026-11-20T12:00:00.000Z')
+            ).jobs['anomaly-fast']
+        ).toMatchObject({
+            healthy: true,
+            status: 'healthy',
+            lastSuccessAt: '2026-11-20T11:58:00.000Z'
+        });
+    });
     test('rejects unknown job names', () => {
         expect(() => health.recordRollupSuccess('daily')).toThrow(
             'Unknown metric rollup job: daily'

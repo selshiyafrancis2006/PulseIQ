@@ -10,20 +10,23 @@ async function saveJobRun(jobName, state) {
                 last_success_at,
                 last_failure_at,
                 last_error,
-                consecutive_failures
+                consecutive_failures,
+                last_result
             )
-            VALUES ($1, $2, $3, $4, $5)
+            VALUES ($1, $2, $3, $4, $5, $6)
             ON CONFLICT (job_name) DO UPDATE SET
                 last_success_at = EXCLUDED.last_success_at,
                 last_failure_at = EXCLUDED.last_failure_at,
                 last_error = EXCLUDED.last_error,
-                consecutive_failures = EXCLUDED.consecutive_failures`,
+                consecutive_failures = EXCLUDED.consecutive_failures,
+                last_result = EXCLUDED.last_result`,
             [
                 jobName,
                 state.lastSuccessAt,
                 state.lastFailureAt,
                 state.lastError,
-                state.consecutiveFailures
+                state.consecutiveFailures,
+                state.lastResult ?? null
             ]
         );
     } catch (err) {
@@ -33,7 +36,7 @@ async function saveJobRun(jobName, state) {
 
 async function loadJobRunsStrict() {
     const result = await pool.query(
-        `SELECT job_name, last_success_at, last_failure_at, last_error, consecutive_failures
+        `SELECT job_name, last_success_at, last_failure_at, last_error, consecutive_failures, last_result
          FROM job_runs`
     );
 
@@ -42,7 +45,8 @@ async function loadJobRunsStrict() {
         lastSuccessAt: row.last_success_at ? row.last_success_at.toISOString() : null,
         lastFailureAt: row.last_failure_at ? row.last_failure_at.toISOString() : null,
         lastError: row.last_error,
-        consecutiveFailures: row.consecutive_failures
+        consecutiveFailures: row.consecutive_failures,
+        lastResult: row.last_result ?? null
     }));
 }
 

@@ -1274,7 +1274,8 @@ CREATE TABLE IF NOT EXISTS job_runs (
     last_success_at TIMESTAMPTZ,
     last_failure_at TIMESTAMPTZ,
     last_error TEXT,
-    consecutive_failures INTEGER NOT NULL DEFAULT 0
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    last_result JSONB
 );
 CREATE TABLE IF NOT EXISTS metric_rollup_alert_state (
     job_name TEXT PRIMARY KEY,
@@ -1354,6 +1355,68 @@ CREATE INDEX IF NOT EXISTS idx_anomalies_host_route_timestamp
   ON anomalies (host_id, route, timestamp DESC)
   WHERE route IS NOT NULL;
 
+-- Anomaly lifecycle (acknowledge / expected / not an anomaly), notification
+-- tracking and per-series mutes. Safe to run more than once.
+
+ALTER TABLE anomalies
+  ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'open',
+  ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS notification_claimed_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS status_updated_by INTEGER
+    REFERENCES users(id) ON DELETE SET NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'anomalies_status_check'
+  ) THEN
+    ALTER TABLE anomalies
+      ADD CONSTRAINT anomalies_status_check
+      CHECK (status IN ('open', 'acknowledged', 'expected', 'not_anomaly'));
+  END IF;
+END $$;
+
+-- notified_at is NULL until the notification dispatcher has looked at a row.
+-- Rows that already exist are marked as handled once, so deploying this does
+-- not send notifications for old anomalies.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'anomalies'
+      AND column_name = 'notified_at'
+  ) THEN
+    ALTER TABLE anomalies ADD COLUMN notified_at TIMESTAMPTZ;
+    UPDATE anomalies SET notified_at = NOW();
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_anomalies_pending_notification
+  ON anomalies (id)
+  WHERE notified_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_anomalies_host_metric_timestamp
+  ON anomalies (host_id, metric_name, timestamp DESC);
+
+-- A mute silences notifications for one series (host + metric, plus service
+-- and route for APM). The anomalies are still recorded and listed.
+-- service_name and route are '' when not applicable.
+CREATE TABLE IF NOT EXISTS anomaly_mutes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+  metric_name VARCHAR(50) NOT NULL,
+  service_name VARCHAR(255) NOT NULL DEFAULT '',
+  route VARCHAR(255) NOT NULL DEFAULT '',
+  muted_until TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (host_id, metric_name, service_name, route)
+);
+
+CREATE INDEX IF NOT EXISTS idx_anomaly_mutes_user_until
+  ON anomaly_mutes (user_id, muted_until);
+
 -- Per-route p95 baseline, recomputed by the baseline job.
 -- service_name is '' when the route has no service.
 CREATE TABLE IF NOT EXISTS apm_route_baselines (
@@ -1366,3 +1429,86 @@ CREATE TABLE IF NOT EXISTS apm_route_baselines (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (host_id, service_name, route)
 );
+
+-- Anomaly detection quality (migrations/20261204_anomaly_detection_quality.sql)
+
+
+-- 1. One baseline per (host, metric, season slot).
+--    season_type 'overall'      -> season_key 0
+--    season_type 'hour_of_day'  -> season_key 0..23   (UTC hour)
+--    season_type 'hour_of_week' -> season_key 0..167  (UTC day of week * 24 + hour, Sunday = 0)
+ALTER TABLE metric_baselines
+    ADD COLUMN IF NOT EXISTS season_type VARCHAR(16) NOT NULL DEFAULT 'overall',
+    ADD COLUMN IF NOT EXISTS season_key SMALLINT NOT NULL DEFAULT 0;
+
+DO $anomaly_quality$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'metric_baselines_season_check'
+          AND conrelid = 'public.metric_baselines'::regclass
+    ) THEN
+        ALTER TABLE metric_baselines
+            ADD CONSTRAINT metric_baselines_season_check
+            CHECK (
+                (season_type = 'overall'      AND season_key = 0)
+             OR (season_type = 'hour_of_day'  AND season_key BETWEEN 0 AND 23)
+             OR (season_type = 'hour_of_week' AND season_key BETWEEN 0 AND 167)
+            );
+    END IF;
+END
+$anomaly_quality$;
+
+ALTER TABLE metric_baselines
+    DROP CONSTRAINT IF EXISTS metric_baselines_host_id_metric_name_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_metric_baselines_slot
+    ON metric_baselines (host_id, metric_name, season_type, season_key);
+
+-- 2. Severity, source and incident end on anomalies.
+--    ended_at is the end of the last anomalous bucket in the incident.
+--    source is 'fast' (5-minute path) until the hourly pass confirms it.
+ALTER TABLE anomalies
+    ADD COLUMN IF NOT EXISTS severity VARCHAR(10) NOT NULL DEFAULT 'warning',
+    ADD COLUMN IF NOT EXISTS source VARCHAR(10) NOT NULL DEFAULT 'hourly',
+    ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;
+
+DO $anomaly_quality$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'anomalies_severity_check'
+          AND conrelid = 'public.anomalies'::regclass
+    ) THEN
+        ALTER TABLE anomalies
+            ADD CONSTRAINT anomalies_severity_check
+            CHECK (severity IN ('warning', 'critical'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'anomalies_source_check'
+          AND conrelid = 'public.anomalies'::regclass
+    ) THEN
+        ALTER TABLE anomalies
+            ADD CONSTRAINT anomalies_source_check
+            CHECK (source IN ('fast', 'hourly'));
+    END IF;
+END
+$anomaly_quality$;
+
+-- Existing rows: derive severity from the score with the default critical
+-- threshold (5) and treat each old row as a one-hour incident.
+UPDATE anomalies
+SET severity = 'critical'
+WHERE severity = 'warning'
+  AND ABS(deviation_score) >= 5;
+
+UPDATE anomalies
+SET ended_at = bucket_start + INTERVAL '1 hour'
+WHERE ended_at IS NULL
+  AND bucket_start IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_anomalies_host_metric_ended
+    ON anomalies (host_id, metric_name, ended_at DESC)
+    WHERE bucket_start IS NOT NULL;

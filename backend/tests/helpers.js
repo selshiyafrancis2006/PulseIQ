@@ -23,7 +23,16 @@ async function createUser(email) {
         throw new Error(`createUser failed: ${res.status} ${JSON.stringify(res.body)}`);
     }
 
-    return { email: address, token: res.body.token };
+    const userResult = await pool.query(
+        'SELECT id FROM users WHERE email = $1',
+        [address]
+    );
+
+    return {
+        id: userResult.rows[0].id,
+        email: address,
+        token: res.body.token
+    };
 }
 
 const authHeader = (token) => ({ Authorization: `Bearer ${token}` });

@@ -18,7 +18,14 @@ jest.mock('../src/services/apmRollup.service', () => ({
 }));
 
 jest.mock('../src/services/baseline.service', () => ({
-    detectHourlyAnomalies: jest.fn()
+    runHourlyAnomalyDetection: jest.fn(),
+    runFastAnomalyDetection: jest.fn()
+}));
+
+const mockDispatchAnomalyNotifications = jest.fn();
+
+jest.mock('../src/services/anomalyNotification.service', () => ({
+    dispatchAnomalyNotifications: mockDispatchAnomalyNotifications
 }));
 
 jest.mock('../src/services/jobRunStore.service', () => ({
@@ -41,7 +48,8 @@ describe('metric rollup scheduler', () => {
     let rollup5Minute;
     let rollup1Hour;
     let rollupApm5Minute;
-    let detectHourlyAnomalies;
+    let runHourlyAnomalyDetection;
+    let runFastAnomalyDetection;
 
     beforeEach(() => {
         jest.resetModules();
@@ -61,8 +69,12 @@ describe('metric rollup scheduler', () => {
         ({ rollupApm5Minute } = require('../src/services/apmRollup.service'));
         rollupApm5Minute.mockResolvedValue();
 
-        ({ detectHourlyAnomalies } = require('../src/services/baseline.service'));
-        detectHourlyAnomalies.mockResolvedValue({ examined: 0, detected: 0 });
+        mockDispatchAnomalyNotifications.mockReset();
+        mockDispatchAnomalyNotifications.mockResolvedValue({ sent: 0 });
+
+        ({ runHourlyAnomalyDetection, runFastAnomalyDetection } = require('../src/services/baseline.service'));
+        runHourlyAnomalyDetection.mockResolvedValue({ examined: 0, detected: 0 });
+        runFastAnomalyDetection.mockResolvedValue({ examined: 0, detected: 0, extended: 0 });
 
         require('../src/jobs/rollup.job');
     });
@@ -82,6 +94,146 @@ describe('metric rollup scheduler', () => {
         expect(rollup5Minute.mock.invocationCallOrder[0])
             .toBeLessThan(rollupApm5Minute.mock.invocationCallOrder[0]);
     });
+    test('runs fast anomaly detection only after both five-minute rollups commit', async () => {
+        let rollupCommitted = false;
+
+        withMetricRollupLock.mockImplementation(async (callback) => {
+            const result = await callback({ query: jest.fn() });
+            rollupCommitted = true;
+            return result;
+        });
+
+        runFastAnomalyDetection.mockImplementation(async () => {
+            expect(rollupCommitted).toBe(true);
+            return { examined: 3, detected: 1, extended: 0 };
+        });
+
+        await cron.schedule.mock.calls[0][1]();
+
+        expect(rollup5Minute).toHaveBeenCalledTimes(1);
+        expect(rollupApm5Minute).toHaveBeenCalledTimes(1);
+        expect(runFastAnomalyDetection).toHaveBeenCalledTimes(1);
+        expect(rollupApm5Minute.mock.invocationCallOrder[0])
+            .toBeLessThan(runFastAnomalyDetection.mock.invocationCallOrder[0]);
+    });
+
+    test('skips fast anomaly detection when either five-minute rollup fails', async () => {
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            rollup5Minute.mockRejectedValueOnce(new Error('Metric rollup failed'));
+
+            await cron.schedule.mock.calls[0][1]();
+
+            expect(runFastAnomalyDetection).not.toHaveBeenCalled();
+
+            rollupApm5Minute.mockRejectedValueOnce(new Error('APM rollup failed'));
+
+            await cron.schedule.mock.calls[0][1]();
+
+            expect(runFastAnomalyDetection).not.toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    test('records fast detection failure independently from five-minute rollup health', async () => {
+        const { saveJobRun } = require('../src/services/jobRunStore.service');
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            runFastAnomalyDetection.mockRejectedValueOnce(
+                new Error('Fast anomaly detection failed')
+            );
+
+            await cron.schedule.mock.calls[0][1]();
+
+            expect(rollup5Minute).toHaveBeenCalledTimes(1);
+            expect(rollupApm5Minute).toHaveBeenCalledTimes(1);
+            expect(runFastAnomalyDetection).toHaveBeenCalledTimes(1);
+
+            expect(saveJobRun).toHaveBeenCalledWith(
+                '5m',
+                expect.objectContaining({
+                    lastError: null,
+                    consecutiveFailures: 0
+                })
+            );
+
+            expect(saveJobRun).toHaveBeenLastCalledWith(
+                'anomaly-fast',
+                expect.objectContaining({
+                    lastError: 'Fast anomaly detection failed',
+                    consecutiveFailures: 1
+                })
+            );
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+    test('resets fast anomaly detection health after recovery', async () => {
+        const { saveJobRun } = require('../src/services/jobRunStore.service');
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            runFastAnomalyDetection.mockRejectedValueOnce(
+                new Error('Temporary fast detection failure')
+            );
+
+            const fiveMinuteCallback = cron.schedule.mock.calls[0][1];
+
+            await fiveMinuteCallback();
+
+            expect(saveJobRun).toHaveBeenLastCalledWith(
+                'anomaly-fast',
+                expect.objectContaining({
+                    lastError: 'Temporary fast detection failure',
+                    consecutiveFailures: 1
+                })
+            );
+
+            saveJobRun.mockClear();
+
+            await fiveMinuteCallback();
+
+            expect(runFastAnomalyDetection).toHaveBeenCalledTimes(2);
+
+            expect(saveJobRun).toHaveBeenLastCalledWith(
+                'anomaly-fast',
+                expect.objectContaining({
+                    lastSuccessAt: expect.any(String),
+                    lastError: null,
+                    consecutiveFailures: 0
+                })
+            );
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+    test('dispatches pending anomaly notifications after fast detection', async () => {
+        mockDispatchAnomalyNotifications.mockResolvedValue({ sent: 1 });
+
+        await cron.schedule.mock.calls[0][1]();
+
+        expect(runFastAnomalyDetection).toHaveBeenCalledTimes(1);
+        expect(mockDispatchAnomalyNotifications).toHaveBeenCalledTimes(1);
+        expect(runFastAnomalyDetection.mock.invocationCallOrder[0]).toBeLessThan(
+            mockDispatchAnomalyNotifications.mock.invocationCallOrder[0]
+        );
+    });
+
+    test('dispatches pending anomaly notifications after hourly detection', async () => {
+        mockDispatchAnomalyNotifications.mockResolvedValue({ sent: 1 });
+
+        await cron.schedule.mock.calls[1][1]();
+
+        expect(runHourlyAnomalyDetection).toHaveBeenCalledTimes(1);
+        expect(mockDispatchAnomalyNotifications).toHaveBeenCalledTimes(1);
+        expect(runHourlyAnomalyDetection.mock.invocationCallOrder[0]).toBeLessThan(
+            mockDispatchAnomalyNotifications.mock.invocationCallOrder[0]
+        );
+    });
+
     test('registers serialized metric schedules with noOverlap', () => {
         expect(cron.schedule).toHaveBeenNthCalledWith(
             1,
@@ -98,20 +250,34 @@ describe('metric rollup scheduler', () => {
         );
     });
 
-    test('runs hourly anomaly detection after rollup using the same transaction client', async () => {
-        let transactionClient;
+    test('runs hourly anomaly detection after the rollup commits, in its own transaction', async () => {
+        const rollupClients = [];
+        let rollupCommitted = false;
+
         withMetricRollupLock.mockImplementation(async (callback) => {
-            transactionClient = { query: jest.fn() };
-            return callback(transactionClient);
+            const client = { query: jest.fn() };
+            rollupClients.push(client);
+            const result = await callback(client);
+            rollupCommitted = true;
+            return result;
+        });
+
+        runHourlyAnomalyDetection.mockImplementation(async () => {
+            // The rollup transaction must be finished before detection starts.
+            expect(rollupCommitted).toBe(true);
+            return { examined: 0, detected: 0 };
         });
 
         await cron.schedule.mock.calls[1][1]();
 
         expect(rollup1Hour).toHaveBeenCalledTimes(1);
-        expect(detectHourlyAnomalies).toHaveBeenCalledTimes(1);
-        expect(detectHourlyAnomalies).toHaveBeenCalledWith(transactionClient);
+        expect(rollup1Hour).toHaveBeenCalledWith(rollupClients[0]);
+        expect(withMetricRollupLock).toHaveBeenCalledTimes(1);
+        expect(runHourlyAnomalyDetection).toHaveBeenCalledTimes(1);
+        // Detection opens its own transaction, so it is given no rollup client.
+        expect(runHourlyAnomalyDetection).toHaveBeenCalledWith();
         expect(rollup1Hour.mock.invocationCallOrder[0]).toBeLessThan(
-            detectHourlyAnomalies.mock.invocationCallOrder[0]
+            runHourlyAnomalyDetection.mock.invocationCallOrder[0]
         );
     });
 
@@ -123,7 +289,7 @@ describe('metric rollup scheduler', () => {
 
             await cron.schedule.mock.calls[1][1]();
 
-            expect(detectHourlyAnomalies).not.toHaveBeenCalled();
+            expect(runHourlyAnomalyDetection).not.toHaveBeenCalled();
         } finally {
             errorSpy.mockRestore();
         }
@@ -217,21 +383,29 @@ describe('metric rollup scheduler', () => {
         }
     });
 
-    test('records hourly anomaly detection failures', async () => {
+    test('a detection failure is recorded without undoing the committed rollup', async () => {
         const { saveJobRun } = require('../src/services/jobRunStore.service');
         const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
         try {
-            detectHourlyAnomalies.mockRejectedValueOnce(
+            runHourlyAnomalyDetection.mockRejectedValueOnce(
                 new Error('Hourly anomaly detection failed')
             );
 
             await cron.schedule.mock.calls[1][1]();
 
             expect(rollup1Hour).toHaveBeenCalledTimes(1);
-            expect(detectHourlyAnomalies).toHaveBeenCalledTimes(1);
-            expect(saveJobRun).toHaveBeenCalledWith(
+            expect(runHourlyAnomalyDetection).toHaveBeenCalledTimes(1);
+
+            // The rollup transaction itself succeeded and was saved as such...
+            expect(saveJobRun).toHaveBeenNthCalledWith(
+                1,
                 '1h',
+                expect.objectContaining({ lastError: null, consecutiveFailures: 0 })
+            );
+            // ...and the detection failure is reported separately afterwards.
+            expect(saveJobRun).toHaveBeenLastCalledWith(
+                'anomaly-hourly',
                 expect.objectContaining({
                     lastError: 'Hourly anomaly detection failed',
                     consecutiveFailures: 1

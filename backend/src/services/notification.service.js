@@ -1,4 +1,4 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 const { checkHttp } = require('./httpCheck.service');
 const nodemailer = require('nodemailer');
 const { decryptUrl } = require('./notificationChannelCrypto.service');
@@ -11,6 +11,12 @@ const {
     buildHostMetricWebhook,
     buildHostMetricEmail
 } = require('./hostMetricEvents');
+const {
+    isAnomalyEvent,
+    buildAnomalySlack,
+    buildAnomalyWebhook,
+    buildAnomalyEmail
+} = require('./anomalyEvents');
 
 // Escape the three characters Slack treats specially in mrkdwn.
 function escapeSlack(text) {
@@ -36,6 +42,7 @@ function formatDuration(totalSeconds) {
 
 function buildSlackPayload(event) {
     if (isHostMetricEvent(event)) return buildHostMetricSlack(event);
+    if (isAnomalyEvent(event)) return buildAnomalySlack(event);
 
     const name = escapeSlack(event.monitor?.name);
     const url = escapeSlack(event.monitor?.url);
@@ -159,6 +166,7 @@ function buildSlackPayload(event) {
 
 function buildWebhookPayload(event) {
     if (isHostMetricEvent(event)) return buildHostMetricWebhook(event);
+    if (isAnomalyEvent(event)) return buildAnomalyWebhook(event);
 
     const payload = {
         source: 'pulseiq',
@@ -234,6 +242,7 @@ function buildWebhookPayload(event) {
 
 function buildEmailMessage(event) {
     if (isHostMetricEvent(event)) return buildHostMetricEmail(event);
+    if (isAnomalyEvent(event)) return buildAnomalyEmail(event);
 
     const monitorName = event.monitor?.name || 'PulseIQ monitor';
     const monitorUrl = event.monitor?.url || '';

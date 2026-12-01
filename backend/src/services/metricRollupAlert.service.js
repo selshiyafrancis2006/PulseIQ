@@ -1,8 +1,8 @@
-﻿const crypto = require('crypto');
+const crypto = require('crypto');
 const db = require('../config/db');
 const { sendSystemAlert } = require('./notification.service');
 
-const VALID_JOB_NAMES = ['5m', '1h', 'cleanup'];
+const VALID_JOB_NAMES = ['5m', '1h', 'anomaly-fast', 'anomaly-hourly', 'cleanup'];
 
 function createRollupAlertEvent(jobName, health, isStale) {
     return {

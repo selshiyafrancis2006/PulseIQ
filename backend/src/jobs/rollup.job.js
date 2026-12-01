@@ -18,7 +18,8 @@ const {
     RAW_RETENTION_DAYS
 } = require('../services/metricRollup.service');
 const { rollupApm5Minute, cleanupApmRollups } = require('../services/apmRollup.service');
-const { detectHourlyAnomalies } = require('../services/baseline.service');
+const { runHourlyAnomalyDetection, runFastAnomalyDetection } = require('../services/baseline.service');
+const { dispatchAnomalyNotifications } = require('../services/anomalyNotification.service');
 // Monitor results rollups and retention
 const {
     rollupRecentMonitorResults,
@@ -64,10 +65,14 @@ async function ensureRollupHealthReady() {
 }
 
 // Track metric rollup outcomes without changing their shared execution queue.
+// Resolves to true when the rollup committed.
 async function runTrackedMetricRollup(jobName, rollup, label) {
+    let succeeded = false;
+
     try {
         await enqueueMetricRollup(() => withMetricRollupLock((client) => rollup(client)));
         recordRollupSuccess(jobName);
+        succeeded = true;
         console.log(`${label} metric rollup complete`);
     } catch (err) {
         recordRollupFailure(jobName, err);
@@ -75,27 +80,80 @@ async function runTrackedMetricRollup(jobName, rollup, label) {
     }
 
     await persistJobState(jobName);
+
+    return succeeded;
 }
 
-// 5-minute rollup — runs every 5 minutes
+// 5-minute rollup - runs every 5 minutes
 const runFiveMinuteRollups = async (client) => {
     await rollup5Minute(client);
     await rollupApm5Minute(client);
 };
+async function runTrackedFastAnomalyDetection() {
+    try {
+        const summary = await runFastAnomalyDetection();
+
+        if (summary.detected || summary.extended) {
+            console.log('Fast anomaly detection complete:', summary);
+        }
+
+        recordRollupSuccess('anomaly-fast');
+    } catch (err) {
+        recordRollupFailure('anomaly-fast', err);
+        console.error('Fast anomaly detection error:', err);
+    }
+
+    try {
+        await dispatchAnomalyNotifications();
+    } catch (err) {
+        console.error('Fast-path anomaly notification dispatch failed:', err);
+    }
+    await persistJobState('anomaly-fast');
+}
+
 cron.schedule('*/5 * * * *', async () => {
-    await runTrackedMetricRollup('5m', runFiveMinuteRollups, '5-minute');
+    const rolledUp = await runTrackedMetricRollup(
+        '5m',
+        runFiveMinuteRollups,
+        '5-minute'
+    );
+
+    if (rolledUp) {
+        await runTrackedFastAnomalyDetection();
+    }
 }, { noOverlap: true });
 
-// 1-hour rollup — runs at minute 2 of every hour
-const runHourlyRollupAndAnomalies = async (client) => {
-    await rollup1Hour(client);
-    await detectHourlyAnomalies(client);
-};
+// Anomaly detection runs in its own transaction after the hourly rollup commits.
+// Detection failures are tracked independently under 'anomaly-hourly'.
 
+async function runTrackedAnomalyDetection() {
+    try {
+        const summary = await runHourlyAnomalyDetection();
+        recordRollupSuccess('anomaly-hourly', new Date(), {
+            anomalyDetection: summary
+        });
+        console.log('Hourly anomaly detection complete:', summary);
+    } catch (err) {
+        recordRollupFailure('anomaly-hourly', err);
+        console.error('Hourly anomaly detection error:', err);
+    }
+
+    try {
+        await dispatchAnomalyNotifications();
+    } catch (err) {
+        console.error('Hourly anomaly notification dispatch failed:', err);
+    }
+    await persistJobState('anomaly-hourly');
+}
+// 1-hour rollup - runs at minute 2 of every hour
 cron.schedule('2 * * * *', async () => {
-    await runTrackedMetricRollup('1h', runHourlyRollupAndAnomalies, '1-hour');
+    const rolledUp = await runTrackedMetricRollup('1h', rollup1Hour, '1-hour');
+
+    if (rolledUp) {
+        await runTrackedAnomalyDetection();
+    }
 }, { noOverlap: true });
-// Hourly monitor results rollup — runs at minute 5 of every hour
+// Hourly monitor results rollup - runs at minute 5 of every hour
 const runApmReconciliation = async (client) => {
     // Reprocess the previous 26 hours of completed 5-minute buckets.
     const bucketMs = 5 * 60 * 1000;
@@ -121,7 +179,7 @@ cron.schedule('5 * * * *', async () => {
     }
 });
 
-// Daily retention cleanup — runs at 3 AM
+// Daily retention cleanup - runs at 3 AM
 cron.schedule('0 3 * * *', async () => {
     // The three cleanup steps are tracked as one job: it counts as successful
     // only when every step finished, and the first error is what is reported.

@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE job_runs
+    ADD COLUMN IF NOT EXISTS last_result JSONB;
+
+COMMIT;

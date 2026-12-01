@@ -208,4 +208,71 @@ describe('GET /metrics - Prometheus exporter', () => {
             /pulseiq_metric_rollup_healthy\{job="1h"\} 0/
         );
     });
+    test('exports anomalies from the last 24 hours by metric', async () => {
+        process.env.PROMETHEUS_METRICS_TOKEN = 'test-prometheus-secret';
+
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, timestamp)
+             VALUES
+                ($1, 'cpu_usage', 95, 40, 5, 11, NOW() - INTERVAL '1 hour'),
+                ($1, 'cpu_usage', 96, 40, 5, 11.2, NOW() - INTERVAL '2 hours'),
+                ($1, 'memory_usage', 99, 60, 5, 7.8, NOW() - INTERVAL '3 hours'),
+                ($1, 'disk_usage', 99, 60, 5, 7.8, NOW() - INTERVAL '2 days')`,
+            [onlineHostId]
+        );
+
+        const response = await request(app)
+            .get('/metrics')
+            .set('Authorization', 'Bearer test-prometheus-secret');
+
+        expect(response.status).toBe(200);
+
+        const body = response.text;
+
+        expect(body).toContain('# TYPE pulseiq_anomalies_24h gauge');
+        expect(body).toMatch(/pulseiq_anomalies_24h\{metric_name="cpu_usage"\} 2/);
+        expect(body).toMatch(/pulseiq_anomalies_24h\{metric_name="memory_usage"\} 1/);
+        expect(body).toMatch(/pulseiq_anomalies_24h\{metric_name="disk_usage"\} 0/);
+        expect(body).toMatch(/pulseiq_anomalies_24h\{metric_name="network_in"\} 0/);
+    });
+
+    test('exports the latest hourly anomaly detection summary', async () => {
+        process.env.PROMETHEUS_METRICS_TOKEN = 'test-prometheus-secret';
+
+        const {
+            recordRollupSuccess
+        } = require('../src/services/metricRollupHealth.service');
+
+        recordRollupSuccess('anomaly-hourly', new Date(), {
+            anomalyDetection: {
+                examined: 120,
+                detected: 3,
+                extended: 4,
+                guarded: 2
+            }
+        });
+
+        const response = await request(app)
+            .get('/metrics')
+            .set('Authorization', 'Bearer test-prometheus-secret');
+
+        expect(response.status).toBe(200);
+
+        const body = response.text;
+
+        expect(body).toMatch(
+            /pulseiq_anomaly_detection_last_run\{outcome="examined"\} 120/
+        );
+        expect(body).toMatch(
+            /pulseiq_anomaly_detection_last_run\{outcome="detected"\} 3/
+        );
+        expect(body).toMatch(
+            /pulseiq_anomaly_detection_last_run\{outcome="extended"\} 4/
+        );
+        expect(body).toMatch(
+            /pulseiq_anomaly_detection_last_run\{outcome="guarded"\} 2/
+        );
+    });
 });

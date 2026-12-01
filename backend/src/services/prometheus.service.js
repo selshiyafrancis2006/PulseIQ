@@ -1,5 +1,6 @@
 const { Registry, Gauge } = require('@prometheus-io/client');
 const pool = require('../config/db');
+const { METRIC_NAMES } = require('../config/metrics');
 const { getRollupHealth } = require('./metricRollupHealth.service');
 const {
     OFFLINE_THRESHOLD_SECONDS,
@@ -125,6 +126,61 @@ const getPrometheusMetrics = async () => {
         'pulseiq_network_transmit_bytes_per_second',
         'Latest host network transmit rate in bytes per second.'
     );
+    // Keep one series per known host metric, including quiet metrics.
+    const anomaliesLast24h = new Gauge({
+        name: 'pulseiq_anomalies_24h',
+        help: 'Anomalies recorded in the last 24 hours, by metric.',
+        labelNames: ['metric_name'],
+        registers: [registry]
+    });
+
+    for (const metricName of METRIC_NAMES) {
+        anomaliesLast24h.set({ metric_name: metricName }, 0);
+    }
+
+    const anomalyCounts = await pool.query(
+        `SELECT metric_name, COUNT(*)::int AS count
+         FROM anomalies
+         WHERE timestamp >= NOW() - INTERVAL '24 hours'
+         GROUP BY metric_name`
+    );
+
+    for (const row of anomalyCounts.rows) {
+        anomaliesLast24h.set(
+            { metric_name: row.metric_name },
+            Number(row.count)
+        );
+    }
+
+    // Latest hourly anomaly detection summary, when available.
+    const lastDetection =
+        rollupHealth.jobs['anomaly-hourly']?.lastResult?.anomalyDetection;
+
+    if (lastDetection) {
+        const detectionRun = new Gauge({
+            name: 'pulseiq_anomaly_detection_last_run',
+            help: 'Counts from the most recent hourly anomaly detection pass.',
+            labelNames: ['outcome'],
+            registers: [registry]
+        });
+
+        detectionRun.set(
+            { outcome: 'examined' },
+            Number(lastDetection.examined) || 0
+        );
+        detectionRun.set(
+            { outcome: 'detected' },
+            Number(lastDetection.detected) || 0
+        );
+        detectionRun.set(
+            { outcome: 'extended' },
+            Number(lastDetection.extended) || 0
+        );
+        detectionRun.set(
+            { outcome: 'guarded' },
+            Number(lastDetection.guarded) || 0
+        );
+    }
 
     for (const host of result.rows) {
         const labels = {

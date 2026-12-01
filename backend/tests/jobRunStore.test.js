@@ -16,7 +16,8 @@ describe('job run store', () => {
             lastSuccessAt: '2026-11-20T11:58:00.000Z',
             lastFailureAt: null,
             lastError: null,
-            consecutiveFailures: 0
+            consecutiveFailures: 0,
+            lastResult: { baselines: 14 }
         });
 
         expect(await loadJobRuns()).toEqual([
@@ -25,7 +26,8 @@ describe('job run store', () => {
                 lastSuccessAt: '2026-11-20T11:58:00.000Z',
                 lastFailureAt: null,
                 lastError: null,
-                consecutiveFailures: 0
+                consecutiveFailures: 0,
+                lastResult: { baselines: 14 }
             }
         ]);
     });
