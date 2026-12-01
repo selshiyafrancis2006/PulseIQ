@@ -1,8 +1,11 @@
 # Anomaly detection
 
 PulseIQ flags host metrics (CPU, memory, disk, swap, load average, network in
-and out) that are far from what is normal for that host at that time. Route
-latency anomalies from APM share the same table and are not covered here.
+and out) that are far from what is normal for that host at that time. It also
+flags routes whose p95 latency is far above normal (see
+[Route latency anomalies](#route-latency-anomalies-apm)). Both kinds are stored
+in the same `anomalies` table, shown on the Anomalies page, and can be
+acknowledged, muted and sent as notifications in the same way.
 
 ## How it works
 
@@ -20,6 +23,20 @@ latency anomalies from APM share the same table and are not covered here.
    hour of week, then hour of day, then overall. Business-hour peaks are
    therefore compared with other business hours, not with the 7-day average.
    Hour slots use UTC so they do not move with daylight saving time.
+
+   The stored `mean` is the **median** of the samples and `stddev` is
+   `1.4826 x MAD` (median absolute deviation), so a few spikes in the history
+   do not widen the baseline. If the MAD is 0 the standard deviation of the
+   samples between the 5th and 95th percentile is used instead, and the result
+   is never below 0.01. The most recent completed hour is left out of every
+   baseline, and so is every hour that overlaps a past incident (including
+   fast-pass incidents), so an incident does not teach the baseline that it is
+   normal.
+
+   A baseline slot that no longer has enough samples is deleted. Detection also
+   ignores a baseline whose `updated_at` is older than
+   `ANOMALY_BASELINE_MAX_AGE_MINUTES` (default 180), so a stopped baseline job
+   cannot leave detection running on old numbers.
 
 2. **Hourly pass** (`detectHourlyAnomalies`, authoritative). Examines each
    completed hourly bucket once.
@@ -92,28 +109,151 @@ The row stores the worst reading (`value`, `baseline_mean`, `baseline_stddev`,
 `deviation_score`), `bucket_start` (first bucket) and `ended_at` (end of the
 last anomalous bucket).
 
+## Route latency anomalies (APM)
+
+Route anomalies come from trace data and are simpler than host anomalies:
+
+- **Baseline** (`recomputeApmBaselines`, every 30 minutes). For each host,
+  service and route: the mean and standard deviation of the hourly p95 over
+  the last 7 days. An hour counts only with at least 20 requests, and a route
+  needs at least 12 such hours. It uses mean and standard deviation, not
+  median and MAD, and has no seasonality.
+- **Detection** (`detectApmAnomalies`, every minute). The p95 of the last
+  5 minutes (at least 20 requests) is compared with the baseline. It is
+  reported when the z-score is above `APM_ANOMALY_Z_THRESHOLD` (default 3) and
+  the p95 is at least `APM_ANOMALY_MIN_RATIO` (default 1.5) times the normal
+  p95. Only slowdowns are reported. Baselines with a standard deviation below
+  0.01 are skipped.
+- **Severity** is `critical` from `APM_ANOMALY_CRITICAL_Z` (default 5, never
+  below the z threshold), otherwise `warning`.
+- **Repeats**: a route is reported at most once per
+  `APM_ANOMALY_COOLDOWN_MINUTES` (default 30). A route anomaly is one row per
+  report; it is not grouped into an incident and has no `ended_at`.
+- The row has `metric_name = apm_p95_ms` (unit `ms`) plus `service_name` and
+  `route`.
+
+Error rate and throughput drops are not anomalies. They are handled by APM
+alert rules.
+
+## Status and feedback
+
+Every anomaly has a status, changed with
+`PATCH /api/anomalies/:id/status` and body `{ "status": "..." }`:
+
+| Status         | Meaning                                   |
+|----------------|-------------------------------------------|
+| `open`         | New. The default.                         |
+| `acknowledged` | Someone has seen it.                      |
+| `expected`     | It was a known event (a deploy, a backup).|
+| `not_anomaly`  | Feedback that it should not have fired.   |
+
+The change is stored with the time and the user (`status_updated_at`,
+`status_updated_by`). A status other than `open` stops the notification from
+being sent if it has not gone out yet. Status does not currently change
+detection or baselines; it is recorded so it can be used for tuning.
+
+## Muting
+
+`POST /api/anomalies/mute` silences notifications for one series:
+
+```json
+{ "host_id": 7, "metric_name": "cpu_usage", "duration_minutes": 120 }
+```
+
+- `service_name` and `route` are optional and make the mute specific to one
+  APM route. Leave them out for a host metric.
+- `duration_minutes` is a whole number from 1 to 10080 (7 days).
+- Muting the same series again replaces the previous end time. There is no
+  endpoint to list or cancel mutes yet; to end one early, mute the series again
+  with a short duration.
+- A mute only affects notifications. Anomalies are still detected and shown.
+- Notifications that arrive while a series is muted are not discarded. They
+  stay pending and are sent after the mute ends if the anomaly is still `open`
+  and less than 24 hours old.
+
+## Notifications
+
+`dispatchAnomalyNotifications` runs after the 5-minute rollup, after the
+hourly detection pass, and every minute with the APM job. It sends each new
+anomaly once, through the same Slack, webhook and email channels as monitor
+alerts. A pending anomaly is checked in this order:
+
+1. Detected more than 24 hours ago: dropped.
+2. Severity below `ANOMALY_NOTIFY_MIN_SEVERITY` (default `warning`, so
+   everything is sent; `critical` sends critical only): dropped.
+3. Status is not `open`: dropped.
+4. The series is muted: kept pending (see Muting).
+5. The user is inside a maintenance window: dropped.
+6. Otherwise it is sent. If every channel fails, it is retried on the next run.
+
+## API
+
+All endpoints need a login. `host_id` must be a positive integer for a host
+the user owns (400 if it is not valid, 404 if it is not theirs).
+
+| Endpoint                            | Purpose                                         |
+|-------------------------------------|-------------------------------------------------|
+| `GET /api/anomalies?host_id=`       | The 50 most recent anomalies of a host, newest first. No other filters yet. |
+| `GET /api/anomalies/status?host_id=`| Detection state per metric (see Warm-up).       |
+| `PATCH /api/anomalies/:id/status`   | Set the status (see Status and feedback).       |
+| `POST /api/anomalies/mute`          | Mute a series (see Muting).                     |
+
+Each anomaly includes the metric label and unit, `direction` (`spike` or
+`drop`), `severity`, `source` (`fast` or `hourly` for host metrics),
+`bucket_start`, `ended_at`, `service_name`, `route` and `status`.
+
 ## Settings
 
-All are optional environment variables (see `backend/.env.example`).
+All are optional environment variables, listed with their defaults in
+`backend/.env.example`. Validation is setting-specific: invalid numeric values
+generally fall back to defaults, while APM settings treat zero as unset. Restart the backend after changing
+one.
+
+**Host metric detection**
 
 | Variable                              | Default | Meaning                                  |
 |---------------------------------------|---------|------------------------------------------|
-| `ANOMALY_Z_THRESHOLD`                 | 3       | Warning threshold                        |
-| `ANOMALY_CRITICAL_Z_THRESHOLD`        | 5       | Critical threshold                       |
+| `ANOMALY_Z_THRESHOLD`                 | 3       | Warning threshold (above 0)              |
+| `ANOMALY_CRITICAL_Z_THRESHOLD`        | 5       | Critical threshold (never below the warning threshold) |
 | `ANOMALY_WARMUP_SAMPLES`              | 24      | Hourly samples before reporting (min 12) |
-| `ANOMALY_INCIDENT_GAP_HOURS`          | 3       | Max quiet hours inside one incident      |
-| `ANOMALY_DAILY_LOOKBACK_DAYS` / `_MIN_SAMPLES`  | 7 / 5  | Hour-of-day baseline         |
-| `ANOMALY_WEEKLY_LOOKBACK_DAYS` / `_MIN_SAMPLES` | 28 / 3 | Hour-of-week baseline        |
-| `ANOMALY_FAST_PATH_ENABLED`           | true    | Turn the fast pass on or off             |
-| `ANOMALY_FAST_CONSECUTIVE_BUCKETS`    | 3       | 5-minute buckets that must all deviate   |
-| `ANOMALY_FAST_Z_THRESHOLD`            | 4       | Fast pass z threshold                    |
-| `ANOMALY_FAST_MIN_SAMPLES`            | 3       | Raw samples a 5-minute bucket needs      |
+| `ANOMALY_INCIDENT_GAP_HOURS`          | 3       | Max quiet hours inside one incident (0 or more) |
+| `ANOMALY_BASELINE_MAX_AGE_MINUTES`    | 180     | Detection ignores an older baseline (min 1) |
+| `ANOMALY_DAILY_LOOKBACK_DAYS`         | 7       | Hour-of-day baseline window (min 2)      |
+| `ANOMALY_DAILY_MIN_SAMPLES`           | 5       | Samples per hour-of-day slot (min 3)     |
+| `ANOMALY_WEEKLY_LOOKBACK_DAYS`        | 28      | Hour-of-week baseline window (min 14)    |
+| `ANOMALY_WEEKLY_MIN_SAMPLES`          | 3       | Samples per hour-of-week slot (min 2)    |
+| `ANOMALY_FAST_PATH_ENABLED`           | true    | `false` turns the fast pass off          |
+| `ANOMALY_FAST_CONSECUTIVE_BUCKETS`    | 3       | 5-minute buckets that must all deviate (min 2) |
+| `ANOMALY_FAST_Z_THRESHOLD`            | 4       | Fast pass z threshold (never below `ANOMALY_Z_THRESHOLD`) |
+| `ANOMALY_FAST_MIN_SAMPLES`            | 3       | Raw samples a 5-minute bucket needs (min 1) |
 | `ANOMALY_<METRIC>_DIRECTION`          | per rule| `spike`, `drop` or `both`                |
 | `ANOMALY_<METRIC>_MIN_DELTA`          | per rule| Minimum absolute change                  |
-| `ANOMALY_<METRIC>_MIN_RATIO`          | per rule| Minimum ratio                            |
+| `ANOMALY_<METRIC>_MIN_RATIO`          | per rule| Minimum ratio (min 1)                    |
 | `ANOMALY_<METRIC>_Z_THRESHOLD`        | global  | Per-metric z threshold                   |
-| `APM_ANOMALY_CRITICAL_Z`              | 5       | Critical threshold for route latency     |
 
 `<METRIC>` is the metric name in upper case, for example `ANOMALY_CPU_USAGE_MIN_DELTA`.
 
-Invalid values fall back to the default instead of breaking detection.
+**Route latency (APM)**
+
+| Variable                       | Default | Meaning                                     |
+|--------------------------------|---------|---------------------------------------------|
+| `APM_ANOMALY_Z_THRESHOLD`      | 3       | z-score a route must exceed                 |
+| `APM_ANOMALY_MIN_RATIO`        | 1.5     | Current p95 / normal p95 must be at least this |
+| `APM_ANOMALY_CRITICAL_Z`       | 5       | Critical threshold                          |
+| `APM_ANOMALY_COOLDOWN_MINUTES` | 30      | Minutes between reports for one route       |
+
+A value of 0 is treated as not set for these four.
+
+**Notifications and retention**
+
+| Variable                         | Default   | Meaning                                    |
+|----------------------------------|-----------|--------------------------------------------|
+| `ANOMALY_NOTIFY_MIN_SEVERITY`    | `warning` | Lowest severity that is sent (`warning` or `critical`) |
+| `ANOMALY_RETENTION_DAYS`         | 30        | Anomalies older than this are deleted daily (min 1) |
+| `ANOMALY_BUCKET_RETENTION_DAYS`  | 8         | How long examined hourly buckets are remembered (min 8) |
+
+**Removed settings.** `ANOMALY_COOLDOWN_MINUTES` no longer exists; grouping
+consecutive anomalies into incidents (`ANOMALY_INCIDENT_GAP_HOURS`) replaced
+it. `BASELINE_MAX_AGE_MINUTES` was an older, wrong name for
+`ANOMALY_BASELINE_MAX_AGE_MINUTES`. Neither does anything if it is still in an
+`.env` file.
