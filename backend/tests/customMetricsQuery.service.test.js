@@ -18,8 +18,8 @@ describe('customMetricsQuery.service', () => {
     const validQuery = {
         hostId: 17,
         metricName: 'disk_usage_percent',
-        from: new Date('2026-11-22T10:00:00.000Z'),
-        to: new Date('2026-11-22T11:00:00.000Z'),
+        from: new Date(Date.now() - 60 * 60 * 1000),
+        to: new Date(),
         step: '5m',
         aggregation: 'avg'
     };

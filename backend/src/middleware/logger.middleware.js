@@ -1,6 +1,10 @@
 const pool = require("../config/db");
 
 async function loggerMiddleware(req, res, next) {
+  // Avoid asynchronous database log writes racing with test database cleanup.
+  if (process.env.NODE_ENV === "test") {
+    return next();
+  }
 
   // Avoid logging log fetching requests
   if (req.originalUrl.startsWith("/api/logs")) {

@@ -184,13 +184,24 @@ const recomputeSeasonalBaseline = async (
                     date_trunc('hour', NOW()) -
                     ($4::int * INTERVAL '1 hour')
               AND r.${metricColumn} IS NOT NULL
+              -- Leave out every hour an incident overlaps, not only the hour
+              -- the incident started in. An incident covers
+              -- [bucket_start, ended_at) and a fast-path incident starts on a
+              -- 5-minute boundary, so equality on the hour would miss both
+              -- the later hours of a sustained incident and fast-path ones.
+              -- An open-ended row (no ended_at) covers its own hour.
               AND NOT EXISTS (
                     SELECT 1
                     FROM anomalies a
                     WHERE a.host_id = r.host_id
                       AND a.metric_name = $2
-                      AND a.bucket_start = r.bucket_start
                       AND a.route IS NULL
+                      AND a.bucket_start IS NOT NULL
+                      AND a.bucket_start < r.bucket_start + INTERVAL '1 hour'
+                      AND COALESCE(
+                            a.ended_at,
+                            a.bucket_start + INTERVAL '1 hour'
+                          ) > r.bucket_start
               )
         ),
         centers AS (

@@ -68,7 +68,8 @@ async function runDetection() {
 
 async function anomalyRows(hostId) {
     const result = await pool.query(
-        `SELECT metric_name, value, deviation_score
+        `SELECT metric_name, value, deviation_score, severity, source,
+                bucket_start, ended_at
          FROM anomalies WHERE host_id = $1 ORDER BY bucket_start`,
         [hostId]
     );
@@ -77,8 +78,7 @@ async function anomalyRows(hostId) {
 }
 
 const originalEnv = {
-    cooldown: process.env.ANOMALY_COOLDOWN_MINUTES,
-    maxAge: process.env.BASELINE_MAX_AGE_MINUTES
+    maxAge: process.env.ANOMALY_BASELINE_MAX_AGE_MINUTES
 };
 
 const restoreEnv = (name, value) => {
@@ -95,8 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-    restoreEnv('ANOMALY_COOLDOWN_MINUTES', originalEnv.cooldown);
-    restoreEnv('BASELINE_MAX_AGE_MINUTES', originalEnv.maxAge);
+    restoreEnv('ANOMALY_BASELINE_MAX_AGE_MINUTES', originalEnv.maxAge);
 });
 
 describe('recomputeBaselines (real database)', () => {
@@ -200,7 +199,7 @@ describe('detectHourlyAnomalies (real database)', () => {
         expect(await anomalyRows(hostId)).toHaveLength(1);
     });
 
-    test('a sustained spike is reported once and the rest is suppressed by the cooldown', async () => {
+    test('a sustained spike becomes one incident that covers every hour', async () => {
         const hostId = await createHost();
         await seedNormalBuckets(hostId, 4, 48);
         await recomputeBaselines();
@@ -212,12 +211,18 @@ describe('detectHourlyAnomalies (real database)', () => {
 
         const summary = await runDetection();
 
+        const rows = await anomalyRows(hostId);
+
         expect(summary.detected).toBe(1);
-        expect(summary.cooldownSuppressed).toBe(2);
-        expect(await anomalyRows(hostId)).toHaveLength(1);
+        expect(summary.extended).toBe(2);
+        expect(rows).toHaveLength(1);
+
+        // The incident runs from the first bad hour to the end of the last.
+        const hours = (rows[0].ended_at - rows[0].bucket_start) / 3600000;
+        expect(hours).toBe(3);
     });
 
-    test('a second spike more than six hours later is reported separately', async () => {
+    test('a second spike further apart than the incident gap is a separate incident', async () => {
         const hostId = await createHost();
         await seedNormalBuckets(hostId, 12, 48);
         await recomputeBaselines();
@@ -228,7 +233,7 @@ describe('detectHourlyAnomalies (real database)', () => {
         const summary = await runDetection();
 
         expect(summary.detected).toBe(2);
-        expect(summary.cooldownSuppressed).toBe(0);
+        expect(summary.extended).toBe(0);
         expect(await anomalyRows(hostId)).toHaveLength(2);
     });
 
@@ -287,10 +292,19 @@ describe('baseline robustness (real database)', () => {
 
         const summary = await runDetection();
 
-        // With an inflated baseline (mean ~37, stddev ~18) 90 would score ~2.9.
-        expect(summary.detected).toBeGreaterThanOrEqual(1);
+        // With an inflated baseline (mean ~37, stddev ~18) 90 would score ~2.9
+        // and nothing would be reported. The earlier spikes (7h to 3h ago) and
+        // this one (1h ago) are within the incident gap, so they form one
+        // incident that is extended to cover the newest hour.
+        expect(summary.detected + summary.extended).toBeGreaterThanOrEqual(6);
+
         const rows = await anomalyRows(hostId);
-        expect(rows.some((row) => Number(row.value) === 90)).toBe(true);
+        expect(rows).toHaveLength(1);
+
+        const currentHour = await pool.query(
+            `SELECT date_trunc('hour', NOW()) AS hour`
+        );
+        expect(rows[0].ended_at.getTime()).toBe(currentHour.rows[0].hour.getTime());
     });
 
     test('the newest completed hour does not count toward the baseline', async () => {
@@ -331,7 +345,102 @@ describe('baseline robustness (real database)', () => {
         expect(Number(rows[0].sample_count)).toBe(48);
     });
 
-    test('a flat metric gets a zero spread instead of a failed baseline', async () => {
+    test('every hour of a sustained incident is excluded from the baseline', async () => {
+        const hostId = await createHost();
+        await seedNormalBuckets(hostId, 14, 48);
+
+        // A six-hour outage, 11h to 6h ago.
+        for (const hoursAgo of [11, 10, 9, 8, 7, 6]) {
+            await insertBucket(hostId, hoursAgo, 95);
+        }
+
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, bucket_start, ended_at, severity, source, timestamp)
+             VALUES
+                ($1, 'cpu_usage', 95, 30, 1.4, 46,
+                 date_trunc('hour', NOW()) - INTERVAL '11 hours',
+                 date_trunc('hour', NOW()) - INTERVAL '5 hours',
+                 'critical', 'hourly',
+                 date_trunc('hour', NOW()) - INTERVAL '11 hours')`,
+            [hostId]
+        );
+
+        await recomputeBaselines();
+
+        const { rows } = await pool.query(
+            `SELECT mean, sample_count FROM metric_baselines
+             WHERE host_id = $1 AND season_type = 'overall'`,
+            [hostId]
+        );
+
+        expect(Number(rows[0].sample_count)).toBe(48);
+        expect(Number(rows[0].mean)).toBeLessThan(32);
+    });
+
+    test('a fast-path incident that is not hour-aligned excludes the hours it overlaps', async () => {
+        const hostId = await createHost();
+        await seedNormalBuckets(hostId, 14, 48);
+        await insertBucket(hostId, 6, 95);
+
+        // Starts 15 minutes into the 6h-ago hour and ends 15 minutes later.
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, bucket_start, ended_at, severity, source, timestamp)
+             VALUES
+                ($1, 'cpu_usage', 95, 30, 1.4, 46,
+                 date_trunc('hour', NOW()) - INTERVAL '6 hours' + INTERVAL '15 minutes',
+                 date_trunc('hour', NOW()) - INTERVAL '6 hours' + INTERVAL '30 minutes',
+                 'critical', 'fast',
+                 date_trunc('hour', NOW()) - INTERVAL '6 hours' + INTERVAL '30 minutes')`,
+            [hostId]
+        );
+
+        await recomputeBaselines();
+
+        const { rows } = await pool.query(
+            `SELECT sample_count FROM metric_baselines
+             WHERE host_id = $1 AND season_type = 'overall'`,
+            [hostId]
+        );
+
+        expect(Number(rows[0].sample_count)).toBe(48);
+    });
+
+    test('an incident that ends on an hour boundary does not exclude the next hour', async () => {
+        const hostId = await createHost();
+        await seedNormalBuckets(hostId, 14, 48);
+        await insertBucket(hostId, 6, 95);
+        await insertBucket(hostId, 5, 31);
+
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, bucket_start, ended_at, severity, source, timestamp)
+             VALUES
+                ($1, 'cpu_usage', 95, 30, 1.4, 46,
+                 date_trunc('hour', NOW()) - INTERVAL '6 hours',
+                 date_trunc('hour', NOW()) - INTERVAL '5 hours',
+                 'critical', 'hourly',
+                 date_trunc('hour', NOW()) - INTERVAL '6 hours')`,
+            [hostId]
+        );
+
+        await recomputeBaselines();
+
+        const { rows } = await pool.query(
+            `SELECT sample_count FROM metric_baselines
+             WHERE host_id = $1 AND season_type = 'overall'`,
+            [hostId]
+        );
+
+        // 48 normal hours + the normal hour right after the incident (5h ago).
+        expect(Number(rows[0].sample_count)).toBe(49);
+    });
+
+    test('a flat metric gets a small floor spread instead of a failed baseline', async () => {
         const hostId = await createHost();
 
         for (let i = 0; i < 24; i += 1) {
@@ -346,7 +455,8 @@ describe('baseline robustness (real database)', () => {
         );
 
         expect(Number(rows[0].mean)).toBe(40);
-        expect(Number(rows[0].stddev)).toBe(0);
+        // The spread is floored so a flat metric never divides by zero.
+        expect(Number(rows[0].stddev)).toBeCloseTo(0.01, 5);
     });
 });
 
@@ -405,7 +515,7 @@ describe('stale baselines (real database)', () => {
         expect(afterRefresh.detected).toBe(1);
     });
 
-    test('BASELINE_MAX_AGE_MINUTES controls the freshness guard', async () => {
+    test('ANOMALY_BASELINE_MAX_AGE_MINUTES controls the freshness guard', async () => {
         const hostId = await createHost();
         await seedNormalBuckets(hostId, 2, 48);
         await recomputeBaselines();
@@ -416,52 +526,48 @@ describe('stale baselines (real database)', () => {
             [hostId]
         );
 
-        process.env.BASELINE_MAX_AGE_MINUTES = '30';
+        process.env.ANOMALY_BASELINE_MAX_AGE_MINUTES = '30';
         expect((await runDetection()).examined).toBe(0);
 
-        process.env.BASELINE_MAX_AGE_MINUTES = '60';
+        process.env.ANOMALY_BASELINE_MAX_AGE_MINUTES = '60';
         expect((await runDetection()).detected).toBe(1);
     });
 });
 
-describe('anomaly cooldown (real database)', () => {
-    test('ANOMALY_COOLDOWN_MINUTES is applied between buckets', async () => {
-        process.env.ANOMALY_COOLDOWN_MINUTES = '120';
-
+describe('incident grouping (real database)', () => {
+    test('anomalous hours within the gap join one incident', async () => {
         const hostId = await createHost();
-        await seedNormalBuckets(hostId, 6, 48);
+        await seedNormalBuckets(hostId, 8, 48);
         await recomputeBaselines();
 
-        await insertBucket(hostId, 3, 90);
-        await insertBucket(hostId, 2, 91);
-        await insertBucket(hostId, 1, 92);
+        // 6h and 3h ago are anomalous; the two normal-hour gap between them
+        // is shorter than the default three-hour incident gap.
+        await insertBucket(hostId, 6, 90);
+        await insertBucket(hostId, 3, 91);
 
         const summary = await runDetection();
 
-        // 3h ago is recorded; 2h ago is 60 min later (< 120) and suppressed;
-        // 1h ago is 120 min after the first (not < 120) and recorded.
+        expect(summary.detected).toBe(1);
+        expect(summary.extended).toBe(1);
+        expect(await anomalyRows(hostId)).toHaveLength(1);
+    });
+
+    test('anomalous hours further apart than the gap stay separate', async () => {
+        const hostId = await createHost();
+        await seedNormalBuckets(hostId, 12, 48);
+        await recomputeBaselines();
+
+        await insertBucket(hostId, 9, 90);
+        await insertBucket(hostId, 3, 91);
+
+        const summary = await runDetection();
+
         expect(summary.detected).toBe(2);
-        expect(summary.cooldownSuppressed).toBe(1);
+        expect(summary.extended).toBe(0);
+        expect(await anomalyRows(hostId)).toHaveLength(2);
     });
 
-    test('a cooldown of 0 records every anomalous bucket', async () => {
-        process.env.ANOMALY_COOLDOWN_MINUTES = '0';
-
-        const hostId = await createHost();
-        await seedNormalBuckets(hostId, 6, 48);
-        await recomputeBaselines();
-
-        await insertBucket(hostId, 3, 90);
-        await insertBucket(hostId, 2, 91);
-        await insertBucket(hostId, 1, 92);
-
-        const summary = await runDetection();
-
-        expect(summary.detected).toBe(3);
-        expect(summary.cooldownSuppressed).toBe(0);
-    });
-
-    test('the cooldown does not depend on when detection runs', async () => {
+    test('grouping does not depend on when detection runs', async () => {
         const hostId = await createHost();
         await seedNormalBuckets(hostId, 12, 48);
         await recomputeBaselines();
@@ -473,7 +579,24 @@ describe('anomaly cooldown (real database)', () => {
         const summary = await runDetection();
 
         expect(summary.detected).toBe(1);
-        expect(summary.cooldownSuppressed).toBe(1);
+        expect(summary.extended).toBe(1);
+    });
+
+    test('the incident keeps the most extreme reading and the highest severity', async () => {
+        const hostId = await createHost();
+        await seedNormalBuckets(hostId, 6, 48);
+        await recomputeBaselines();
+
+        await insertBucket(hostId, 3, 75);
+        await insertBucket(hostId, 2, 95);
+        await insertBucket(hostId, 1, 80);
+
+        await runDetection();
+        const rows = await anomalyRows(hostId);
+
+        expect(rows).toHaveLength(1);
+        expect(Number(rows[0].value)).toBe(95);
+        expect(rows[0].severity).toBe('critical');
     });
 });
 

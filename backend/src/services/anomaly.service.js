@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const { METRIC_NAMES } = require('../config/metrics');
 const { loadAnomalyConfig } = require('../config/anomalyConfig');
+const { serializeAnomaly } = require('../config/anomalyMetrics');
 
 const config = loadAnomalyConfig();
 
@@ -27,7 +28,9 @@ const fetchAnomalies = async (hostId, limit = 50) => {
         [hostId, limit]
     );
 
-    return result.rows;
+    // serializeAnomaly adds metric_label, unit and direction. The raw columns
+    // are kept so existing consumers (status_updated_by, notified_at) still work.
+    return result.rows.map((row) => ({ ...row, ...serializeAnomaly(row) }));
 };
 
 // Detection state per metric for one host:
