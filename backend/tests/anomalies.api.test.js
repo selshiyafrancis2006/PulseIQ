@@ -336,6 +336,26 @@ describe('GET /api/anomalies filters and pagination', () => {
 });
 
 describe('Anomaly mute lifecycle', () => {
+    test.each([
+        [255, 201],
+        [256, 400]
+    ])('answers a %i character route with %i', async (length, status) => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        const response = await request(app)
+            .post('/api/anomalies/mute')
+            .set(authHeader(user.token))
+            .send({
+                host_id: hostId,
+                metric_name: 'apm_p95_ms',
+                route: `/${'a'.repeat(length - 1)}`,
+                duration_minutes: 60
+            });
+
+        expect(response.status).toBe(status);
+    });
+
     test('rejects an unknown anomaly metric when creating a mute', async () => {
         const user = await createUser();
         const hostId = await createHost(user);

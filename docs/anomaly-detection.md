@@ -117,7 +117,7 @@ Route anomalies are tracked per host, service and route, with three metrics:
 |-----------------------|---------------------------|-----------------------------|---------------|
 | `apm_p95_ms`          | p95 latency in ms         | 20 requests with a duration | z above threshold and value above normal x ratio |
 | `apm_error_rate`      | 5xx responses in %        | 20 requests with a status   | z above threshold |
-| `apm_throughput_drop` | number of requests        | 1 request                   | z below normal and normal above value x ratio |
+| `apm_throughput_drop` | number of requests        | 1 request (none: see below) | z below normal and normal above value x ratio |
 
 - **Baseline** (`recomputeApmBaselines`, every 30 minutes and at startup).
   Built from hourly data in `apm_rollups` over the last 7 days and stored in
@@ -128,23 +128,31 @@ Route anomalies are tracked per host, service and route, with three metrics:
   20 requests with a duration. Throughput is the hour's request count / 12.
   Past incidents are not left out of these baselines.
 - **Slots.** An `overall` slot needs 12 hours. An `hour_of_day` slot (UTC) is
-  stored from 3 samples and is preferred over `overall` when it exists, but the
-  detector only uses a slot with at least 12 samples.
-- **Known limitation.** A 7-day window gives an `hour_of_day` slot at most 7
-  samples. Once a route has such a slot for the current hour (3 days of data at
-  that hour), the detector picks it, finds it too small and does not check that
-  metric.
+  stored from 3 samples, but the detector uses a slot only from 12 samples and
+  otherwise falls back to `overall`. A 7-day window gives at most 7 samples per
+  hour of day, so in practice route detection uses `overall`.
 - **Detection** (`detectApmAnomalies`, every minute). Uses the traces of the
   last 5 minutes. `APM_ANOMALY_Z_THRESHOLD` (default 3) sets the z threshold and
   `APM_ANOMALY_MIN_RATIO` (default 1.5) the ratio for latency and throughput.
-  A route with no requests in the window is not examined.
+  A route with no requests in the window is handled by the next rule.
+- **Complete outage.** An `apm_throughput_drop` incident with value 0 and
+  severity `critical` is opened when a route has no requests in the window, has
+  an `overall` throughput baseline, and in the 30 minutes before the window
+  averaged at least 10 requests per 5 minutes, with traffic in at least 4 of the
+  6 five-minute windows. Its normal value is that recent average. An already
+  open throughput incident of a silent route drops to 0 as well. Quieter routes
+  are not checked for outages. If traces stop arriving from a whole host, every
+  qualifying route opens its own incident.
 - **Severity** is `critical` from `APM_ANOMALY_CRITICAL_Z` (default 5, never
   below the z threshold), otherwise `warning`.
 - **Incidents.** There is one open row per route and metric, with `ended_at`
   empty. While the metric stays anomalous the row is updated with the latest
   reading and severity. The first normal reading sets `ended_at`. If there is
-  not enough traffic to judge, the incident stays open. There is no cooldown
-  and no warm-up state beyond the sample minimums above.
+  some traffic but not enough to judge, the incident stays open. With no
+  requests at all, a latency or error rate incident is closed after 60 minutes
+  and a throughput incident after 24 hours; closing then does not mean the
+  route recovered. There is no cooldown and no warm-up state beyond the sample
+  minimums above.
 
 Route anomalies are separate from APM alert rules, which fire on fixed
 thresholds that you configure.

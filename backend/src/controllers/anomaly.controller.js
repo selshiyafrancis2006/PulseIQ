@@ -179,7 +179,7 @@ const muteAnomalySeries = async (req, res) => {
 
         if (
             (service_name != null && (typeof service_name !== 'string' || service_name.length > 255)) ||
-            (route != null && (typeof route !== 'string' || route.length > 2048))
+            (route != null && (typeof route !== 'string' || route.length > 255))
         ) {
             return res.status(400).json({ error: 'Invalid service_name or route' });
         }
