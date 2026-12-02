@@ -26,9 +26,12 @@ const hostsState = (overrides = {}) => ({
 const snapshot = (overrides = {}) => ({
   host_id: 1,
   collected_at: new Date().toISOString(),
+  interval_ms: 30000,
+  total_count: 187,
+  state_counts: { running: 4, sleeping: 180, unknown: 3 },
   processes: [
-    { pid: 11, name: 'nginx', cpu: 5.5, memory: 120, status: 'Running' },
-    { pid: 22, name: 'cron', cpu: 0, memory: 8, status: 'Sleeping' },
+    { pid: 11, name: 'nginx', cpu: 5.5, memory: 120, status: 'running' },
+    { pid: 22, name: 'cron', cpu: 0, memory: 8, status: 'sleeping' },
   ],
   ...overrides,
 })
@@ -84,13 +87,74 @@ describe('Processes page', () => {
     ).toBeInTheDocument()
   })
 
-  test('warns when the list is more than 2 minutes old', async () => {
+  test('warns when the list is older than three reporting intervals', async () => {
     respondWith(snapshot({ collected_at: new Date(Date.now() - 5 * 60 * 1000).toISOString() }))
 
     render(<Processes />)
 
-    expect(await screen.findByText(/more than 2 minutes old/i)).toBeInTheDocument()
+    expect(await screen.findByText(/more than 90 seconds old/i)).toBeInTheDocument()
     expect(screen.getByTestId('processes-updated')).toHaveTextContent('Last reported')
+  })
+
+  test('uses the interval the agent reports instead of a fixed two minutes', async () => {
+    // 2 minutes old: stale for a 30s agent, but fine for one reporting every 60s
+    respondWith(
+      snapshot({
+        interval_ms: 60000,
+        collected_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+      })
+    )
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(screen.queryByTestId('processes-stale')).not.toBeInTheDocument()
+    expect(screen.getByTestId('processes-updated')).toHaveTextContent('Reported')
+  })
+
+  test('falls back to a 30 second interval for an agent that does not send one', async () => {
+    respondWith(
+      snapshot({
+        interval_ms: null,
+        collected_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+      })
+    )
+
+    render(<Processes />)
+
+    expect(await screen.findByTestId('processes-stale')).toHaveTextContent(
+      /more than 90 seconds old/i
+    )
+  })
+
+  test('says the host is offline when the host status is offline', async () => {
+    useHosts.mockReturnValue(
+      hostsState({
+        hosts: [
+          { id: 1, name: 'web-1', status: 'offline' },
+          { id: 2, name: 'db-1', status: 'online' },
+        ],
+      })
+    )
+    respondWith(snapshot({ collected_at: new Date(Date.now() - 10 * 60 * 1000).toISOString() }))
+
+    render(<Processes />)
+
+    expect(await screen.findByTestId('processes-offline')).toHaveTextContent(/host is offline/i)
+    // one banner is enough: the stale warning is not shown on top of it
+    expect(screen.queryByTestId('processes-stale')).not.toBeInTheDocument()
+  })
+
+  test('does not say offline for an online host', async () => {
+    useHosts.mockReturnValue(
+      hostsState({ hosts: [{ id: 1, name: 'web-1', status: 'online' }] })
+    )
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(screen.queryByTestId('processes-offline')).not.toBeInTheDocument()
   })
 
   test('shows an error and keeps the page usable when the request fails', async () => {
@@ -111,7 +175,7 @@ describe('Processes page', () => {
     respondWith(
       snapshot({
         host_id: 2,
-        processes: [{ pid: 7, name: 'postgres', cpu: 3, memory: 300, status: 'Running' }],
+        processes: [{ pid: 7, name: 'postgres', cpu: 3, memory: 300, status: 'running' }],
       })
     )
     useHosts.mockReturnValue(hostsState({ selectedHostId: 2 }))
@@ -145,5 +209,161 @@ describe('Processes page', () => {
       expect(inTable().queryByText('nginx')).not.toBeInTheDocument()
     })
     expect(inTable().getByText('cron')).toBeInTheDocument()
+  })
+
+  test("shows the host's real totals, not the number of listed processes", async () => {
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(screen.getByTestId('processes-total')).toHaveTextContent('187')
+    expect(screen.getByTestId('processes-running')).toHaveTextContent('4')
+    expect(screen.getByText(/Showing 2 of 2 listed \(host has 187 processes\)/)).toBeInTheDocument()
+  })
+
+  test('falls back to the listed processes when the agent sends no totals', async () => {
+    respondWith(snapshot({ total_count: null, state_counts: null }))
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(screen.getByTestId('processes-total')).toHaveTextContent('2')
+    expect(screen.getByTestId('processes-running')).toHaveTextContent('1')
+    expect(screen.getByText(/does not report a total/i)).toBeInTheDocument()
+  })
+
+  test('says so when the OS does not report process state', async () => {
+    respondWith(
+      snapshot({
+        total_count: 50,
+        state_counts: { unknown: 50 },
+        processes: [{ pid: 1, name: 'svchost', cpu: 1, memory: 5, status: 'unknown' }],
+      })
+    )
+
+    render(<Processes />)
+    await findInTable('svchost')
+
+    expect(screen.getByText(/does not report process state/i)).toBeInTheDocument()
+    expect(inTable().getByText('Unknown')).toBeInTheDocument()
+  })
+
+  test('colours each status pill by state', async () => {
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    const running = inTable().getByText('Running')
+    const sleeping = inTable().getByText('Sleeping')
+
+    expect(running.className).toMatch(/text-emerald-400/)
+    expect(sleeping.className).toMatch(/text-sky-400/)
+    expect(sleeping.className).not.toMatch(/emerald/)
+  })
+
+  test('filters by the state the OS reported', async () => {
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    fireEvent.change(screen.getByLabelText('Filter by status'), {
+      target: { value: 'sleeping' },
+    })
+
+    expect(inTable().queryByText('nginx')).not.toBeInTheDocument()
+    expect(inTable().getByText('cron')).toBeInTheDocument()
+  })
+
+  describe('sorting', () => {
+    const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    const names = () => bodyRows().map((row) => within(row).getAllByRole('cell')[0].textContent)
+    const header = (name) => inTable().getByRole('columnheader', { name })
+
+    const manyProcesses = () =>
+      snapshot({
+        processes: [
+          { pid: 30, name: 'bravo', cpu: 5, memory: 50, status: 'running' },
+          { pid: 10, name: 'Charlie', cpu: 50, memory: 10, status: 'sleeping' },
+          { pid: 20, name: 'alpha', cpu: 1, memory: 500, status: 'idle' },
+        ],
+      })
+
+    test('starts with CPU, highest first, and says so in aria-sort', async () => {
+      respondWith(manyProcesses())
+
+      render(<Processes />)
+      await findInTable('bravo')
+
+      expect(names()).toEqual(['Charlie', 'bravo', 'alpha'])
+      expect(header(/CPU/)).toHaveAttribute('aria-sort', 'descending')
+      expect(header(/Memory/)).toHaveAttribute('aria-sort', 'none')
+    })
+
+    test('clicking the active header reverses the direction', async () => {
+      respondWith(manyProcesses())
+
+      render(<Processes />)
+      await findInTable('bravo')
+
+      fireEvent.click(within(header(/CPU/)).getByRole('button'))
+
+      expect(names()).toEqual(['alpha', 'bravo', 'Charlie'])
+      expect(header(/CPU/)).toHaveAttribute('aria-sort', 'ascending')
+    })
+
+    test('sorts by name (ignoring case) and by PID, smallest first', async () => {
+      respondWith(manyProcesses())
+
+      render(<Processes />)
+      await findInTable('bravo')
+
+      fireEvent.click(within(header(/Process/)).getByRole('button'))
+      expect(names()).toEqual(['alpha', 'bravo', 'Charlie'])
+      expect(header(/Process/)).toHaveAttribute('aria-sort', 'ascending')
+
+      fireEvent.click(within(header(/PID/)).getByRole('button'))
+      expect(names()).toEqual(['Charlie', 'alpha', 'bravo'])
+      expect(header(/PID/)).toHaveAttribute('aria-sort', 'ascending')
+    })
+
+    test('the select and the direction button change the sort too', async () => {
+      respondWith(manyProcesses())
+
+      render(<Processes />)
+      await findInTable('bravo')
+
+      fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'memory' } })
+      expect(names()).toEqual(['alpha', 'bravo', 'Charlie'])
+      expect(header(/Memory/)).toHaveAttribute('aria-sort', 'descending')
+
+      fireEvent.click(screen.getByRole('button', { name: /click to reverse/i }))
+      expect(names()).toEqual(['Charlie', 'bravo', 'alpha'])
+      expect(header(/Memory/)).toHaveAttribute('aria-sort', 'ascending')
+    })
+
+    test('headers are real buttons, so the keyboard can use them', async () => {
+      respondWith(manyProcesses())
+
+      render(<Processes />)
+      await findInTable('bravo')
+
+      const button = within(header(/Memory/)).getByRole('button')
+
+      expect(button.tagName).toBe('BUTTON')
+      expect(button).toHaveAttribute('type', 'button')
+    })
+  })
+
+  test('no longer shows a Last Updated column', async () => {
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(inTable().queryByText(/last updated/i)).not.toBeInTheDocument()
+    expect(inTable().queryAllByRole('columnheader')).toHaveLength(5)
   })
 })

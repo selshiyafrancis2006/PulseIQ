@@ -13,6 +13,7 @@ const { evaluateAlerts } = require('../services/alert.service');
 const { broadcastMetrics } = require('../services/websocket.service');
 const {
     sanitizeProcesses,
+    sanitizeSnapshotMeta,
     resolveCollectedAt,
     saveHostProcesses
 } = require('../services/hostProcesses.service');
@@ -531,7 +532,8 @@ router.post('/processes', authenticateAgent, async (req, res) => {
         const stored = await saveHostProcesses(
             req.agentHost.id,
             resolveCollectedAt(body.collected_at),
-            processes
+            processes,
+            sanitizeSnapshotMeta(body, processes)
         );
 
         return res.status(stored ? 201 : 200).json({

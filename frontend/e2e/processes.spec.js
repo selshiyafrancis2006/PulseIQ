@@ -22,9 +22,12 @@ test('processes reported by an agent appear on the Processes page', async ({ pag
         headers: { 'x-api-key': apiKey },
         data: {
             collected_at: new Date().toISOString(),
+            interval_ms: 30000,
+            total_count: 250,
+            state_counts: { running: 3, sleeping: 247 },
             processes: [
-                { pid: 4242, name: 'e2e-busy-process', cpu: 42.5, memory_mb: 512 },
-                { pid: 4343, name: 'e2e-quiet-process', cpu: 0, memory_mb: 16 }
+                { pid: 4242, name: 'e2e-busy-process', cpu: 42.5, memory_mb: 512, state: 'running' },
+                { pid: 4343, name: 'e2e-quiet-process', cpu: 0, memory_mb: 16, state: 'sleeping' }
             ]
         }
     });
@@ -38,6 +41,11 @@ test('processes reported by an agent appear on the Processes page', async ({ pag
     await expect(table.getByText('e2e-busy-process')).toBeVisible();
     await expect(table.getByText('e2e-quiet-process')).toBeVisible();
     await expect(table.getByText('Running')).toBeVisible();
+    await expect(table.getByText('Sleeping')).toBeVisible();
+
+    // The cards show the host's real totals, not the 2 listed processes
+    await expect(page.getByTestId('processes-total')).toHaveText('250');
+    await expect(page.getByTestId('processes-running')).toHaveText('3');
 
     const oldList = await request.get(`${API}/api/processes`, {
         headers: { Authorization: `Bearer ${token}` }

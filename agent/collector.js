@@ -435,7 +435,8 @@ async function start() {
 
     if (config.processIntervalMs > 0) {
         processReporter = createProcessReporter({
-            listProcesses: async () => (await si.processes()).list,
+            // Pass the whole result: the list plus the host's real process counts.
+            listProcesses: () => si.processes(),
             intervalMs: config.processIntervalMs,
             send: (payload) =>
                 axios.post(config.processesUrl, payload, {

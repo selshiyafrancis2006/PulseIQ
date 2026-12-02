@@ -527,6 +527,14 @@ ALTER TABLE notification_channels
             )
         `);
 
+        // Real process totals and report interval (migrations/20261206_host_process_totals.sql)
+        await client.query(`
+            ALTER TABLE host_processes
+                ADD COLUMN IF NOT EXISTS total_count INTEGER CHECK (total_count >= 0),
+                ADD COLUMN IF NOT EXISTS state_counts JSONB,
+                ADD COLUMN IF NOT EXISTS interval_ms INTEGER CHECK (interval_ms > 0)
+        `);
+
         await client.query(`
             CREATE TABLE IF NOT EXISTS custom_metrics (
                 id BIGSERIAL PRIMARY KEY,

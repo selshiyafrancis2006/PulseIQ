@@ -1,9 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { summarizeProcesses, createProcessReporter } = require('./process-snapshot');
+const {
+    normalizeState,
+    summarizeProcesses,
+    buildSnapshot,
+    createProcessReporter
+} = require('./process-snapshot');
 
-const proc = (pid, name, cpu, memRssKb) => ({ pid, name, cpu, memRss: memRssKb });
+const proc = (pid, name, cpu, memRssKb, state) => ({ pid, name, cpu, memRss: memRssKb, state });
 
 test('takes the top processes by cpu and by memory without duplicates', () => {
     const list = [
@@ -22,9 +27,15 @@ test('takes the top processes by cpu and by memory without duplicates', () => {
 });
 
 test('converts memory from KB to MB and rounds cpu', () => {
-    const [entry] = summarizeProcesses([proc(7, ' node ', 12.3456, 51200)]);
+    const [entry] = summarizeProcesses([proc(7, ' node ', 12.3456, 51200, 'running')]);
 
-    assert.deepEqual(entry, { pid: 7, name: 'node', cpu: 12.35, memory_mb: 50 });
+    assert.deepEqual(entry, {
+        pid: 7,
+        name: 'node',
+        cpu: 12.35,
+        memory_mb: 50,
+        state: 'running'
+    });
 });
 
 test('skips entries without a pid or a name and treats bad numbers as 0', () => {
@@ -35,7 +46,9 @@ test('skips entries without a pid or a name and treats bad numbers as 0', () => 
         { pid: 6, name: 'bad-numbers', cpu: 'x', memRss: -5 }
     ]);
 
-    assert.deepEqual(result, [{ pid: 6, name: 'bad-numbers', cpu: 0, memory_mb: 0 }]);
+    assert.deepEqual(result, [
+        { pid: 6, name: 'bad-numbers', cpu: 0, memory_mb: 0, state: 'unknown' }
+    ]);
 });
 
 test('returns an empty list when the input is not an array', () => {
@@ -43,19 +56,76 @@ test('returns an empty list when the input is not an array', () => {
     assert.deepEqual(summarizeProcesses({}), []);
 });
 
+test('uses the state reported by the OS, never one derived from cpu use', () => {
+    const result = summarizeProcesses([
+        proc(1, 'busy-but-asleep', 99, 1024, 'sleeping'),
+        proc(2, 'idle-but-running', 0, 2048, 'running')
+    ]);
+
+    assert.equal(result.find((p) => p.pid === 1).state, 'sleeping');
+    assert.equal(result.find((p) => p.pid === 2).state, 'running');
+});
+
+test('normalizes OS states and never invents one', () => {
+    assert.equal(normalizeState('Running'), 'running');
+    assert.equal(normalizeState(' sleeping '), 'sleeping');
+    assert.equal(normalizeState('ready'), 'running');
+    assert.equal(normalizeState('suspended blocked'), 'stopped');
+    assert.equal(normalizeState('paging'), 'other');
+    assert.equal(normalizeState('terminated'), 'other');
+    assert.equal(normalizeState(''), 'unknown');
+    assert.equal(normalizeState(undefined), 'unknown');
+    assert.equal(normalizeState(42), 'unknown');
+});
+
+test('buildSnapshot counts every process, not only the reported ones', () => {
+    const list = [
+        proc(1, 'a', 90, 1024, 'running'),
+        proc(2, 'b', 0, 1024, 'sleeping'),
+        proc(3, 'c', 0, 1024, 'sleeping'),
+        proc(4, 'd', 0, 1024, 'sleeping'),
+        proc(5, 'e', 0, 1024),
+        { pid: 6, name: '   ', cpu: 1 },
+        null
+    ];
+
+    const snapshot = buildSnapshot({ all: 7, list }, { perSort: 1 });
+
+    assert.equal(snapshot.total_count, 5);
+    assert.deepEqual(snapshot.state_counts, { running: 1, sleeping: 3, unknown: 1 });
+    assert.ok(snapshot.processes.length < snapshot.total_count);
+});
+
+test('buildSnapshot accepts a plain array and bad input', () => {
+    assert.equal(buildSnapshot([proc(1, 'a', 1, 1)]).total_count, 1);
+    assert.deepEqual(buildSnapshot(undefined), {
+        total_count: 0,
+        state_counts: {},
+        processes: []
+    });
+    assert.equal(buildSnapshot({ list: 'x' }).total_count, 0);
+});
+
 test('sends a snapshot with the collection time', async () => {
     const sent = [];
     const reporter = createProcessReporter({
-        listProcesses: async () => [proc(1, 'a', 1, 1024)],
+        listProcesses: async () => ({
+            all: 1,
+            list: [proc(1, 'a', 1, 1024, 'running')]
+        }),
         send: async (payload) => sent.push(payload),
-        intervalMs: 1000,
+        intervalMs: 30000,
         now: () => new Date('2026-11-22T10:00:00Z')
     });
 
     assert.equal(await reporter.tick(), true);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].collected_at, '2026-11-22T10:00:00.000Z');
+    assert.equal(sent[0].interval_ms, 30000);
+    assert.equal(sent[0].total_count, 1);
+    assert.deepEqual(sent[0].state_counts, { running: 1 });
     assert.equal(sent[0].processes[0].name, 'a');
+    assert.equal(sent[0].processes[0].state, 'running');
 });
 
 test('warns once while sending keeps failing and again after a recovery', async () => {

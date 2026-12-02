@@ -8,7 +8,8 @@ const {
 } = require('./helpers');
 const {
     sanitizeProcesses,
-    statusForCpu,
+    sanitizeSnapshotMeta,
+    normalizeState,
     resolveCollectedAt
 } = require('../src/services/hostProcesses.service');
 
@@ -57,8 +58,19 @@ afterAll(async () => {
 describe('sanitizeProcesses', () => {
     test('keeps good entries and rounds values', () => {
         expect(
-            sanitizeProcesses([{ pid: 10, name: ' node ', cpu: 12.3456, memory_mb: 99.6 }])
-        ).toEqual([{ pid: 10, name: 'node', cpu: 12.35, memory_mb: 100 }]);
+            sanitizeProcesses([
+                { pid: 10, name: ' node ', cpu: 12.3456, memory_mb: 99.6, state: 'Running' }
+            ])
+        ).toEqual([{ pid: 10, name: 'node', cpu: 12.35, memory_mb: 100, state: 'running' }]);
+    });
+
+    test('stores a missing state as unknown and an invented one as other', () => {
+        const result = sanitizeProcesses([
+            { pid: 1, name: 'old-agent', cpu: 1, memory_mb: 1 },
+            { pid: 2, name: 'odd', cpu: 1, memory_mb: 1, state: 'banana' }
+        ]);
+
+        expect(result.map((p) => p.state)).toEqual(['unknown', 'other']);
     });
 
     test('drops malformed, negative and duplicate entries', () => {
@@ -73,7 +85,9 @@ describe('sanitizeProcesses', () => {
             { pid: 4, name: 'dup', cpu: 9, memory_mb: 9 }
         ]);
 
-        expect(result).toEqual([{ pid: 4, name: 'ok', cpu: 1, memory_mb: 1 }]);
+        expect(result).toEqual([
+            { pid: 4, name: 'ok', cpu: 1, memory_mb: 1, state: 'unknown' }
+        ]);
     });
 
     test('limits the list to 50 entries and the name to 255 characters', () => {
@@ -95,11 +109,86 @@ describe('sanitizeProcesses', () => {
     });
 });
 
-describe('statusForCpu', () => {
-    test('maps cpu use to a label', () => {
-        expect(statusForCpu(5)).toBe('Running');
-        expect(statusForCpu(1)).toBe('Idle');
-        expect(statusForCpu(0.1)).toBe('Sleeping');
+describe('normalizeState', () => {
+    test('keeps the OS state and never derives one from cpu use', () => {
+        expect(normalizeState('running')).toBe('running');
+        expect(normalizeState(' Sleeping ')).toBe('sleeping');
+        expect(normalizeState('zombie')).toBe('zombie');
+        expect(normalizeState('paging')).toBe('other');
+        expect(normalizeState('')).toBe('unknown');
+        expect(normalizeState(undefined)).toBe('unknown');
+        expect(normalizeState(7)).toBe('unknown');
+    });
+});
+
+describe('sanitizeSnapshotMeta', () => {
+    const listed = (n) => Array.from({ length: n }, (_, i) => ({ pid: i }));
+
+    test('keeps valid totals, per-state counts and the interval', () => {
+        expect(
+            sanitizeSnapshotMeta(
+                {
+                    total_count: 250,
+                    state_counts: { running: 3, sleeping: 240, unknown: 7 },
+                    interval_ms: 30000
+                },
+                listed(2)
+            )
+        ).toEqual({
+            totalCount: 250,
+            stateCounts: { running: 3, sleeping: 240, unknown: 7 },
+            intervalMs: 30000
+        });
+    });
+
+    test('returns nulls when an older agent sends none of it', () => {
+        expect(sanitizeSnapshotMeta({ processes: [] }, [])).toEqual({
+            totalCount: null,
+            stateCounts: null,
+            intervalMs: null
+        });
+        expect(sanitizeSnapshotMeta(undefined, [])).toEqual({
+            totalCount: null,
+            stateCounts: null,
+            intervalMs: null
+        });
+    });
+
+    test('never reports fewer processes than were listed', () => {
+        expect(sanitizeSnapshotMeta({ total_count: 1 }, listed(5)).totalCount).toBe(5);
+    });
+
+    test('drops invalid values and unknown state names', () => {
+        const meta = sanitizeSnapshotMeta(
+            {
+                total_count: 'lots',
+                state_counts: { running: 2 },
+                interval_ms: 5
+            },
+            []
+        );
+
+        // no valid total, so the per-state counts have nothing to stand on
+        expect(meta).toEqual({ totalCount: null, stateCounts: null, intervalMs: null });
+
+        const counts = sanitizeSnapshotMeta(
+            {
+                total_count: 10,
+                state_counts: { running: -1, banana: 4, sleeping: 'x', idle: 99 }
+            },
+            []
+        );
+
+        // negative, invented and non-numeric entries are dropped, the rest is
+        // capped at the total
+        expect(counts.stateCounts).toEqual({ idle: 10 });
+    });
+
+    test('rejects an array as state_counts and caps the interval', () => {
+        expect(
+            sanitizeSnapshotMeta({ total_count: 5, state_counts: [1, 2] }, []).stateCounts
+        ).toBeNull();
+        expect(sanitizeSnapshotMeta({ interval_ms: 99999999 }, []).intervalMs).toBe(3600000);
     });
 });
 
@@ -140,9 +229,14 @@ describe('POST /api/agent/processes', () => {
 
         const second = await sendProcesses({
             collected_at: new Date(Date.now() - 10000).toISOString(),
+            interval_ms: 30000,
+            total_count: 187,
+            state_counts: { running: 2, sleeping: 180, unknown: 5 },
             processes: [
-                { pid: 2, name: 'busy', cpu: 40, memory_mb: 200 },
-                { pid: 3, name: 'quiet', cpu: 0, memory_mb: 50 }
+                // a busy process that the OS says is sleeping, and an idle one
+                // that is running: the state comes from the OS, not from CPU
+                { pid: 2, name: 'busy', cpu: 40, memory_mb: 200, state: 'sleeping' },
+                { pid: 3, name: 'quiet', cpu: 0, memory_mb: 50, state: 'running' }
             ]
         });
 
@@ -152,9 +246,32 @@ describe('POST /api/agent/processes', () => {
         const res = await readProcesses(hostId);
 
         expect(res.status).toBe(200);
+        expect(res.body.interval_ms).toBe(30000);
+        expect(res.body.total_count).toBe(187);
+        expect(res.body.state_counts).toEqual({ running: 2, sleeping: 180, unknown: 5 });
         expect(res.body.processes).toEqual([
-            { pid: 2, name: 'busy', cpu: 40, memory: 200, status: 'Running' },
-            { pid: 3, name: 'quiet', cpu: 0, memory: 50, status: 'Sleeping' }
+            { pid: 2, name: 'busy', cpu: 40, memory: 200, status: 'sleeping' },
+            { pid: 3, name: 'quiet', cpu: 0, memory: 50, status: 'running' }
+        ]);
+    });
+
+    test('an older agent without totals or states still works', async () => {
+        const legacy = await registerHost(owner, 'legacy-agent-host');
+
+        const sent = await sendProcesses(
+            { processes: [{ pid: 1, name: 'init', cpu: 9, memory_mb: 4 }] },
+            legacy.apiKey
+        );
+
+        expect(sent.status).toBe(201);
+
+        const res = await readProcesses(legacy.id);
+
+        expect(res.body.total_count).toBeNull();
+        expect(res.body.state_counts).toBeNull();
+        expect(res.body.interval_ms).toBeNull();
+        expect(res.body.processes).toEqual([
+            { pid: 1, name: 'init', cpu: 9, memory: 4, status: 'unknown' }
         ]);
     });
 
@@ -182,6 +299,9 @@ describe('GET /api/hosts/:id/processes', () => {
         expect(res.body).toEqual({
             host_id: fresh.id,
             collected_at: null,
+            interval_ms: null,
+            total_count: null,
+            state_counts: null,
             processes: []
         });
     });

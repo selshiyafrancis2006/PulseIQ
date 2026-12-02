@@ -5,6 +5,23 @@ const pool = require('../config/db');
 
 const MAX_PROCESSES = 50;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const MAX_TOTAL_COUNT = 10000000;
+const MIN_INTERVAL_MS = 1000;
+const MAX_INTERVAL_MS = 60 * 60 * 1000;
+
+// Process states as reported by the host's operating system. The backend
+// never derives a state from CPU use. Keep in sync with the agent's
+// process-snapshot.js.
+const PROCESS_STATES = [
+    'running',
+    'sleeping',
+    'idle',
+    'blocked',
+    'stopped',
+    'zombie',
+    'other',
+    'unknown'
+];
 
 function toNonNegativeNumber(value, max) {
     const number = Number(value);
@@ -14,6 +31,28 @@ function toNonNegativeNumber(value, max) {
     }
 
     return Math.min(number, max);
+}
+
+// A missing state (older agents) is "unknown"; a value outside the list is
+// "other", so a hostile agent cannot store arbitrary labels.
+function normalizeState(value) {
+    if (typeof value !== 'string') return 'unknown';
+
+    const state = value.trim().toLowerCase();
+
+    if (!state) return 'unknown';
+
+    return PROCESS_STATES.includes(state) ? state : 'other';
+}
+
+function toCount(value, max) {
+    if (value === null || value === undefined || value === '') return null;
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number) || number < 0) return null;
+
+    return Math.min(Math.round(number), max);
 }
 
 // Keeps only well-formed entries and trims every field, so a buggy or
@@ -42,19 +81,51 @@ function sanitizeProcesses(raw) {
             pid,
             name: name.slice(0, 255),
             cpu: Number(cpu.toFixed(2)),
-            memory_mb: Math.round(memoryMb)
+            memory_mb: Math.round(memoryMb),
+            state: normalizeState(entry.state)
         });
     }
 
     return processes;
 }
 
-// Derived here so every client labels a process the same way.
-function statusForCpu(cpu) {
-    if (cpu > 2) return 'Running';
-    if (cpu > 0.3) return 'Idle';
+// The agent reports at most a few dozen processes, but also how many the host
+// really has (`total_count`), how many are in each state (`state_counts`) and
+// how often it reports (`interval_ms`). Each is optional so older agents keep
+// working; a missing or invalid value is stored as null.
+function sanitizeSnapshotMeta(body, processes) {
+    const source = body && typeof body === 'object' ? body : {};
+    const listed = Array.isArray(processes) ? processes.length : 0;
 
-    return 'Sleeping';
+    let totalCount = toCount(source.total_count, MAX_TOTAL_COUNT);
+
+    // The host cannot have fewer processes than were listed.
+    if (totalCount !== null && totalCount < listed) totalCount = listed;
+
+    let stateCounts = null;
+
+    if (
+        totalCount !== null &&
+        source.state_counts &&
+        typeof source.state_counts === 'object' &&
+        !Array.isArray(source.state_counts)
+    ) {
+        const counts = {};
+
+        for (const state of PROCESS_STATES) {
+            const count = toCount(source.state_counts[state], totalCount);
+
+            if (count) counts[state] = count;
+        }
+
+        stateCounts = counts;
+    }
+
+    let intervalMs = toCount(source.interval_ms, MAX_INTERVAL_MS);
+
+    if (intervalMs !== null && intervalMs < MIN_INTERVAL_MS) intervalMs = null;
+
+    return { totalCount, stateCounts, intervalMs };
 }
 
 // A missing, invalid or far-future time falls back to "now", so a wrong agent
@@ -70,17 +141,28 @@ function resolveCollectedAt(value, now = Date.now()) {
 }
 
 // An older snapshot (a late retry) never overwrites a newer one.
-async function saveHostProcesses(hostId, collectedAt, processes) {
+async function saveHostProcesses(hostId, collectedAt, processes, meta = {}) {
     const result = await pool.query(
-        `INSERT INTO host_processes (host_id, collected_at, processes, updated_at)
-         VALUES ($1, $2, $3::jsonb, NOW())
+        `INSERT INTO host_processes
+            (host_id, collected_at, processes, total_count, state_counts, interval_ms, updated_at)
+         VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, NOW())
          ON CONFLICT (host_id) DO UPDATE
             SET collected_at = EXCLUDED.collected_at,
                 processes = EXCLUDED.processes,
+                total_count = EXCLUDED.total_count,
+                state_counts = EXCLUDED.state_counts,
+                interval_ms = EXCLUDED.interval_ms,
                 updated_at = NOW()
             WHERE host_processes.collected_at <= EXCLUDED.collected_at
          RETURNING host_id`,
-        [hostId, collectedAt, JSON.stringify(processes)]
+        [
+            hostId,
+            collectedAt,
+            JSON.stringify(processes),
+            meta.totalCount ?? null,
+            meta.stateCounts ? JSON.stringify(meta.stateCounts) : null,
+            meta.intervalMs ?? null
+        ]
     );
 
     return result.rowCount > 0;
@@ -89,7 +171,8 @@ async function saveHostProcesses(hostId, collectedAt, processes) {
 // Returns null when the host does not exist or belongs to another user.
 async function getHostProcesses(hostId, userId) {
     const result = await pool.query(
-        `SELECT h.id, hp.collected_at, hp.processes
+        `SELECT h.id, hp.collected_at, hp.processes,
+                hp.total_count, hp.state_counts, hp.interval_ms
          FROM hosts h
          LEFT JOIN host_processes hp ON hp.host_id = h.id
          WHERE h.id = $1 AND h.user_id = $2`,
@@ -104,20 +187,26 @@ async function getHostProcesses(hostId, userId) {
     return {
         host_id: row.id,
         collected_at: row.collected_at,
+        interval_ms: row.interval_ms ?? null,
+        // null when the agent is too old to report them
+        total_count: row.total_count ?? null,
+        state_counts: row.state_counts ?? null,
         processes: stored.map((process) => ({
             pid: process.pid,
             name: process.name,
             cpu: process.cpu,
             memory: process.memory_mb,
-            status: statusForCpu(process.cpu)
+            status: normalizeState(process.state)
         }))
     };
 }
 
 module.exports = {
     MAX_PROCESSES,
+    PROCESS_STATES,
+    normalizeState,
     sanitizeProcesses,
-    statusForCpu,
+    sanitizeSnapshotMeta,
     resolveCollectedAt,
     saveHostProcesses,
     getHostProcesses

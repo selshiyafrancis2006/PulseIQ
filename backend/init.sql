@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS users (
+﻿CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
   password VARCHAR(255) NOT NULL,
@@ -1294,6 +1294,11 @@ CREATE TABLE IF NOT EXISTS host_processes (
     processes JSONB NOT NULL DEFAULT '[]'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE host_processes
+    ADD COLUMN IF NOT EXISTS total_count INTEGER CHECK (total_count >= 0),
+    ADD COLUMN IF NOT EXISTS state_counts JSONB,
+    ADD COLUMN IF NOT EXISTS interval_ms INTEGER CHECK (interval_ms > 0);
 
 
 -- ===== load average + swap metrics =====
