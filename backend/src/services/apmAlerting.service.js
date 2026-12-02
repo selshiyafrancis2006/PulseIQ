@@ -1,5 +1,12 @@
 const db = require('../config/db');
 const { notifyUser } = require('./notification.service');
+const { loadAnomalyConfig } = require('../config/anomalyConfig');
+const {
+    routeKey,
+    loadRouteTolerances,
+    withinTolerance,
+    reopenAssignments
+} = require('./anomalyFeedback');
 
 const APM_METRICS = Object.freeze([
     'apm_p95_ms',
@@ -20,6 +27,11 @@ const ANOMALY_MIN_RATIO = Number(process.env.APM_ANOMALY_MIN_RATIO) || 1.5;
 const ANOMALY_CRITICAL_Z = Number(process.env.APM_ANOMALY_CRITICAL_Z) || 5;
 const ANOMALY_COOLDOWN_MINUTES =
     Number(process.env.APM_ANOMALY_COOLDOWN_MINUTES) || 30;
+// Days a status of expected / not_anomaly keeps holding back similar readings
+// of the same route (the same setting as for host metrics).
+const FEEDBACK_CONFIG = loadAnomalyConfig().feedback;
+const FEEDBACK_LOOKBACK_DAYS = FEEDBACK_CONFIG.lookbackDays;
+const FEEDBACK_TOLERANCE_FACTOR = FEEDBACK_CONFIG.toleranceFactor;
 const ANOMALY_WINDOW_MINUTES = 5;
 const ANOMALY_MIN_REQUESTS = 20;
 const BASELINE_MIN_BUCKETS = 12;
@@ -828,7 +840,13 @@ async function detectSilentRoutes(client, now, serviceExpr) {
              deviation_score = a.baseline_mean /
                                GREATEST(a.baseline_stddev, 0.01),
              severity = CASE WHEN a.baseline_mean >= $3
-                             THEN 'critical' ELSE a.severity END
+                             THEN 'critical' ELSE a.severity END,
+             -- A drop the user marked expected / not_anomaly that now
+             -- became a full outage is beyond that feedback: reopen it.
+             ${reopenAssignments(
+                 'a',
+                 'AND a.baseline_mean > (a.baseline_mean - a.value) * $4::double precision'
+             )}
          WHERE a.metric_name = 'apm_throughput_drop'
            AND a.route IS NOT NULL
            AND a.ended_at IS NULL
@@ -842,7 +860,12 @@ async function detectSilentRoutes(client, now, serviceExpr) {
                                    - ($2::int * INTERVAL '1 minute')
                  AND t.timestamp <= $1::timestamptz
            )`,
-        [now, ANOMALY_WINDOW_MINUTES, SILENT_MIN_EXPECTED_REQUESTS]
+        [
+            now,
+            ANOMALY_WINDOW_MINUTES,
+            SILENT_MIN_EXPECTED_REQUESTS,
+            FEEDBACK_TOLERANCE_FACTOR
+        ]
     );
 
     // Open an incident for an established, busy route that has just stopped.
@@ -900,6 +923,22 @@ async function detectSilentRoutes(client, now, serviceExpr) {
                      AND a.route = s.route
                      AND a.ended_at IS NULL
                )
+           -- A full outage no bigger than a drop the user already marked
+           -- expected / not_anomaly is held back.
+           AND NOT EXISTS (
+                   SELECT 1
+                   FROM anomalies f
+                   WHERE f.host_id = s.host_id
+                     AND f.metric_name = 'apm_throughput_drop'
+                     AND COALESCE(f.service_name, '') = s.service_name
+                     AND f.route = s.route
+                     AND f.status IN ('expected', 'not_anomaly')
+                     AND f.status_updated_at >=
+                           NOW() - ($7::int * INTERVAL '1 day')
+                     AND f.value < f.baseline_mean
+                     AND s.expected <=
+                           (f.baseline_mean - f.value) * $8::double precision
+               )
          RETURNING id`,
         [
             now,
@@ -907,7 +946,9 @@ async function detectSilentRoutes(client, now, serviceExpr) {
             BASELINE_WINDOWS,
             SILENT_MIN_EXPECTED_REQUESTS,
             SILENT_MIN_ACTIVE_WINDOWS,
-            BASELINE_MIN_BUCKETS
+            BASELINE_MIN_BUCKETS,
+            FEEDBACK_LOOKBACK_DAYS,
+            FEEDBACK_TOLERANCE_FACTOR
         ]
     );
 
@@ -928,6 +969,12 @@ async function detectApmAnomalies(now = new Date()) {
     try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(7003, 1)');
+
+        const tolerances = await loadRouteTolerances(
+            client,
+            FEEDBACK_LOOKBACK_DAYS,
+            FEEDBACK_TOLERANCE_FACTOR
+        );
 
         const currentResult = await client.query(
             `SELECT
@@ -1043,8 +1090,23 @@ async function detectApmAnomalies(now = new Date()) {
                         : mean > measurement.value * ANOMALY_MIN_RATIO
                 );
 
+                // A reading no worse than one the user marked expected or
+                // not_anomaly is treated as normal. If it was an open
+                // incident, that incident ends like on any normal reading.
+                const heldByFeedback = withinTolerance(
+                    tolerances.get(routeKey(
+                        route.host_id,
+                        measurement.metric,
+                        route.service_name,
+                        route.route
+                    )),
+                    measurement.value,
+                    mean
+                );
+
                 const anomalous = z > ANOMALY_Z_THRESHOLD &&
                     ratioPassed &&
+                    !heldByFeedback &&
                     (measurement.highIsBad
                         ? measurement.value > mean
                         : measurement.value < mean);
@@ -1077,14 +1139,18 @@ async function detectApmAnomalies(now = new Date()) {
                     ) ? 'critical' : 'warning';
 
                     if (active) {
+                        // Only a reading beyond the user's feedback gets
+                        // here, so an incident marked expected / not_anomaly
+                        // is reopened and sent again.
                         await client.query(
-                            `UPDATE anomalies
+                            `UPDATE anomalies a
                              SET value = $2,
                                  baseline_mean = $3,
                                  baseline_stddev = $4,
                                  deviation_score = $5,
-                                 severity = $6
-                             WHERE id = $1`,
+                                 severity = $6,
+                                 ${reopenAssignments('a')}
+                             WHERE a.id = $1`,
                             [
                                 active.id,
                                 measurement.value,

@@ -31,7 +31,9 @@ acknowledged, muted and sent as notifications in the same way.
    is never below 0.01. The most recent completed hour is left out of every
    baseline, and so is every hour that overlaps a past incident (including
    fast-pass incidents), so an incident does not teach the baseline that it is
-   normal.
+   normal. The one exception is an incident you marked `not_anomaly`: its hours
+   are used, because you told PulseIQ they are normal (see
+   [Status and feedback](#status-and-feedback)).
 
    A baseline slot that no longer has enough samples is deleted. Detection also
    ignores a baseline whose `updated_at` is older than
@@ -171,8 +173,41 @@ Every anomaly has a status, changed with
 
 The change is stored with the time and the user (`status_updated_at`,
 `status_updated_by`). A status other than `open` stops the notification from
-being sent if it has not gone out yet. Status does not currently change
-detection or baselines; it is recorded so it can be used for tuning.
+being sent if it has not gone out yet.
+
+### What `expected` and `not_anomaly` change
+
+Both statuses tell PulseIQ that a reading like this should not alert you. They
+feed back into detection:
+
+- **Tolerance.** For each series (host and metric, plus service and route for
+  APM) the largest deviation from normal, `|value - baseline mean|`, that was
+  marked `expected` or `not_anomaly` in the last `ANOMALY_FEEDBACK_LOOKBACK_DAYS`
+  days is kept separately for spikes and for drops. It is widened by
+  `ANOMALY_FEEDBACK_TOLERANCE_FACTOR` (default 1.25), so a slightly noisier
+  repeat does not alert again.
+- **Held back.** A reading that would be an anomaly but deviates no more than
+  the tolerance in the same direction is not reported. This applies to the
+  hourly and the fast pass, to route p95, error rate and throughput, and to
+  complete outages (an outage is a drop of the route's whole recent traffic).
+  For host metrics the reading is counted as `guarded` in the detection
+  summary and neither opens nor extends an incident. For a route the reading
+  counts as normal, so an open incident of that route ends.
+- **Beyond the tolerance.** A reading that deviates more is reported as usual.
+  If it extends an incident that carries feedback (a later hour of a host
+  incident, a route incident that gets worse, or a partial throughput drop that
+  becomes a full outage), that incident is **reopened**: its status goes back to
+  `open` (`status_updated_by` is cleared) and it is sent again, subject to the
+  24-hour rule under [Notifications](#notifications).
+- **Baselines.** Hours of a `not_anomaly` incident are used when host baselines
+  are built (see [How it works](#how-it-works)), so the baseline learns them.
+  `expected` incidents are still left out, because they were real deviations.
+  Route baselines never left incidents out.
+- **Scope.** Feedback only applies to its own series and direction.
+  `acknowledged` has no effect on detection. Setting the status back to `open`
+  removes the feedback. It also ends when its anomaly row is deleted
+  (`ANOMALY_RETENTION_DAYS`), so a lookback longer than the retention has no
+  extra effect.
 
 ## Muting
 
@@ -204,6 +239,9 @@ Some rows are marked as handled without being sent:
 
 - a route (APM) incident that recovered before it was sent;
 - an `open` anomaly whose series is muted.
+
+An incident reopened by feedback (see [Status and feedback](#status-and-feedback))
+is sent again. Extending an incident does not send it again in any other case.
 
 A host metric row always has `ended_at` (end of its last anomalous bucket), so
 that does not stop it being sent. Anomalies whose status is not `open` are not
@@ -270,6 +308,8 @@ one.
 | `ANOMALY_FAST_CONSECUTIVE_BUCKETS`    | 3       | 5-minute buckets that must all deviate (min 2) |
 | `ANOMALY_FAST_Z_THRESHOLD`            | 4       | Fast pass z threshold (never below `ANOMALY_Z_THRESHOLD`) |
 | `ANOMALY_FAST_MIN_SAMPLES`            | 3       | Raw samples a 5-minute bucket needs (min 1) |
+| `ANOMALY_FEEDBACK_LOOKBACK_DAYS`      | 14      | Days an `expected` / `not_anomaly` status holds back similar readings (min 1). Also used for route anomalies |
+| `ANOMALY_FEEDBACK_TOLERANCE_FACTOR`   | 1.25    | Held-back deviation = marked deviation x this (min 1). Also used for route anomalies |
 | `ANOMALY_<METRIC>_DIRECTION`          | per rule| `spike`, `drop` or `both`                |
 | `ANOMALY_<METRIC>_MIN_DELTA`          | per rule| Minimum absolute change                  |
 | `ANOMALY_<METRIC>_MIN_RATIO`          | per rule| Minimum ratio (min 1)                    |

@@ -84,6 +84,16 @@ const loadAnomalyConfig = (env = process.env) => {
         // one incident (one row) instead of one row per hour.
         incidentGapHours: numberFromEnv(env, 'ANOMALY_INCIDENT_GAP_HOURS', 3, { min: 0, integer: true }),
 
+        feedback: {
+            // How long a status of expected / not_anomaly keeps holding back
+            // similar readings of the same series. See anomalyFeedback.js.
+            lookbackDays: numberFromEnv(env, 'ANOMALY_FEEDBACK_LOOKBACK_DAYS', 14, { min: 1, integer: true }),
+            // A reading is held back while its deviation is at most this many
+            // times the deviation that was marked, so a slightly noisier
+            // repeat does not alert again.
+            toleranceFactor: numberFromEnv(env, 'ANOMALY_FEEDBACK_TOLERANCE_FACTOR', 1.25, { min: 1 })
+        },
+
         seasonality: {
             overall: {
                 lookbackDays: 7,
@@ -126,8 +136,12 @@ const getRule = (config, metricName) =>
 //
 // Returns { anomalous, zScore, direction, severity, reason }.
 // `reason` says which check stopped a deviation that was otherwise large
-// enough in z-score terms: 'direction', 'min_delta' or 'min_ratio'
-// (a "guard"), or 'z_score' when the z-score itself was too small.
+// enough in z-score terms: 'direction', 'min_delta', 'min_ratio' or
+// 'feedback' (a "guard"), or 'z_score' when the z-score itself was too small.
+//
+// options.tolerance is { spike, drop }: the largest deviation, per direction,
+// that the user already marked as expected or not an anomaly. A deviation
+// that is no larger is held back with reason 'feedback'.
 const evaluateDeviation = ({ value, mean, stddev }, rule, config, options = {}) => {
     if (![value, mean, stddev].every(Number.isFinite)) {
         return { anomalous: false, zScore: 0, direction: null, severity: null, reason: 'invalid' };
@@ -172,6 +186,13 @@ const evaluateDeviation = ({ value, mean, stddev }, rule, config, options = {}) 
 
     if (ratio < rule.minRatio) {
         result.reason = 'min_ratio';
+        return result;
+    }
+
+    const tolerance = options.tolerance?.[direction];
+
+    if (Number.isFinite(tolerance) && Math.abs(delta) <= tolerance) {
+        result.reason = 'feedback';
         return result;
     }
 

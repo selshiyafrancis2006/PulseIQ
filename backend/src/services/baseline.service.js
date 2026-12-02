@@ -5,6 +5,11 @@ const {
     getRule,
     evaluateDeviation
 } = require('../config/anomalyConfig');
+const {
+    hostToleranceJoin,
+    toleranceFromRow,
+    reopenAssignments
+} = require('./anomalyFeedback');
 
 const config = loadAnomalyConfig();
 
@@ -17,10 +22,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const ANOMALY_DETECTION_LOCK = [7002, 2];
 
+// Reasons that stop a deviation which was large enough in z-score terms.
+// 'feedback' is a deviation no larger than one the user already marked as
+// expected or not an anomaly (see anomalyFeedback.js).
 const GUARD_REASONS = new Set([
     'direction',
     'min_delta',
-    'min_ratio'
+    'min_ratio',
+    'feedback'
 ]);
 
 const SEASON_KEY_SQL = Object.freeze({
@@ -190,12 +199,15 @@ const recomputeSeasonalBaseline = async (
               -- 5-minute boundary, so equality on the hour would miss both
               -- the later hours of a sustained incident and fast-path ones.
               -- An open-ended row (no ended_at) covers its own hour.
+              -- An incident the user marked 'not_anomaly' is not left out:
+              -- those hours are normal, so the baseline learns them.
               AND NOT EXISTS (
                     SELECT 1
                     FROM anomalies a
                     WHERE a.host_id = r.host_id
                       AND a.metric_name = $2
                       AND a.route IS NULL
+                      AND a.status <> 'not_anomaly'
                       AND a.bucket_start IS NOT NULL
                       AND a.bucket_start < r.bucket_start + INTERVAL '1 hour'
                       AND COALESCE(
@@ -385,7 +397,11 @@ const recordAnomalousBucket = async (client, bucket) => {
                 deviation_score = CASE
                     WHEN target.replace_peak THEN $9
                     ELSE existing.deviation_score
-                END
+                END,
+                -- Only a reading beyond the user's feedback gets here, so an
+                -- incident marked expected / not_anomaly is reopened and
+                -- sent again instead of staying quiet while it gets worse.
+                ${reopenAssignments('existing')}
             FROM target
             WHERE existing.id = target.id
             RETURNING existing.id
@@ -457,12 +473,15 @@ async function detectHourlyAnomalies(client) {
             metric_values.value,
             b.mean AS baseline_mean,
             b.stddev AS baseline_stddev,
-            b.season_type
+            b.season_type,
+            feedback.spike_tolerance AS feedback_spike_tolerance,
+            feedback.drop_tolerance AS feedback_drop_tolerance
         FROM metric_rollups_1h r
         CROSS JOIN LATERAL (
             VALUES ${metricValuesSql('r')}
         ) AS metric_values(metric_name, value)
         ${baselineJoin('$1', '$2')}
+        ${hostToleranceJoin('$3', 'r.host_id', 'metric_values.metric_name')}
         WHERE r.bucket_start >= NOW() - INTERVAL '7 days'
           AND r.bucket_start < date_trunc('hour', NOW())
           AND metric_values.value IS NOT NULL
@@ -476,7 +495,8 @@ async function detectHourlyAnomalies(client) {
         ORDER BY r.host_id, metric_values.metric_name, r.bucket_start
     `, [
         config.warmupSamples,
-        getBaselineMaxAgeMinutes()
+        getBaselineMaxAgeMinutes(),
+        config.feedback.lookbackDays
     ]);
 
     const summary = {
@@ -491,7 +511,12 @@ async function detectHourlyAnomalies(client) {
             value: Number(candidate.value),
             mean: Number(candidate.baseline_mean),
             stddev: Number(candidate.baseline_stddev)
-        }, getRule(config, candidate.metric_name), config);
+        }, getRule(config, candidate.metric_name), config, {
+            tolerance: toleranceFromRow(
+                candidate,
+                config.feedback.toleranceFactor
+            )
+        });
 
         if (evaluation.anomalous) {
             const bucketStart = new Date(candidate.bucket_start);
@@ -555,12 +580,15 @@ async function detectFastAnomalies(client, now = new Date()) {
             metric_values.value,
             b.mean AS baseline_mean,
             b.stddev AS baseline_stddev,
-            b.season_type
+            b.season_type,
+            feedback.spike_tolerance AS feedback_spike_tolerance,
+            feedback.drop_tolerance AS feedback_drop_tolerance
         FROM metric_rollups_5m r
         CROSS JOIN LATERAL (
             VALUES ${metricValuesSql('r')}
         ) AS metric_values(metric_name, value)
         ${baselineJoin('$4', '$5')}
+        ${hostToleranceJoin('$6', 'r.host_id', 'metric_values.metric_name')}
         WHERE r.bucket_start >= $1::timestamptz
           AND r.bucket_start < $2::timestamptz
           AND r.sample_count >= $3::int
@@ -571,7 +599,8 @@ async function detectFastAnomalies(client, now = new Date()) {
         windowEnd,
         config.fast.minSamples,
         config.warmupSamples,
-        getBaselineMaxAgeMinutes()
+        getBaselineMaxAgeMinutes(),
+        config.feedback.lookbackDays
     ]);
 
     const groups = new Map();
@@ -610,7 +639,11 @@ async function detectFastAnomalies(client, now = new Date()) {
                 mean: Number(row.baseline_mean),
                 stddev: Number(row.baseline_stddev)
             }, rule, config, {
-                zThreshold: config.fast.zThreshold
+                zThreshold: config.fast.zThreshold,
+                tolerance: toleranceFromRow(
+                    row,
+                    config.feedback.toleranceFactor
+                )
             })
         );
 

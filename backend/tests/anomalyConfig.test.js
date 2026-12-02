@@ -24,6 +24,8 @@ describe('loadAnomalyConfig', () => {
         expect(config.incidentGapHours).toBe(3);
         expect(config.fast.consecutiveBuckets).toBe(3);
         expect(config.fast.zThreshold).toBe(4);
+        expect(config.feedback.lookbackDays).toBe(14);
+        expect(config.feedback.toleranceFactor).toBe(1.25);
         expect(config.rules.cpu_usage.direction).toBe('spike');
         expect(config.rules.network_in.direction).toBe('both');
     });
@@ -82,6 +84,14 @@ describe('loadAnomalyConfig', () => {
         });
 
         expect(custom.fast.zThreshold).toBe(6);
+    });
+
+    test('feedback settings fall back to defaults when invalid', () => {
+        expect(loadAnomalyConfig({ ANOMALY_FEEDBACK_LOOKBACK_DAYS: '3' }).feedback.lookbackDays).toBe(3);
+        expect(loadAnomalyConfig({ ANOMALY_FEEDBACK_LOOKBACK_DAYS: '0' }).feedback.lookbackDays).toBe(14);
+        expect(loadAnomalyConfig({ ANOMALY_FEEDBACK_LOOKBACK_DAYS: '1.5' }).feedback.lookbackDays).toBe(14);
+        expect(loadAnomalyConfig({ ANOMALY_FEEDBACK_TOLERANCE_FACTOR: '2' }).feedback.toleranceFactor).toBe(2);
+        expect(loadAnomalyConfig({ ANOMALY_FEEDBACK_TOLERANCE_FACTOR: '0.5' }).feedback.toleranceFactor).toBe(1.25);
     });
 
     test('the fast path can be switched off', () => {
@@ -200,6 +210,49 @@ describe('evaluateDeviation', () => {
 
         expect(evaluate('cpu_usage', sample).anomalous).toBe(true);
         expect(evaluate('cpu_usage', sample, { zThreshold: 4 }).anomalous).toBe(false);
+    });
+
+    describe('feedback tolerance', () => {
+        const spike = { value: 90, mean: 40, stddev: 10 };
+
+        test('holds back a spike no larger than the tolerated one', () => {
+            const result = evaluate('cpu_usage', spike, { tolerance: { spike: 50, drop: null } });
+
+            expect(result.anomalous).toBe(false);
+            expect(result.reason).toBe('feedback');
+            expect(result.severity).toBeNull();
+        });
+
+        test('reports a spike beyond the tolerance', () => {
+            const result = evaluate('cpu_usage', spike, { tolerance: { spike: 49.9, drop: null } });
+
+            expect(result.anomalous).toBe(true);
+        });
+
+        test('only applies to its own direction', () => {
+            const result = evaluate(
+                'network_in',
+                { value: 5000, mean: 1000, stddev: 200 },
+                { tolerance: { spike: null, drop: 100000 } }
+            );
+
+            expect(result.anomalous).toBe(true);
+        });
+
+        test('does not hide a reading that was already normal', () => {
+            const result = evaluate(
+                'cpu_usage',
+                { value: 45, mean: 40, stddev: 10 },
+                { tolerance: { spike: 50, drop: 50 } }
+            );
+
+            expect(result.reason).toBe('z_score');
+        });
+
+        test('no tolerance, or an empty one, changes nothing', () => {
+            expect(evaluate('cpu_usage', spike).anomalous).toBe(true);
+            expect(evaluate('cpu_usage', spike, { tolerance: { spike: null, drop: null } }).anomalous).toBe(true);
+        });
     });
 
     test('a metric without a rule is evaluated in both directions with no guards', () => {

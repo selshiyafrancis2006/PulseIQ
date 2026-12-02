@@ -216,7 +216,9 @@ describe('detectHourlyAnomalies', () => {
         expect(sql).toContain("NOW() - INTERVAL '7 days'");
         expect(sql).toContain("date_trunc('hour', NOW())");
         expect(sql).toContain('ORDER BY r.host_id, metric_values.metric_name, r.bucket_start');
-        expect(params).toHaveLength(2);
+        expect(params).toHaveLength(3);
+        expect(params[2]).toBe(14);
+        expect(sql).toContain("f.status IN ('expected', 'not_anomaly')");
     });
 });
 
