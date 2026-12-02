@@ -2,6 +2,65 @@ import { useEffect, useRef, useState } from 'react'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import HostSelector from '../components/shared/hostSelector'
+import { METRICS, METRIC_NAMES } from '../config/metricNames'
+
+const PAGE_SIZE = 50
+// Largest page the API accepts.
+const MAX_PAGE_SIZE = 200
+
+const METRIC_FILTER_OPTIONS = [
+  ...METRIC_NAMES.map((name) => ({ value: name, label: METRICS[name].name })),
+  { value: 'apm_p95_ms', label: 'Route p95 latency' },
+  { value: 'apm_error_rate', label: 'Route error rate' },
+  { value: 'apm_throughput_drop', label: 'Route throughput drop' }
+]
+
+const EMPTY_FILTERS = { metric_name: '', severity: '', status: '', from: '', to: '' }
+
+const EMPTY_LIST = { key: null, rows: [], visible: 0, hasMore: false }
+
+// The date inputs give a day (YYYY-MM-DD) in the viewer's time zone, so send
+// the start of the first day and the end of the last one.
+function filterParams(filters) {
+  const params = {}
+
+  for (const name of ['metric_name', 'severity', 'status']) {
+    if (filters[name]) params[name] = filters[name]
+  }
+
+  for (const [name, time] of [['from', '00:00:00.000'], ['to', '23:59:59.999']]) {
+    const date = filters[name] ? new Date(`${filters[name]}T${time}`) : null
+    if (date && !Number.isNaN(date.getTime())) params[name] = date.toISOString()
+  }
+
+  return params
+}
+
+// Loads the newest `visible` anomalies, in as many requests as that needs.
+async function loadAnomalies(params, visible) {
+  if (visible <= PAGE_SIZE) {
+    const { data } = await api.get('/anomalies', { params })
+    const rows = Array.isArray(data) ? data : []
+    return { rows, hasMore: rows.length === PAGE_SIZE }
+  }
+
+  const byId = new Map()
+  let offset = 0
+  let hasMore = true
+
+  while (hasMore && offset < visible) {
+    const limit = Math.min(MAX_PAGE_SIZE, visible - offset)
+    const { data } = await api.get('/anomalies', { params: { ...params, limit, offset } })
+    const rows = Array.isArray(data) ? data : []
+
+    // A new anomaly between two requests shifts the offsets by one.
+    rows.forEach((row) => byId.set(row.id, row))
+    hasMore = rows.length === limit
+    offset += limit
+  }
+
+  return { rows: [...byId.values()], hasMore }
+}
 
 // Used only when a row has no persisted severity (older rows). The backend
 // stores the real severity, which follows ANOMALY_CRITICAL_Z_THRESHOLD (5).
@@ -127,14 +186,34 @@ export default function Anomalies() {
     error: hostsError
   } = useHosts()
 
-  const [anomalies, setAnomalies] = useState([])
-  const [loading, setLoading] = useState(false)
+  const [list, setList] = useState(EMPTY_LIST)
   const [error, setError] = useState('')
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [paging, setPaging] = useState({ key: null, visible: PAGE_SIZE })
+  const [mutes, setMutes] = useState(null)
+  const [mutesError, setMutesError] = useState('')
+  const [mutesVersion, setMutesVersion] = useState(0)
+  const [cancellingIds, setCancellingIds] = useState([])
   const [retryCount, setRetryCount] = useState(0)
   const [detection, setDetection] = useState(null)
   const [savingIds, setSavingIds] = useState([])
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
+
+  // Rows belong to one host and one set of filters. Rows loaded for another
+  // combination are never shown.
+  const filterKey = JSON.stringify(filterParams(filters))
+  const listKey = `${selectedHostId}|${filterKey}`
+  const visible = paging.key === listKey ? paging.visible : PAGE_SIZE
+  const isCurrent = Boolean(selectedHostId) && list.key === listKey
+  const anomalies = isCurrent ? list.rows : []
+  const loading = Boolean(selectedHostId) && !isCurrent
+  const loadingMore = isCurrent && list.visible < visible && !error
+  const filtered = filterKey !== '{}'
+
+  const setAnomalies = (update) => {
+    setList((current) => ({ ...current, rows: update(current.rows) }))
+  }
 
   // Lets an action that finishes late tell whether the person has since
   // switched to another host.
@@ -146,63 +225,21 @@ export default function Anomalies() {
 
   useEffect(() => {
 
-    // No host selected (no hosts yet, or the hosts are still loading): there is
-    // nothing to fetch, so make sure nothing from a previous host is left behind.
-    if (!selectedHostId) {
-      setAnomalies([])
-      setDetection(null)
-      setError('')
-      setNotice('')
-      setActionError('')
-      setSavingIds([])
-      setLoading(false)
-      return undefined
-    }
-
-    // A different host: drop the previous host's rows right away instead of
-    // showing them under the new host's name until the response arrives.
-    let cancelled = false
-
-    setAnomalies([])
+    // A different host (or none): drop everything that belonged to the
+    // previous one.
+    setList(EMPTY_LIST)
     setDetection(null)
+    setMutes(null)
+    setMutesError('')
     setError('')
     setNotice('')
     setActionError('')
     setSavingIds([])
-    setLoading(true)
+    setCancellingIds([])
 
-    const fetchAnomalies = async () => {
+    if (!selectedHostId) return undefined
 
-      try {
-
-        const { data } = await api.get('/anomalies', {
-          params: { host_id: selectedHostId }
-        })
-
-        if (cancelled) return
-
-        setAnomalies(Array.isArray(data) ? data : [])
-        setError('')
-
-      } catch (err) {
-
-        if (cancelled) return
-
-        console.error('Failed to fetch anomalies:', err)
-        setError(
-          err.response?.data?.error ||
-          'Unable to load anomalies. Check your connection and try again.'
-        )
-
-      } finally {
-
-        if (!cancelled) {
-          setLoading(false)
-        }
-
-      }
-
-    }
+    let cancelled = false
 
     // Detection state is secondary: if it cannot be loaded the anomaly list
     // still works, so a failure here is not shown as an error.
@@ -226,21 +263,109 @@ export default function Anomalies() {
 
     }
 
-    const refresh = () => {
-      fetchAnomalies()
-      fetchDetection()
-    }
+    fetchDetection()
 
-    refresh()
-
-    const interval = setInterval(refresh, 10000)
+    const interval = setInterval(fetchDetection, 10000)
 
     return () => {
       cancelled = true
       clearInterval(interval)
     }
 
-  }, [selectedHostId, retryCount])
+  }, [selectedHostId])
+
+  useEffect(() => {
+
+    if (!selectedHostId) return undefined
+
+    let cancelled = false
+
+    setError('')
+
+    const params = { host_id: selectedHostId, ...JSON.parse(filterKey) }
+
+    const fetchAnomalies = async () => {
+
+      try {
+
+        const { rows, hasMore } = await loadAnomalies(params, visible)
+
+        if (cancelled) return
+
+        setList({ key: listKey, rows, visible, hasMore })
+        setError('')
+
+      } catch (err) {
+
+        if (cancelled) return
+
+        console.error('Failed to fetch anomalies:', err)
+        setError(
+          err.response?.data?.error ||
+          'Unable to load anomalies. Check your connection and try again.'
+        )
+        // Keep rows already shown for this list; otherwise show the error alone.
+        setList((current) => (
+          current.key === listKey
+            ? current
+            : { key: listKey, rows: [], visible, hasMore: false }
+        ))
+
+      }
+
+    }
+
+    fetchAnomalies()
+
+    const interval = setInterval(fetchAnomalies, 10000)
+
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+
+  }, [selectedHostId, filterKey, listKey, visible, retryCount])
+
+  useEffect(() => {
+
+    if (!selectedHostId) return undefined
+
+    let cancelled = false
+
+    const fetchMutes = async () => {
+
+      try {
+
+        const { data } = await api.get('/anomalies/mutes', {
+          params: { host_id: selectedHostId }
+        })
+
+        if (cancelled) return
+
+        setMutes(Array.isArray(data) ? data : [])
+        setMutesError('')
+
+      } catch (err) {
+
+        if (cancelled) return
+
+        console.error('Failed to fetch anomaly mutes:', err)
+        setMutesError('Could not load active mutes.')
+
+      }
+
+    }
+
+    fetchMutes()
+
+    const interval = setInterval(fetchMutes, 10000)
+
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+
+  }, [selectedHostId, mutesVersion])
 
   const setSaving = (id, saving) => {
     setSavingIds((ids) => (
@@ -324,6 +449,7 @@ export default function Anomalies() {
       setNotice(
         `Muted ${metricLabel(anomaly)}${scope ? ` (${scope})` : ''}${until}.`
       )
+      setMutesVersion((version) => version + 1)
 
     } catch (err) {
 
@@ -342,6 +468,65 @@ export default function Anomalies() {
 
     }
 
+  }
+
+  const cancelMute = async (mute) => {
+
+    const hostId = selectedHostId
+
+    setActionError('')
+    setNotice('')
+    setCancellingIds((ids) => [...ids, mute.id])
+
+    try {
+
+      await api.delete(`/anomalies/mutes/${mute.id}`)
+
+      if (currentHostRef.current !== hostId) return
+
+      setMutes((rows) => (rows || []).filter((row) => row.id !== mute.id))
+      setNotice('Mute cancelled.')
+      setMutesVersion((version) => version + 1)
+
+    } catch (err) {
+
+      if (currentHostRef.current !== hostId) return
+
+      console.error('Failed to cancel anomaly mute:', err)
+      setActionError(
+        err.response?.data?.error || 'Could not cancel the mute. Try again.'
+      )
+
+    } finally {
+
+      if (currentHostRef.current === hostId) {
+        setCancellingIds((ids) => ids.filter((id) => id !== mute.id))
+      }
+
+    }
+
+  }
+
+  const changeFilter = (name, value) => {
+    setNotice('')
+    setActionError('')
+    setFilters((current) => ({ ...current, [name]: value }))
+  }
+
+  const loadMore = () => {
+    const next = list.visible + PAGE_SIZE
+
+    // Asking for the same page again means the last attempt failed.
+    if (next === visible) {
+      setRetryCount((count) => count + 1)
+    } else {
+      setPaging({ key: listKey, visible: next })
+    }
+  }
+
+  const retry = () => {
+    setList(EMPTY_LIST)
+    setRetryCount((count) => count + 1)
   }
 
   const noHosts = !hostsLoading && hosts.length === 0
@@ -394,6 +579,121 @@ export default function Anomalies() {
           })}
         </ul>
       </div>
+    )
+
+  }
+
+  const renderFilters = () => {
+
+    const inputClass =
+      'mt-1 block rounded-md border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs text-gray-200'
+
+    const select = (name, label, anyLabel, options) => (
+      <label className="text-xs text-gray-500">
+        {label}
+        <select
+          aria-label={`Filter by ${label.toLowerCase()}`}
+          value={filters[name]}
+          onChange={(e) => changeFilter(name, e.target.value)}
+          className={inputClass}
+        >
+          <option value="">{anyLabel}</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
+
+    const dateInput = (name, label) => (
+      <label className="text-xs text-gray-500">
+        {label}
+        <input
+          type="date"
+          aria-label={label}
+          value={filters[name]}
+          min={name === 'to' ? filters.from || undefined : undefined}
+          max={name === 'from' ? filters.to || undefined : undefined}
+          onChange={(e) => changeFilter(name, e.target.value)}
+          className={inputClass}
+        />
+      </label>
+    )
+
+    return (
+      <div className="flex flex-wrap items-end gap-3">
+        {select('metric_name', 'Metric', 'All metrics', METRIC_FILTER_OPTIONS)}
+        {select('severity', 'Severity', 'Any severity', [
+          { value: 'critical', label: 'Critical only' },
+          { value: 'warning', label: 'Warning only' }
+        ])}
+        {select('status', 'Status', 'Any status', STATUS_OPTIONS)}
+        {dateInput('from', 'Detected from')}
+        {dateInput('to', 'Detected to')}
+        {Object.values(filters).some(Boolean) && (
+          <button
+            type="button"
+            onClick={() => setFilters(EMPTY_FILTERS)}
+            className="rounded-md border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800"
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+    )
+
+  }
+
+  const renderMutes = () => {
+
+    if (!mutesError && (!mutes || mutes.length === 0)) return null
+
+    return (
+      <section
+        aria-label="Active mutes"
+        className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-5 py-4 space-y-3"
+      >
+        <h2 className="text-xs uppercase tracking-widest text-gray-500">
+          Active mutes
+        </h2>
+
+        {mutesError && <p className="text-sm text-red-400">{mutesError}</p>}
+
+        <ul className="space-y-2">
+          {(mutes || []).map((mute) => {
+            const label =
+              METRIC_FILTER_OPTIONS.find((option) => option.value === mute.metric_name)?.label ||
+              mute.metric_name.replace(/_/g, ' ')
+            const scope = scopeText(mute)
+            const name = `${label}${scope ? ` (${scope})` : ''}`
+
+            return (
+              <li
+                key={mute.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm"
+              >
+                <span className="min-w-0 break-all text-gray-300">
+                  {name}
+                  <span className="ml-2 text-xs text-gray-500">
+                    until {new Date(mute.muted_until).toLocaleString()}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Cancel mute for ${name}`}
+                  disabled={cancellingIds.includes(mute.id)}
+                  onClick={() => cancelMute(mute)}
+                  className="rounded-md border border-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
     )
 
   }
@@ -537,12 +837,20 @@ export default function Anomalies() {
           <p className="text-red-400">{error}</p>
           <button
             type="button"
-            onClick={() => setRetryCount((count) => count + 1)}
+            onClick={retry}
             className="mt-3 rounded-md border border-gray-700 px-3 py-1.5 text-gray-300 hover:bg-gray-800"
           >
             Retry
           </button>
         </div>
+      )
+    }
+
+    if (anomalies.length === 0 && filtered) {
+      return (
+        <p className="p-5 text-sm text-gray-500">
+          No anomalies match these filters.
+        </p>
       )
     }
 
@@ -560,16 +868,6 @@ export default function Anomalies() {
         {error && (
           <p role="alert" className="px-5 py-3 text-sm text-red-400 border-b border-[#2a2a2a]">
             Could not refresh anomalies: {error}
-          </p>
-        )}
-        {actionError && (
-          <p role="alert" className="px-5 py-3 text-sm text-red-400 border-b border-[#2a2a2a]">
-            {actionError}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="px-5 py-3 text-sm text-emerald-300 border-b border-[#2a2a2a]">
-            {notice}
           </p>
         )}
         <div className="overflow-x-auto">
@@ -592,6 +890,18 @@ export default function Anomalies() {
             </tbody>
           </table>
         </div>
+        {list.hasMore && (
+          <div className="border-t border-[#2a2a2a] px-5 py-3 text-center">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="rounded-md border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-50"
+            >
+              {loadingMore ? 'Loading more...' : 'Load more'}
+            </button>
+          </div>
+        )}
       </>
     )
   }
@@ -617,6 +927,18 @@ export default function Anomalies() {
 
       {/* DETECTION STATUS */}
       {!hostsLoading && !noHosts && renderDetection()}
+
+      {!hostsLoading && !noHosts && renderMutes()}
+
+      {!hostsLoading && !noHosts && renderFilters()}
+
+      {/* Results of actions stay visible even when the list is empty. */}
+      {actionError && (
+        <p role="alert" className="text-sm text-red-400">{actionError}</p>
+      )}
+      {notice && (
+        <p role="status" className="text-sm text-emerald-300">{notice}</p>
+      )}
 
       {/* ANOMALIES LIST */}
       <div className="

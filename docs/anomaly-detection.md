@@ -2,8 +2,8 @@
 
 PulseIQ flags host metrics (CPU, memory, disk, swap, load average, network in
 and out) that are far from what is normal for that host at that time. It also
-flags routes whose p95 latency is far above normal (see
-[Route latency anomalies](#route-latency-anomalies-apm)). Both kinds are stored
+flags API routes with unusual p95 latency, 5xx error rate or a drop in
+throughput (see [Route anomalies](#route-anomalies-apm)). Both kinds are stored
 in the same `anomalies` table, shown on the Anomalies page, and can be
 acknowledged, muted and sent as notifications in the same way.
 
@@ -109,31 +109,45 @@ The row stores the worst reading (`value`, `baseline_mean`, `baseline_stddev`,
 `deviation_score`), `bucket_start` (first bucket) and `ended_at` (end of the
 last anomalous bucket).
 
-## Route latency anomalies (APM)
+## Route anomalies (APM)
 
-Route anomalies come from trace data and are simpler than host anomalies:
+Route anomalies are tracked per host, service and route, with three metrics:
 
-- **Baseline** (`recomputeApmBaselines`, every 30 minutes). For each host,
-  service and route: the mean and standard deviation of the hourly p95 over
-  the last 7 days. An hour counts only with at least 20 requests, and a route
-  needs at least 12 such hours. It uses mean and standard deviation, not
-  median and MAD, and has no seasonality.
-- **Detection** (`detectApmAnomalies`, every minute). The p95 of the last
-  5 minutes (at least 20 requests) is compared with the baseline. It is
-  reported when the z-score is above `APM_ANOMALY_Z_THRESHOLD` (default 3) and
-  the p95 is at least `APM_ANOMALY_MIN_RATIO` (default 1.5) times the normal
-  p95. Only slowdowns are reported. Baselines with a standard deviation below
-  0.01 are skipped.
+| `metric_name`         | Measures (last 5 minutes) | Needs                       | Reported when |
+|-----------------------|---------------------------|-----------------------------|---------------|
+| `apm_p95_ms`          | p95 latency in ms         | 20 requests with a duration | z above threshold and value above normal x ratio |
+| `apm_error_rate`      | 5xx responses in %        | 20 requests with a status   | z above threshold |
+| `apm_throughput_drop` | number of requests        | 1 request                   | z below normal and normal above value x ratio |
+
+- **Baseline** (`recomputeApmBaselines`, every 30 minutes and at startup).
+  Built from hourly data in `apm_rollups` over the last 7 days and stored in
+  `apm_route_metric_baselines`: the median, and `1.4826 x MAD` as the spread
+  (falling back to the 5th-95th percentile standard deviation, never below
+  0.01). p95 comes from the latency histogram, so it is a bucket boundary.
+  Error rate hours need at least 20 requests with a status, p95 hours at least
+  20 requests with a duration. Throughput is the hour's request count / 12.
+  Past incidents are not left out of these baselines.
+- **Slots.** An `overall` slot needs 12 hours. An `hour_of_day` slot (UTC) is
+  stored from 3 samples and is preferred over `overall` when it exists, but the
+  detector only uses a slot with at least 12 samples.
+- **Known limitation.** A 7-day window gives an `hour_of_day` slot at most 7
+  samples. Once a route has such a slot for the current hour (3 days of data at
+  that hour), the detector picks it, finds it too small and does not check that
+  metric.
+- **Detection** (`detectApmAnomalies`, every minute). Uses the traces of the
+  last 5 minutes. `APM_ANOMALY_Z_THRESHOLD` (default 3) sets the z threshold and
+  `APM_ANOMALY_MIN_RATIO` (default 1.5) the ratio for latency and throughput.
+  A route with no requests in the window is not examined.
 - **Severity** is `critical` from `APM_ANOMALY_CRITICAL_Z` (default 5, never
   below the z threshold), otherwise `warning`.
-- **Repeats**: a route is reported at most once per
-  `APM_ANOMALY_COOLDOWN_MINUTES` (default 30). A route anomaly is one row per
-  report; it is not grouped into an incident and has no `ended_at`.
-- The row has `metric_name = apm_p95_ms` (unit `ms`) plus `service_name` and
-  `route`.
+- **Incidents.** There is one open row per route and metric, with `ended_at`
+  empty. While the metric stays anomalous the row is updated with the latest
+  reading and severity. The first normal reading sets `ended_at`. If there is
+  not enough traffic to judge, the incident stays open. There is no cooldown
+  and no warm-up state beyond the sample minimums above.
 
-Error rate and throughput drops are not anomalies. They are handled by APM
-alert rules.
+Route anomalies are separate from APM alert rules, which fire on fixed
+thresholds that you configure.
 
 ## Status and feedback
 
@@ -163,44 +177,66 @@ detection or baselines; it is recorded so it can be used for tuning.
 - `service_name` and `route` are optional and make the mute specific to one
   APM route. Leave them out for a host metric.
 - `duration_minutes` is a whole number from 1 to 10080 (7 days).
-- Muting the same series again replaces the previous end time. There is no
-  endpoint to list or cancel mutes yet; to end one early, mute the series again
-  with a short duration.
+- Muting the same series again replaces the previous end time.
+- `GET /api/anomalies/mutes?host_id=` lists the mutes still in force and
+  `DELETE /api/anomalies/mutes/:id` cancels one. Both are also on the
+  Anomalies page.
 - A mute only affects notifications. Anomalies are still detected and shown.
-- Notifications that arrive while a series is muted are not discarded. They
-  stay pending and are sent after the mute ends if the anomaly is still `open`
-  and less than 24 hours old.
+- An open anomaly that is waiting to be sent while its series is muted is
+  marked as handled and is **not** sent after the mute ends or is cancelled.
 
 ## Notifications
 
-`dispatchAnomalyNotifications` runs after the 5-minute rollup, after the
-hourly detection pass, and every minute with the APM job. It sends each new
-anomaly once, through the same Slack, webhook and email channels as monitor
-alerts. A pending anomaly is checked in this order:
+`dispatchAnomalyNotifications` runs after the fast pass, after the hourly
+detection pass, and every minute with the APM job. It sends each new incident
+once, through the same Slack, webhook and email channels as monitor alerts.
+Extending an incident or raising its severity does not send it again.
 
-1. Detected more than 24 hours ago: dropped.
+Some rows are marked as handled without being sent:
+
+- a route (APM) incident that recovered before it was sent;
+- an `open` anomaly whose series is muted.
+
+A host metric row always has `ended_at` (end of its last anomalous bucket), so
+that does not stop it being sent. Anomalies whose status is not `open` are not
+picked up. Each remaining anomaly is then checked in this order:
+
+1. Detected more than 24 hours ago (by `bucket_start`, or `timestamp` for route
+   anomalies): dropped.
 2. Severity below `ANOMALY_NOTIFY_MIN_SEVERITY` (default `warning`, so
    everything is sent; `critical` sends critical only): dropped.
-3. Status is not `open`: dropped.
-4. The series is muted: kept pending (see Muting).
-5. The user is inside a maintenance window: dropped.
-6. Otherwise it is sent. If every channel fails, it is retried on the next run.
+3. The user is inside a maintenance window: dropped.
+4. Otherwise it is sent. If every channel fails, it is retried on a later run.
 
 ## API
 
 All endpoints need a login. `host_id` must be a positive integer for a host
 the user owns (400 if it is not valid, 404 if it is not theirs).
 
-| Endpoint                            | Purpose                                         |
-|-------------------------------------|-------------------------------------------------|
-| `GET /api/anomalies?host_id=`       | The 50 most recent anomalies of a host, newest first. No other filters yet. |
-| `GET /api/anomalies/status?host_id=`| Detection state per metric (see Warm-up).       |
-| `PATCH /api/anomalies/:id/status`   | Set the status (see Status and feedback).       |
-| `POST /api/anomalies/mute`          | Mute a series (see Muting).                     |
+| Endpoint                             | Purpose                                       |
+|--------------------------------------|-----------------------------------------------|
+| `GET /api/anomalies?host_id=`        | Anomalies of a host, newest first.            |
+| `GET /api/anomalies/status?host_id=` | Detection state per host metric (see Warm-up).|
+| `PATCH /api/anomalies/:id/status`    | Set the status (see Status and feedback).     |
+| `POST /api/anomalies/mute`           | Mute a series (see Muting).                   |
+| `GET /api/anomalies/mutes?host_id=`  | Active mutes of a host, soonest to end first. |
+| `DELETE /api/anomalies/mutes/:id`    | Cancel one of your mutes.                     |
+
+Optional query parameters of `GET /api/anomalies` (an invalid value gives 400):
+
+| Parameter     | Values                                                  |
+|---------------|---------------------------------------------------------|
+| `metric_name` | A host or APM metric name                               |
+| `severity`    | `warning` or `critical`                                 |
+| `status`      | `open`, `acknowledged`, `expected` or `not_anomaly`     |
+| `source`      | Up to 32 characters (`fast` or `hourly` are stored)     |
+| `from`, `to`  | Dates, inclusive, compared with `timestamp` (when the row was recorded) |
+| `limit`       | 1-200, default 50                                       |
+| `offset`      | 0 or more, default 0                                    |
 
 Each anomaly includes the metric label and unit, `direction` (`spike` or
-`drop`), `severity`, `source` (`fast` or `hourly` for host metrics),
-`bucket_start`, `ended_at`, `service_name`, `route` and `status`.
+`drop`), `severity`, `source`, `bucket_start`, `ended_at`, `service_name`,
+`route` and `status`.
 
 ## Settings
 
@@ -233,14 +269,14 @@ one.
 
 `<METRIC>` is the metric name in upper case, for example `ANOMALY_CPU_USAGE_MIN_DELTA`.
 
-**Route latency (APM)**
+**Route anomalies (APM)**
 
 | Variable                       | Default | Meaning                                     |
 |--------------------------------|---------|---------------------------------------------|
 | `APM_ANOMALY_Z_THRESHOLD`      | 3       | z-score a route must exceed                 |
-| `APM_ANOMALY_MIN_RATIO`        | 1.5     | Current p95 / normal p95 must be at least this |
+| `APM_ANOMALY_MIN_RATIO`        | 1.5     | Ratio for latency and throughput            |
 | `APM_ANOMALY_CRITICAL_Z`       | 5       | Critical threshold                          |
-| `APM_ANOMALY_COOLDOWN_MINUTES` | 30      | Minutes between reports for one route       |
+| `APM_ANOMALY_COOLDOWN_MINUTES` | 30      | No effect any more (still read, not used)   |
 
 A value of 0 is treated as not set for these four.
 

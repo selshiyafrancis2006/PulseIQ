@@ -17,6 +17,10 @@ function minimumSeverity(env = process.env) {
 const seriesKey = (hostId, metricName, serviceName, route) =>
     `${hostId}|${metricName}|${serviceName || ''}|${route || ''}`;
 
+// ended_at means different things for the two kinds of anomaly. A host metric
+// row (route IS NULL) always has it: it is the end of the last anomalous bucket.
+// An APM route row has it only once the incident has recovered. So only a
+// recovered APM incident is dropped because it ended.
 async function claimPendingAnomalies(limit = BATCH_SIZE) {
     const result = await db.query(
         `WITH suppressed AS (
@@ -25,7 +29,7 @@ async function claimPendingAnomalies(limit = BATCH_SIZE) {
              WHERE a.notified_at IS NULL
                AND a.host_id IS NOT NULL
                AND (
-                   a.ended_at IS NOT NULL
+                   (a.route IS NOT NULL AND a.ended_at IS NOT NULL)
                    OR (
                        COALESCE(a.status, 'open') = 'open'
                        AND EXISTS (
@@ -46,7 +50,7 @@ async function claimPendingAnomalies(limit = BATCH_SIZE) {
              FROM anomalies a
              WHERE a.notified_at IS NULL
                AND a.host_id IS NOT NULL
-               AND a.ended_at IS NULL
+               AND (a.route IS NULL OR a.ended_at IS NULL)
                AND NOT EXISTS (
                    SELECT 1 FROM suppressed s WHERE s.id = a.id
                )

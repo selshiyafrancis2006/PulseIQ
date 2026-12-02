@@ -70,8 +70,8 @@ describe('anomaly notification lifecycle', () => {
 
         expect(sql).toContain("COALESCE(a.status, 'open') = 'open'");
         expect(sql).toContain('WITH suppressed AS');
-        expect(sql).toContain('a.ended_at IS NOT NULL');
-        expect(sql).toContain('a.ended_at IS NULL');
+        expect(sql).toContain('a.route IS NOT NULL AND a.ended_at IS NOT NULL');
+        expect(sql).toContain('a.route IS NULL OR a.ended_at IS NULL');
         expect(sql).toContain('UPDATE anomalies a');
         expect(sql).toContain('NOT EXISTS');
         expect(sql).toContain('FROM anomaly_mutes m');

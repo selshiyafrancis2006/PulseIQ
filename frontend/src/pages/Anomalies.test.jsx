@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Anomalies from './Anomalies';
 
-const { apiGet, apiPatch, apiPost, useHosts } = vi.hoisted(() => ({
+const { apiGet, apiPatch, apiPost, apiDelete, useHosts } = vi.hoisted(() => ({
+  apiDelete: vi.fn(),
   apiGet: vi.fn(),
   apiPatch: vi.fn(),
   apiPost: vi.fn(),
@@ -10,7 +11,7 @@ const { apiGet, apiPatch, apiPost, useHosts } = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/api', () => ({
-  default: { get: apiGet, patch: apiPatch, post: apiPost },
+  default: { get: apiGet, patch: apiPatch, post: apiPost, delete: apiDelete },
 }));
 
 vi.mock('../hooks/useHosts', () => ({
@@ -54,9 +55,11 @@ const detectionState = (overrides = {}) => ({
 // Routes api.get by URL so the order of the two requests does not matter.
 // `anomalies` and `status` can each be a value, an Error (rejects), or a
 // function returning either, so a test can change the answer per call.
-const mockApi = ({ anomalies = [], status = detectionState() } = {}) => {
+const mockApi = ({ anomalies = [], status = detectionState(), mutes = [] } = {}) => {
   apiGet.mockImplementation((url) => {
-    const source = url === '/anomalies/status' ? status : anomalies;
+    const source = url === '/anomalies/status'
+      ? status
+      : url === '/anomalies/mutes' ? mutes : anomalies;
     const value = typeof source === 'function' ? source() : source;
 
     if (value instanceof Error || (value && value.reject)) {
@@ -172,6 +175,7 @@ describe('Anomalies page', () => {
     let resolveSecond;
     apiGet.mockImplementation((url) => {
       if (url === '/anomalies/status') return Promise.resolve({ data: detectionState() });
+      if (url === '/anomalies/mutes') return Promise.resolve({ data: [] });
       return new Promise((resolve) => { resolveSecond = resolve; });
     });
     useHosts.mockReturnValue(hostsState({ selectedHostId: 2 }));
@@ -195,6 +199,7 @@ describe('Anomalies page', () => {
 
     apiGet.mockImplementation((url) => {
       if (url === '/anomalies/status') return Promise.resolve({ data: detectionState() });
+      if (url === '/anomalies/mutes') return Promise.resolve({ data: [] });
 
       anomalyRequests += 1;
 
@@ -478,6 +483,97 @@ describe('Anomalies page', () => {
       const alert = await screen.findByRole('alert');
       expect(within(alert).getByText('Host not found')).toBeInTheDocument();
       expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('filters and paging', () => {
+    const page = (start, count) => Array.from(
+      { length: count },
+      (_, index) => anomaly({ id: start + index })
+    );
+
+    test('sends the chosen filters and says when nothing matches', async () => {
+      render(<Anomalies />);
+
+      await screen.findByText(/No anomalies detected for this host/i);
+
+      fireEvent.change(screen.getByLabelText('Filter by metric'), { target: { value: 'cpu_usage' } });
+      fireEvent.change(screen.getByLabelText('Filter by severity'), { target: { value: 'critical' } });
+      fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'open' } });
+      fireEvent.change(screen.getByLabelText('Detected from'), { target: { value: '2026-11-23' } });
+
+      await waitFor(() => {
+        expect(apiGet).toHaveBeenCalledWith('/anomalies', {
+          params: {
+            host_id: 1,
+            metric_name: 'cpu_usage',
+            severity: 'critical',
+            status: 'open',
+            from: new Date('2026-11-23T00:00:00.000').toISOString(),
+          },
+        });
+      });
+      expect(await screen.findByText('No anomalies match these filters.')).toBeInTheDocument();
+    });
+
+    test('loads the next page on request', async () => {
+      apiGet.mockImplementation((url, { params }) => {
+        if (url === '/anomalies/status') return Promise.resolve({ data: detectionState() });
+        if (url === '/anomalies/mutes') return Promise.resolve({ data: [] });
+        return Promise.resolve({ data: params.limit ? page(1, 60) : page(1, 50) });
+      });
+
+      render(<Anomalies />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+
+      await waitFor(() => {
+        expect(screen.getAllByLabelText(/^Status of cpu usage anomaly/)).toHaveLength(60);
+      });
+      expect(apiGet).toHaveBeenCalledWith('/anomalies', {
+        params: { host_id: 1, limit: 100, offset: 0 },
+      });
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('active mutes', () => {
+    const mute = {
+      id: 5,
+      host_id: 1,
+      metric_name: 'cpu_usage',
+      service_name: '',
+      route: '',
+      muted_until: '2026-11-24T10:00:00.000Z',
+    };
+
+    test('lists a mute and cancels it', async () => {
+      let active = [mute];
+      mockApi({ mutes: () => active });
+      apiDelete.mockImplementation(() => {
+        active = [];
+        return Promise.resolve({ data: {} });
+      });
+
+      render(<Anomalies />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel mute for CPU Usage' }));
+
+      expect(apiDelete).toHaveBeenCalledWith('/anomalies/mutes/5');
+      expect(await screen.findByRole('status')).toHaveTextContent('Mute cancelled.');
+      expect(screen.queryByRole('region', { name: 'Active mutes' })).not.toBeInTheDocument();
+    });
+
+    test('keeps the mute and shows the error when cancelling fails', async () => {
+      mockApi({ mutes: [mute] });
+      apiDelete.mockRejectedValue({ response: { data: { error: 'Anomaly mute not found' } } });
+
+      render(<Anomalies />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel mute for CPU Usage' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Anomaly mute not found');
+      expect(screen.getByRole('button', { name: 'Cancel mute for CPU Usage' })).toBeInTheDocument();
     });
   });
 });
