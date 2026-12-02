@@ -15,24 +15,54 @@ const verifyHostOwnership = async (hostId, userId) => {
     return result.rows.length > 0;
 };
 
-const fetchAnomalies = async (hostId, limit = 50) => {
+const fetchAnomalies = async (hostId, filters = {}) => {
+    const values = [hostId];
+    const conditions = ['host_id = $1'];
+
+    const addFilter = (column, value) => {
+        if (value === undefined || value === null || value === '') return;
+        values.push(value);
+        conditions.push(`${column} = $${values.length}`);
+    };
+
+    addFilter('metric_name', filters.metric_name);
+    addFilter('severity', filters.severity);
+    addFilter('status', filters.status);
+    addFilter('source', filters.source);
+
+    if (filters.from) {
+        values.push(filters.from);
+        conditions.push(`timestamp >= $${values.length}`);
+    }
+
+    if (filters.to) {
+        values.push(filters.to);
+        conditions.push(`timestamp <= $${values.length}`);
+    }
+
+    const limit = filters.limit ?? 50;
+    const offset = filters.offset ?? 0;
+
+    values.push(limit);
+    const limitIndex = values.length;
+
+    values.push(offset);
+    const offsetIndex = values.length;
 
     const result = await pool.query(
-        `SELECT id, metric_name, value, baseline_mean, baseline_stddev, deviation_score,
-                severity, source, bucket_start, ended_at, timestamp, service_name, route,
-                status, status_updated_at, status_updated_by, notified_at
+        `SELECT id, host_id, metric_name, value, baseline_mean, baseline_stddev,
+                deviation_score, severity, source, bucket_start, ended_at, timestamp,
+                service_name, route, status, status_updated_at, status_updated_by,
+                notified_at
          FROM anomalies
-         WHERE host_id = $1
-         ORDER BY timestamp DESC
-         LIMIT $2`,
-        [hostId, limit]
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY timestamp DESC, id DESC
+         LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+        values
     );
 
-    // serializeAnomaly adds metric_label, unit and direction. The raw columns
-    // are kept so existing consumers (status_updated_by, notified_at) still work.
     return result.rows.map((row) => ({ ...row, ...serializeAnomaly(row) }));
 };
-
 // Detection state per metric for one host:
 //   collecting  no baseline yet (fewer than the minimum hourly samples)
 //   warming_up  a baseline exists but rests on fewer than `warmupSamples`
@@ -139,8 +169,33 @@ async function muteAnomalySeries(userId, hostId, metricName, serviceName, route,
          DO UPDATE SET
              user_id = EXCLUDED.user_id,
              muted_until = EXCLUDED.muted_until
-         RETURNING host_id, metric_name, service_name, route, muted_until`,
+         RETURNING id, host_id, metric_name, service_name, route, muted_until`,
         [userId, hostId, metricName, serviceName || '', route || '', durationMinutes]
+    );
+
+    return result.rows[0] || null;
+}
+async function fetchAnomalyMutes(userId, hostId) {
+    const result = await pool.query(
+        `SELECT id, host_id, metric_name, service_name, route,
+                muted_until, created_at
+         FROM anomaly_mutes
+         WHERE user_id = $1
+           AND host_id = $2
+           AND muted_until > NOW()
+         ORDER BY muted_until ASC, id ASC`,
+        [userId, hostId]
+    );
+
+    return result.rows;
+}
+
+async function cancelAnomalyMute(muteId, userId) {
+    const result = await pool.query(
+        `DELETE FROM anomaly_mutes
+         WHERE id = $1 AND user_id = $2
+         RETURNING id, host_id, metric_name, service_name, route`,
+        [muteId, userId]
     );
 
     return result.rows[0] || null;
@@ -150,5 +205,7 @@ module.exports = {
     fetchAnomalies,
     fetchDetectionState,
     updateAnomalyStatus,
-    muteAnomalySeries
+    muteAnomalySeries,
+    fetchAnomalyMutes,
+    cancelAnomalyMute
 };

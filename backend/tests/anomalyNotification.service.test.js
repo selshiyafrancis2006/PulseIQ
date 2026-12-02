@@ -1,4 +1,4 @@
-﻿jest.mock('../src/config/db', () => ({
+jest.mock('../src/config/db', () => ({
     query: jest.fn()
 }));
 
@@ -69,6 +69,10 @@ describe('anomaly notification lifecycle', () => {
         const [sql, params] = db.query.mock.calls[0];
 
         expect(sql).toContain("COALESCE(a.status, 'open') = 'open'");
+        expect(sql).toContain('WITH suppressed AS');
+        expect(sql).toContain('a.ended_at IS NOT NULL');
+        expect(sql).toContain('a.ended_at IS NULL');
+        expect(sql).toContain('UPDATE anomalies a');
         expect(sql).toContain('NOT EXISTS');
         expect(sql).toContain('FROM anomaly_mutes m');
         expect(sql).toContain('m.muted_until > NOW()');
@@ -76,7 +80,7 @@ describe('anomaly notification lifecycle', () => {
         expect(params).toEqual([25, 5]);
     });
 
-    test('releases a claim when a series is muted after the anomaly was claimed', async () => {
+    test('marks an anomaly handled when a series is muted after the anomaly was claimed', async () => {
         const anomaly = makeAnomaly();
 
         db.query
@@ -97,10 +101,10 @@ describe('anomaly notification lifecycle', () => {
         expect(summary.skippedMuted).toBe(1);
         expect(summary.sent).toBe(0);
 
-        const releaseSql = db.query.mock.calls[2][0];
+        const handledSql = db.query.mock.calls[2][0];
 
-        expect(releaseSql).toContain('SET notification_claimed_at = NULL');
-        expect(releaseSql).not.toContain('SET notified_at = NOW()');
+        expect(handledSql).toContain('SET notified_at = NOW()');
+        expect(handledSql).toContain('notification_claimed_at = NULL');
         expect(notifyUser).not.toHaveBeenCalled();
         expect(isUserMuted).not.toHaveBeenCalled();
     });

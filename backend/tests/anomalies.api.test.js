@@ -265,3 +265,171 @@ describe('POST /api/anomalies/mute', () => {
         expect(response.status).toBe(404);
     });
 });
+
+// Step 6: anomaly filtering, pagination, and mute lifecycle.
+describe('GET /api/anomalies filters and pagination', () => {
+    test('filters by metric and severity while preserving array response', async () => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, severity, bucket_start, timestamp)
+             VALUES
+                ($1, 'cpu_usage', 90, 30, 5, 12, 'critical', NOW(), NOW()),
+                ($1, 'memory_usage', 85, 40, 5, 9, 'warning', NOW(), NOW())`,
+            [hostId]
+        );
+
+        const response = await request(app)
+            .get(`/api/anomalies?host_id=${hostId}&metric_name=cpu_usage&severity=critical`)
+            .set(authHeader(user.token));
+
+        expect(response.status).toBe(200);
+        expect(Array.isArray(response.body)).toBe(true);
+        expect(response.body).toHaveLength(1);
+        expect(response.body[0].metric_name).toBe('cpu_usage');
+        expect(response.body[0].severity).toBe('critical');
+    });
+
+    test('supports limit and offset', async () => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean, baseline_stddev,
+                 deviation_score, bucket_start, timestamp)
+             SELECT $1, 'cpu_usage', 90, 30, 5, 12,
+                    NOW() - (n * INTERVAL '1 minute'),
+                    NOW() - (n * INTERVAL '1 minute')
+             FROM generate_series(1, 3) AS n`,
+            [hostId]
+        );
+
+        const response = await request(app)
+            .get(`/api/anomalies?host_id=${hostId}&limit=1&offset=1`)
+            .set(authHeader(user.token));
+
+        expect(response.status).toBe(200);
+        expect(response.body).toHaveLength(1);
+    });
+
+    test.each([
+        ['metric_name', 'unknown_metric'],
+        ['severity', 'urgent'],
+        ['status', 'closed'],
+        ['limit', '0'],
+        ['offset', '-1'],
+        ['from', 'not-a-date']
+    ])('rejects invalid %s filter', async (key, value) => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        const response = await request(app)
+            .get(`/api/anomalies?host_id=${hostId}&${key}=${encodeURIComponent(value)}`)
+            .set(authHeader(user.token));
+
+        expect(response.status).toBe(400);
+    });
+});
+
+describe('Anomaly mute lifecycle', () => {
+    test('rejects an unknown anomaly metric when creating a mute', async () => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        const response = await request(app)
+            .post('/api/anomalies/mute')
+            .set(authHeader(user.token))
+            .send({
+                host_id: hostId,
+                metric_name: 'made_up_metric',
+                duration_minutes: 60
+            });
+
+        expect(response.status).toBe(400);
+    });
+
+    test('lists active mutes for the owned host', async () => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        const created = await request(app)
+            .post('/api/anomalies/mute')
+            .set(authHeader(user.token))
+            .send({
+                host_id: hostId,
+                metric_name: 'cpu_usage',
+                duration_minutes: 60
+            });
+
+        expect(created.status).toBe(201);
+
+        const response = await request(app)
+            .get(`/api/anomalies/mutes?host_id=${hostId}`)
+            .set(authHeader(user.token));
+
+        expect(response.status).toBe(200);
+        expect(response.body).toHaveLength(1);
+        expect(response.body[0].metric_name).toBe('cpu_usage');
+        expect(response.body[0].id).toBeDefined();
+    });
+
+    test('cancels an owned mute', async () => {
+        const user = await createUser();
+        const hostId = await createHost(user);
+
+        const created = await request(app)
+            .post('/api/anomalies/mute')
+            .set(authHeader(user.token))
+            .send({
+                host_id: hostId,
+                metric_name: 'cpu_usage',
+                duration_minutes: 60
+            });
+
+        const muteId = created.body.id;
+
+        const cancelled = await request(app)
+            .delete(`/api/anomalies/mutes/${muteId}`)
+            .set(authHeader(user.token));
+
+        expect(cancelled.status).toBe(200);
+        expect(cancelled.body.id).toBe(muteId);
+
+        const stored = await pool.query(
+            'SELECT id FROM anomaly_mutes WHERE id = $1',
+            [muteId]
+        );
+        expect(stored.rows).toHaveLength(0);
+    });
+
+    test('does not allow another user to cancel a mute', async () => {
+        const owner = await createUser();
+        const other = await createUser();
+        const hostId = await createHost(owner);
+
+        const created = await request(app)
+            .post('/api/anomalies/mute')
+            .set(authHeader(owner.token))
+            .send({
+                host_id: hostId,
+                metric_name: 'cpu_usage',
+                duration_minutes: 60
+            });
+
+        const response = await request(app)
+            .delete(`/api/anomalies/mutes/${created.body.id}`)
+            .set(authHeader(other.token));
+
+        expect(response.status).toBe(404);
+
+        const stored = await pool.query(
+            'SELECT id FROM anomaly_mutes WHERE id = $1',
+            [created.body.id]
+        );
+        expect(stored.rows).toHaveLength(1);
+    });
+});

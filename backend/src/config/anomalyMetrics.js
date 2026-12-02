@@ -1,24 +1,37 @@
-// Labels, units, severity and direction for anomaly rows. Host metrics come
-// from config/metrics.js (METRIC_DEFINITIONS); route-level APM latency is the
-// one metric that is not a host metric.
+﻿// Labels, units, severity and direction for anomaly rows. Host metrics come
+// from config/metrics.js; route-level APM metrics are defined here.
 
 const { METRIC_DEFINITIONS, METRIC_NAMES } = require('./metrics');
 
 const APM_ANOMALY_METRIC = 'apm_p95_ms';
 
-const APM_DEFINITION = Object.freeze({
-    label: 'p95 latency',
-    unit: 'ms'
+const APM_DEFINITIONS = Object.freeze({
+    apm_p95_ms: Object.freeze({
+        label: 'p95 latency',
+        unit: 'ms'
+    }),
+    apm_error_rate: Object.freeze({
+        label: 'Error rate',
+        unit: '%'
+    }),
+    apm_throughput_drop: Object.freeze({
+        label: 'Throughput',
+        unit: 'req/5m'
+    })
 });
 
-const ANOMALY_METRIC_NAMES = Object.freeze([...METRIC_NAMES, APM_ANOMALY_METRIC]);
+const APM_ANOMALY_METRIC_NAMES = Object.freeze(
+    Object.keys(APM_DEFINITIONS)
+);
 
-// P1 persists configurable severity on each anomaly row.
-// Only warning and critical are valid persisted values.
+const ANOMALY_METRIC_NAMES = Object.freeze([
+    ...METRIC_NAMES,
+    ...APM_ANOMALY_METRIC_NAMES
+]);
+
 const SEVERITIES = Object.freeze(['warning', 'critical']);
 const SEVERITY_RANK = Object.freeze({ warning: 1, critical: 2 });
 
-// Use the persisted severity column in SQL filters and grouping.
 const severitySql = (column = 'severity') => `(${column})`;
 
 function isKnownAnomalyMetric(name) {
@@ -26,8 +39,8 @@ function isKnownAnomalyMetric(name) {
 }
 
 function describeAnomalyMetric(name) {
-    if (name === APM_ANOMALY_METRIC) {
-        return { label: APM_DEFINITION.label, unit: APM_DEFINITION.unit };
+    if (APM_DEFINITIONS[name]) {
+        return APM_DEFINITIONS[name];
     }
 
     const definition = METRIC_DEFINITIONS[name];
@@ -43,7 +56,6 @@ function directionFromValues(value, baselineMean) {
     return Number(value) >= Number(baselineMean) ? 'spike' : 'drop';
 }
 
-// The shape the API returns for one anomalies row.
 function serializeAnomaly(row) {
     const { label, unit } = describeAnomalyMetric(row.metric_name);
 
@@ -73,6 +85,8 @@ function serializeAnomaly(row) {
 
 module.exports = {
     APM_ANOMALY_METRIC,
+    APM_ANOMALY_METRIC_NAMES,
+    APM_DEFINITIONS,
     ANOMALY_METRIC_NAMES,
     SEVERITIES,
     SEVERITY_RANK,

@@ -20,6 +20,8 @@ const {
     resetServiceColumnCache
 } = require('../src/services/apmAlerting.service');
 
+const { rollupApm5Minute } = require('../src/services/apmRollup.service');
+
 const MINUTE = 60 * 1000;
 
 beforeEach(async () => {
@@ -604,9 +606,18 @@ describe('latency baseline anomalies', () => {
                 [hostId, 100 + (h % 5) * 10, at]
             );
         }
+
+        const hourStart = new Date(
+            Math.floor(now.getTime() / hourMs) * hourMs
+        );
+
+        await rollupApm5Minute(pool, {
+            from: new Date(hourStart.getTime() - (hours + 2) * hourMs),
+            to: hourStart
+        });
     }
 
-    test('flags a route far above its normal p95, once per cooldown', async () => {
+    test('keeps one incident open while a route remains anomalous', async () => {
         const user = await createUserWithHost();
         const now = new Date();
 
@@ -628,20 +639,164 @@ describe('latency baseline anomalies', () => {
             count: 30,
             duration: 2000
         });
-        expect(await detectApmAnomalies(later)).toBe(1);
+        expect(await detectApmAnomalies(later)).toBe(0);
 
         const response = await request(app)
             .get(`/api/anomalies?host_id=${user.hostId}`)
             .set(authHeader(user.token));
 
         expect(response.status).toBe(200);
-        expect(response.body).toHaveLength(2);
+        expect(response.body).toHaveLength(1);
         expect(response.body[0]).toMatchObject({
             metric_name: 'apm_p95_ms',
             route: '/api/orders'
         });
     });
 
+    test('preserves incident status, closes on recovery and reopens on a new breach', async () => {
+        const user = await createUserWithHost();
+        const now = new Date();
+
+        await seedHourlyHistory(user.hostId, now);
+        await recomputeApmBaselines();
+
+        await addTraces(user.hostId, now, {
+            count: 30,
+            duration: 2000
+        });
+
+        expect(await detectApmAnomalies(now)).toBe(1);
+
+        let result = await pool.query(
+            `SELECT id, status, ended_at
+             FROM anomalies
+             WHERE host_id = $1 AND metric_name = 'apm_p95_ms'`,
+            [user.hostId]
+        );
+
+        expect(result.rows).toHaveLength(1);
+        const firstIncidentId = result.rows[0].id;
+
+        await pool.query(
+            `UPDATE anomalies SET status = 'acknowledged' WHERE id = $1`,
+            [firstIncidentId]
+        );
+
+        const continuedAt = new Date(now.getTime() + 5 * MINUTE);
+        await addTraces(user.hostId, continuedAt, {
+            count: 30,
+            duration: 2200
+        });
+
+        expect(await detectApmAnomalies(continuedAt)).toBe(0);
+
+        result = await pool.query(
+            `SELECT id, status, ended_at
+             FROM anomalies
+             WHERE id = $1`,
+            [firstIncidentId]
+        );
+
+        expect(result.rows[0]).toMatchObject({
+            id: firstIncidentId,
+            status: 'acknowledged',
+            ended_at: null
+        });
+
+        const recoveredAt = new Date(now.getTime() + 10 * MINUTE);
+        await addTraces(user.hostId, recoveredAt, {
+            count: 30,
+            duration: 110
+        });
+
+        expect(await detectApmAnomalies(recoveredAt)).toBe(0);
+
+        result = await pool.query(
+            `SELECT id, status, ended_at
+             FROM anomalies
+             WHERE id = $1`,
+            [firstIncidentId]
+        );
+
+        expect(result.rows[0].status).toBe('acknowledged');
+        expect(result.rows[0].ended_at).not.toBeNull();
+
+        const breachedAgainAt = new Date(now.getTime() + 20 * MINUTE);
+        await addTraces(user.hostId, breachedAgainAt, {
+            count: 30,
+            duration: 2500
+        });
+
+        expect(await detectApmAnomalies(breachedAgainAt)).toBe(1);
+
+        result = await pool.query(
+            `SELECT id, status, ended_at
+             FROM anomalies
+             WHERE host_id = $1 AND metric_name = 'apm_p95_ms'
+             ORDER BY id`,
+            [user.hostId]
+        );
+
+        expect(result.rows).toHaveLength(2);
+        expect(result.rows[1].id).not.toBe(firstIncidentId);
+        expect(result.rows[1].ended_at).toBeNull();
+        expect(result.rows[1].status).toBe('open');
+    });
+
+    test('detects abnormal 5xx error rates', async () => {
+        const user = await createUserWithHost();
+        const now = new Date();
+
+        await seedHourlyHistory(user.hostId, now);
+        await recomputeApmBaselines();
+
+        await addTraces(user.hostId, now, {
+            count: 30,
+            status: 503,
+            duration: 110
+        });
+
+        expect(await detectApmAnomalies(now)).toBe(1);
+
+        const result = await pool.query(
+            `SELECT metric_name, value
+             FROM anomalies
+             WHERE host_id = $1`,
+            [user.hostId]
+        );
+
+        expect(result.rows).toHaveLength(1);
+        expect(result.rows[0].metric_name).toBe('apm_error_rate');
+        expect(Number(result.rows[0].value)).toBe(100);
+    });
+
+    test('detects a significant non-zero throughput drop', async () => {
+        const user = await createUserWithHost();
+        const now = new Date();
+
+        await seedHourlyHistory(user.hostId, now);
+        await recomputeApmBaselines();
+
+        await addTraces(user.hostId, now, {
+            count: 1,
+            status: 200,
+            duration: 110
+        });
+
+        expect(await detectApmAnomalies(now)).toBe(1);
+
+        const result = await pool.query(
+            `SELECT metric_name, value, baseline_mean
+             FROM anomalies
+             WHERE host_id = $1`,
+            [user.hostId]
+        );
+
+        expect(result.rows).toHaveLength(1);
+        expect(result.rows[0].metric_name).toBe('apm_throughput_drop');
+        expect(Number(result.rows[0].value)).toBe(1);
+        expect(Number(result.rows[0].baseline_mean)).toBeGreaterThan(1);
+    });
     test('does not flag normal latency', async () => {
         const user = await createUserWithHost();
         const now = new Date();

@@ -19,11 +19,37 @@ const seriesKey = (hostId, metricName, serviceName, route) =>
 
 async function claimPendingAnomalies(limit = BATCH_SIZE) {
     const result = await db.query(
-        `WITH candidates AS (
+        `WITH suppressed AS (
+             UPDATE anomalies a
+             SET notified_at = NOW(), notification_claimed_at = NULL
+             WHERE a.notified_at IS NULL
+               AND a.host_id IS NOT NULL
+               AND (
+                   a.ended_at IS NOT NULL
+                   OR (
+                       COALESCE(a.status, 'open') = 'open'
+                       AND EXISTS (
+                           SELECT 1
+                           FROM anomaly_mutes m
+                           WHERE m.host_id = a.host_id
+                             AND m.metric_name = a.metric_name
+                             AND COALESCE(m.service_name, '') = COALESCE(a.service_name, '')
+                             AND COALESCE(m.route, '') = COALESCE(a.route, '')
+                             AND m.muted_until > NOW()
+                       )
+                   )
+               )
+             RETURNING a.id
+         ),
+         candidates AS (
              SELECT a.id
              FROM anomalies a
              WHERE a.notified_at IS NULL
                AND a.host_id IS NOT NULL
+               AND a.ended_at IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM suppressed s WHERE s.id = a.id
+               )
                AND COALESCE(a.status, 'open') = 'open'
                AND (
                    a.notification_claimed_at IS NULL
@@ -139,7 +165,7 @@ async function dispatchAnomalyNotifications(now = Date.now()) {
 
                 if (mutes.has(seriesKey(row.host_id, row.metric_name, row.service_name, row.route))) {
                     summary.skippedMuted += 1;
-                    await releaseClaim(row.id);
+                    await markHandled(row.id);
                     continue;
                 }
 

@@ -1,4 +1,4 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 const { notifyUser } = require('./notification.service');
 
 const APM_METRICS = Object.freeze([
@@ -501,7 +501,7 @@ async function evaluateApmRules(now = new Date()) {
 }
 
 // Recomputes each route's normal p95 from hourly p95 values over 7 days.
-async function recomputeApmBaselines() {
+async function recomputeLegacyApmBaselines() {
     const includeService = await hasServiceColumn();
     const serviceExpr = includeService ? `COALESCE(service_name, '')` : `''`;
 
@@ -536,70 +536,527 @@ async function recomputeApmBaselines() {
     return result.rowCount;
 }
 
-// Flags routes whose current p95 is far above their normal p95.
-// Each (host, service, route) is flagged at most once per cooldown.
-async function detectApmAnomalies(now = new Date()) {
-    const includeService = await hasServiceColumn();
-    const serviceExpr = includeService ? `COALESCE(t.service_name, '')` : `''`;
 
-    const result = await db.query(
-        `WITH current_p95 AS (
-             SELECT t.host_id,
-                    ${serviceExpr} AS service_name,
-                    t.route,
-                    COUNT(*)::int AS requests,
-                    percentile_cont(0.95) WITHIN GROUP (ORDER BY t.duration_ms) AS p95
-             FROM traces t
-             WHERE t.timestamp >  $1::timestamptz - ($2::int * INTERVAL '1 minute')
-               AND t.timestamp <= $1::timestamptz
-               AND t.duration_ms IS NOT NULL
-             GROUP BY 1, 2, 3
-             HAVING COUNT(*) >= $3
-         ),
-         scored AS (
-             SELECT c.host_id, c.service_name, c.route, c.p95,
-                    b.mean_p95, b.stddev_p95,
-                    (c.p95 - b.mean_p95) / NULLIF(b.stddev_p95, 0) AS z
-             FROM current_p95 c
-             JOIN apm_route_baselines b
-               ON b.host_id = c.host_id
-              AND b.service_name = c.service_name
-              AND b.route = c.route
-             WHERE b.stddev_p95 >= 0.01
-         )
-         INSERT INTO anomalies
-            (host_id, metric_name, value, baseline_mean, baseline_stddev,
-             deviation_score, service_name, route, timestamp, severity)
-         SELECT s.host_id, 'apm_p95_ms', s.p95, s.mean_p95, s.stddev_p95,
-                s.z, NULLIF(s.service_name, ''), s.route, $1::timestamptz,
-                CASE WHEN s.z >= $7::float8 THEN 'critical' ELSE 'warning' END
-         FROM scored s
-         WHERE s.z > $4
-           AND s.p95 > s.mean_p95 * $5
-           AND NOT EXISTS (
-               SELECT 1
-               FROM anomalies a
-               WHERE a.host_id = s.host_id
-                 AND a.metric_name = 'apm_p95_ms'
-                 AND a.route = s.route
-                 AND COALESCE(a.service_name, '') = s.service_name
-                 AND a.timestamp > $1::timestamptz
-                                   - ($6::int * INTERVAL '1 minute')
-           )`,
-        [
-            now,
-            ANOMALY_WINDOW_MINUTES,
-            ANOMALY_MIN_REQUESTS,
-            ANOMALY_Z_THRESHOLD,
-            ANOMALY_MIN_RATIO,
-            ANOMALY_COOLDOWN_MINUTES,
-            Math.max(ANOMALY_CRITICAL_Z, ANOMALY_Z_THRESHOLD)
-        ]
-    );
+// Recomputes robust route/service baselines from completed hourly APM rollups.
+async function recomputeRobustApmBaselines() {
+    const result = await db.query(`
+        WITH hourly AS (
+            SELECT
+                host_id,
+                COALESCE(service_name, '') AS service_name,
+                route,
+                date_trunc('hour', bucket_start) AS hour_start,
+                SUM(request_count)::bigint AS requests,
+                SUM(error_count)::bigint AS errors,
+                SUM(
+                    request_count -
+                    COALESCE((status_code_counts ->> 'null')::bigint, 0)
+                )::bigint AS known_status_count,
+                SUM(duration_count)::bigint AS duration_count,
+                MAX(max_duration_ms) AS max_duration_ms
+            FROM apm_rollups
+            WHERE bucket_start >=
+                    date_trunc('hour', NOW()) - $2::int * INTERVAL '1 day'
+              AND bucket_start < date_trunc('hour', NOW())
+            GROUP BY
+                host_id,
+                COALESCE(service_name, ''),
+                route,
+                date_trunc('hour', bucket_start)
+        ),
+        histogram_counts AS (
+            SELECT
+                r.host_id,
+                COALESCE(r.service_name, '') AS service_name,
+                r.route,
+                date_trunc('hour', r.bucket_start) AS hour_start,
+                h.key AS latency_bucket,
+                SUM(h.value::bigint)::bigint AS bucket_count
+            FROM apm_rollups r
+            CROSS JOIN LATERAL jsonb_each_text(
+                COALESCE(r.latency_histogram, '{}'::jsonb)
+            ) h
+            WHERE r.bucket_start >=
+                    date_trunc('hour', NOW()) - $2::int * INTERVAL '1 day'
+              AND r.bucket_start < date_trunc('hour', NOW())
+            GROUP BY
+                r.host_id,
+                COALESCE(r.service_name, ''),
+                r.route,
+                date_trunc('hour', r.bucket_start),
+                h.key
+        ),
+        histogram_ranked AS (
+            SELECT
+                h.*,
+                SUM(bucket_count) OVER (
+                    PARTITION BY host_id, service_name, route, hour_start
+                    ORDER BY CASE
+                        WHEN latency_bucket = 'overflow' THEN 999999
+                        ELSE latency_bucket::int
+                    END
+                ) AS cumulative_count
+            FROM histogram_counts h
+        ),
+        hourly_p95 AS (
+            SELECT DISTINCT ON (
+                h.host_id, h.service_name, h.route, h.hour_start
+            )
+                h.host_id,
+                h.service_name,
+                h.route,
+                h.hour_start,
+                CASE
+                    WHEN h.latency_bucket = 'overflow'
+                    THEN b.max_duration_ms::double precision
+                    ELSE h.latency_bucket::double precision
+                END AS p95
+            FROM histogram_ranked h
+            JOIN hourly b
+              ON b.host_id = h.host_id
+             AND b.service_name = h.service_name
+             AND b.route = h.route
+             AND b.hour_start = h.hour_start
+            WHERE h.cumulative_count >= CEIL(b.duration_count * 0.95)
+              AND b.duration_count > 0
+            ORDER BY
+                h.host_id,
+                h.service_name,
+                h.route,
+                h.hour_start,
+                CASE
+                    WHEN h.latency_bucket = 'overflow' THEN 999999
+                    ELSE h.latency_bucket::int
+                END
+        ),
+        metric_samples AS (
+            SELECT
+                p.host_id,
+                p.service_name,
+                p.route,
+                'apm_p95_ms'::varchar AS metric_name,
+                p.hour_start,
+                p.p95 AS sample_value
+            FROM hourly_p95 p
+            JOIN hourly h
+              ON h.host_id = p.host_id
+             AND h.service_name = p.service_name
+             AND h.route = p.route
+             AND h.hour_start = p.hour_start
+            WHERE h.duration_count >= $3::int
+              AND p.p95 IS NOT NULL
+
+            UNION ALL
+
+            SELECT
+                host_id,
+                service_name,
+                route,
+                'apm_error_rate',
+                hour_start,
+                errors::double precision /
+                    NULLIF(known_status_count, 0) * 100
+            FROM hourly
+            WHERE known_status_count >= $3::int
+
+            UNION ALL
+
+            SELECT
+                host_id,
+                service_name,
+                route,
+                'apm_throughput_drop',
+                hour_start,
+                requests::double precision / 12
+            FROM hourly
+            WHERE requests > 0
+        ),
+        seasonal_samples AS (
+            SELECT
+                host_id,
+                service_name,
+                route,
+                metric_name,
+                'overall'::varchar AS season_type,
+                0::smallint AS season_key,
+                sample_value
+            FROM metric_samples
+
+            UNION ALL
+
+            SELECT
+                host_id,
+                service_name,
+                route,
+                metric_name,
+                'hour_of_day',
+                EXTRACT(HOUR FROM hour_start AT TIME ZONE 'UTC')::smallint,
+                sample_value
+            FROM metric_samples
+        ),
+        centers AS (
+            SELECT
+                host_id,
+                service_name,
+                route,
+                metric_name,
+                season_type,
+                season_key,
+                percentile_cont(0.5)
+                    WITHIN GROUP (ORDER BY sample_value) AS median_value,
+                percentile_cont(0.05)
+                    WITHIN GROUP (ORDER BY sample_value) AS p05,
+                percentile_cont(0.95)
+                    WITHIN GROUP (ORDER BY sample_value) AS p95,
+                COUNT(*)::int AS sample_count
+            FROM seasonal_samples
+            WHERE sample_value IS NOT NULL
+              AND sample_value >= 0
+              AND sample_value < 'Infinity'::double precision
+            GROUP BY
+                host_id,
+                service_name,
+                route,
+                metric_name,
+                season_type,
+                season_key
+            HAVING COUNT(*) >= CASE
+                WHEN season_type = 'overall' THEN $1::int
+                ELSE $4::int
+            END
+        ),
+        deviations AS (
+            SELECT
+                c.*,
+                (
+                    SELECT percentile_cont(0.5)
+                        WITHIN GROUP (
+                            ORDER BY ABS(s.sample_value - c.median_value)
+                        )
+                    FROM seasonal_samples s
+                    WHERE s.host_id = c.host_id
+                      AND s.service_name = c.service_name
+                      AND s.route = c.route
+                      AND s.metric_name = c.metric_name
+                      AND s.season_type = c.season_type
+                      AND s.season_key = c.season_key
+                ) AS mad,
+                (
+                    SELECT STDDEV(s.sample_value)
+                    FROM seasonal_samples s
+                    WHERE s.host_id = c.host_id
+                      AND s.service_name = c.service_name
+                      AND s.route = c.route
+                      AND s.metric_name = c.metric_name
+                      AND s.season_type = c.season_type
+                      AND s.season_key = c.season_key
+                      AND s.sample_value BETWEEN c.p05 AND c.p95
+                ) AS trimmed_stddev
+            FROM centers c
+        )
+        INSERT INTO apm_route_metric_baselines (
+            host_id,
+            service_name,
+            route,
+            metric_name,
+            season_type,
+            season_key,
+            median_value,
+            mad,
+            robust_stddev,
+            sample_count,
+            updated_at
+        )
+        SELECT
+            host_id,
+            service_name,
+            route,
+            metric_name,
+            season_type,
+            season_key,
+            median_value,
+            COALESCE(mad, 0),
+            GREATEST(
+                COALESCE(
+                    NULLIF(mad * 1.4826, 0),
+                    trimmed_stddev,
+                    0.01
+                ),
+                0.01
+            ),
+            sample_count,
+            NOW()
+        FROM deviations
+        ON CONFLICT (
+            host_id,
+            service_name,
+            route,
+            metric_name,
+            season_type,
+            season_key
+        )
+        DO UPDATE SET
+            median_value = EXCLUDED.median_value,
+            mad = EXCLUDED.mad,
+            robust_stddev = EXCLUDED.robust_stddev,
+            sample_count = EXCLUDED.sample_count,
+            updated_at = NOW()
+    `, [
+        BASELINE_MIN_BUCKETS,
+        7,
+        ANOMALY_MIN_REQUESTS,
+        3
+    ]);
 
     return result.rowCount;
 }
 
+// Runs both legacy and robust baseline recomputation during migration.
+async function recomputeApmBaselines() {
+    const legacyRoutes = await recomputeLegacyApmBaselines();
+    await recomputeRobustApmBaselines();
+
+    return legacyRoutes;
+}
+// Detects p95, 5xx error-rate and throughput anomalies using robust baselines.
+// A transaction lock serializes detector runs and protects incident lifecycle.
+async function detectApmAnomalies(now = new Date()) {
+    const includeService = await hasServiceColumn();
+    const serviceExpr = includeService
+        ? `COALESCE(t.service_name, '')`
+        : `''`;
+
+    const client = await db.connect();
+    let opened = 0;
+
+    try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(7003, 1)');
+
+        const currentResult = await client.query(
+            `SELECT
+                t.host_id,
+                ${serviceExpr} AS service_name,
+                t.route,
+                COUNT(*)::int AS requests,
+                COUNT(t.duration_ms)::int AS duration_count,
+                percentile_cont(0.95) WITHIN GROUP (
+                    ORDER BY t.duration_ms
+                ) FILTER (WHERE t.duration_ms IS NOT NULL) AS p95,
+                COUNT(t.status_code)::int AS known_status_count,
+                COUNT(*) FILTER (
+                    WHERE t.status_code >= 500
+                )::int AS server_errors
+             FROM traces t
+             WHERE t.timestamp > $1::timestamptz
+                                      - ($2::int * INTERVAL '1 minute')
+               AND t.timestamp <= $1::timestamptz
+               AND t.route IS NOT NULL
+             GROUP BY t.host_id, ${serviceExpr}, t.route`,
+            [now, ANOMALY_WINDOW_MINUTES]
+        );
+
+        const hourOfDay = Number(
+            new Intl.DateTimeFormat('en-US', {
+                timeZone: 'UTC',
+                hour: '2-digit',
+                hourCycle: 'h23'
+            }).format(now)
+        );
+
+        for (const route of currentResult.rows) {
+            const baselineResult = await client.query(
+                `SELECT DISTINCT ON (metric_name)
+                    metric_name,
+                    median_value,
+                    robust_stddev,
+                    sample_count
+                 FROM apm_route_metric_baselines
+                 WHERE host_id = $1
+                   AND service_name = $2
+                   AND route = $3
+                   AND metric_name = ANY($4::text[])
+                   AND (
+                       (season_type = 'hour_of_day' AND season_key = $5)
+                       OR
+                       (season_type = 'overall' AND season_key = 0)
+                   )
+                 ORDER BY metric_name,
+                    CASE WHEN season_type = 'hour_of_day' THEN 0 ELSE 1 END`,
+                [
+                    route.host_id,
+                    route.service_name,
+                    route.route,
+                    APM_METRICS,
+                    hourOfDay
+                ]
+            );
+
+            const baselines = new Map(
+                baselineResult.rows.map(row => [row.metric_name, row])
+            );
+
+            const measurements = [
+                {
+                    metric: 'apm_p95_ms',
+                    value: Number(route.p95),
+                    sufficient: Number(route.duration_count) >= ANOMALY_MIN_REQUESTS,
+                    highIsBad: true,
+                    ratio: true
+                },
+                {
+                    metric: 'apm_error_rate',
+                    value: Number(route.known_status_count) > 0
+                        ? Number(route.server_errors) /
+                            Number(route.known_status_count) * 100
+                        : 0,
+                    sufficient: Number(route.known_status_count) >= ANOMALY_MIN_REQUESTS,
+                    highIsBad: true,
+                    ratio: false
+                },
+                {
+                    metric: 'apm_throughput_drop',
+                    value: Number(route.requests),
+                    sufficient: Number(route.requests) > 0,
+                    highIsBad: false,
+                    ratio: true
+                }
+            ];
+
+            for (const measurement of measurements) {
+                if (!measurement.sufficient) continue;
+
+                const baseline = baselines.get(measurement.metric);
+                if (!baseline || Number(baseline.sample_count) < BASELINE_MIN_BUCKETS) {
+                    continue;
+                }
+
+                const mean = Number(baseline.median_value);
+                const stddev = Math.max(Number(baseline.robust_stddev), 0.01);
+                if (!Number.isFinite(mean) || !Number.isFinite(stddev) || stddev <= 0) {
+                    continue;
+                }
+
+                const z = measurement.highIsBad
+                    ? (measurement.value - mean) / stddev
+                    : (mean - measurement.value) / stddev;
+
+                const ratioPassed = !measurement.ratio || (
+                    measurement.highIsBad
+                        ? measurement.value > mean * ANOMALY_MIN_RATIO
+                        : mean > measurement.value * ANOMALY_MIN_RATIO
+                );
+
+                const anomalous = z > ANOMALY_Z_THRESHOLD &&
+                    ratioPassed &&
+                    (measurement.highIsBad
+                        ? measurement.value > mean
+                        : measurement.value < mean);
+
+                const activeResult = await client.query(
+                    `SELECT id
+                     FROM anomalies
+                     WHERE host_id = $1
+                       AND metric_name = $2
+                       AND COALESCE(service_name, '') = $3
+                       AND route = $4
+                       AND ended_at IS NULL
+                     ORDER BY timestamp DESC, id DESC
+                     LIMIT 1
+                     FOR UPDATE`,
+                    [
+                        route.host_id,
+                        measurement.metric,
+                        route.service_name,
+                        route.route
+                    ]
+                );
+
+                const active = activeResult.rows[0];
+
+                if (anomalous) {
+                    const severity = z >= Math.max(
+                        ANOMALY_CRITICAL_Z,
+                        ANOMALY_Z_THRESHOLD
+                    ) ? 'critical' : 'warning';
+
+                    if (active) {
+                        await client.query(
+                            `UPDATE anomalies
+                             SET value = $2,
+                                 baseline_mean = $3,
+                                 baseline_stddev = $4,
+                                 deviation_score = $5,
+                                 severity = $6
+                             WHERE id = $1`,
+                            [
+                                active.id,
+                                measurement.value,
+                                mean,
+                                stddev,
+                                z,
+                                severity
+                            ]
+                        );
+                    } else {
+                        await client.query(
+                            `INSERT INTO anomalies (
+                                host_id,
+                                metric_name,
+                                value,
+                                baseline_mean,
+                                baseline_stddev,
+                                deviation_score,
+                                service_name,
+                                route,
+                                timestamp,
+                                severity,
+                                source
+                            )
+                            VALUES (
+                                $1, $2, $3, $4, $5, $6,
+                                NULLIF($7, ''), $8, $9, $10, 'hourly'
+                            )`,
+                            [
+                                route.host_id,
+                                measurement.metric,
+                                measurement.value,
+                                mean,
+                                stddev,
+                                z,
+                                route.service_name,
+                                route.route,
+                                now,
+                                severity
+                            ]
+                        );
+                        opened += 1;
+                    }
+                } else if (active) {
+                    await client.query(
+                        `UPDATE anomalies
+                         SET ended_at = $2
+                         WHERE id = $1
+                           AND ended_at IS NULL`,
+                        [active.id, now]
+                    );
+                }
+            }
+        }
+
+        await client.query('COMMIT');
+        return opened;
+    } catch (error) {
+        try {
+            await client.query('ROLLBACK');
+        } catch (rollbackError) {
+            console.error('APM anomaly rollback failed:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 module.exports = {
     APM_METRICS,
     OPERATORS,
