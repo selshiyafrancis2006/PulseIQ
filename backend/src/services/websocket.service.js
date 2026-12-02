@@ -22,7 +22,9 @@ function broadcastMetrics(data) {
 
         if (
             client.readyState === 1 &&
-            client.hostId === data.host_id
+            client.hostId === data.host_id &&
+            // Process-page sockets get only process notices
+            client.channel !== 'processes'
         ) {
 
             client.send(
@@ -35,7 +37,36 @@ function broadcastMetrics(data) {
 
 }
 
+// Tells open Processes pages that a host has a new snapshot. Only a notice is
+// sent; the page reads the data through the authenticated REST endpoint.
+function broadcastProcesses({ host_id: hostId, collected_at: collectedAt }) {
+
+    if (!wss) return;
+
+    const message = JSON.stringify({
+        type: 'processes',
+        host_id: hostId,
+        collected_at: collectedAt
+    });
+
+    wss.clients.forEach((client) => {
+
+        if (
+            client.readyState === 1 &&
+            client.channel === 'processes' &&
+            client.hostId === hostId
+        ) {
+
+            client.send(message);
+
+        }
+
+    });
+
+}
+
 module.exports = {
     setWSS,
-    broadcastMetrics
+    broadcastMetrics,
+    broadcastProcesses
 };

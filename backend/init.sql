@@ -1300,6 +1300,10 @@ ALTER TABLE host_processes
     ADD COLUMN IF NOT EXISTS state_counts JSONB,
     ADD COLUMN IF NOT EXISTS interval_ms INTEGER CHECK (interval_ms > 0);
 
+ALTER TABLE host_processes
+    ADD COLUMN IF NOT EXISTS groups JSONB,
+    ADD COLUMN IF NOT EXISTS cpu_cores INTEGER CHECK (cpu_cores > 0);
+
 
 -- ===== load average + swap metrics =====
 ALTER TABLE metrics

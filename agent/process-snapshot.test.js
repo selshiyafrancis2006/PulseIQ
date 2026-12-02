@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
     normalizeState,
     summarizeProcesses,
+    groupProcesses,
     buildSnapshot,
     createProcessReporter
 } = require('./process-snapshot');
@@ -34,7 +35,12 @@ test('converts memory from KB to MB and rounds cpu', () => {
         name: 'node',
         cpu: 12.35,
         memory_mb: 50,
-        state: 'running'
+        state: 'running',
+        ppid: null,
+        user: null,
+        started_at: null,
+        threads: null,
+        command: null
     });
 });
 
@@ -46,9 +52,11 @@ test('skips entries without a pid or a name and treats bad numbers as 0', () => 
         { pid: 6, name: 'bad-numbers', cpu: 'x', memRss: -5 }
     ]);
 
-    assert.deepEqual(result, [
-        { pid: 6, name: 'bad-numbers', cpu: 0, memory_mb: 0, state: 'unknown' }
-    ]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].pid, 6);
+    assert.equal(result[0].cpu, 0);
+    assert.equal(result[0].memory_mb, 0);
+    assert.equal(result[0].state, 'unknown');
 });
 
 test('returns an empty list when the input is not an array', () => {
@@ -101,7 +109,8 @@ test('buildSnapshot accepts a plain array and bad input', () => {
     assert.deepEqual(buildSnapshot(undefined), {
         total_count: 0,
         state_counts: {},
-        processes: []
+        processes: [],
+        groups: []
     });
     assert.equal(buildSnapshot({ list: 'x' }).total_count, 0);
 });
@@ -188,4 +197,123 @@ test('a failing process list never throws out of tick', async () => {
     });
 
     assert.equal(await reporter.tick(), false);
+});
+
+test('reports parent pid, user and start time', () => {
+    const [entry] = summarizeProcesses([
+        {
+            ...proc(9, 'node', 1, 1024),
+            parentPid: 1,
+            user: ' deploy ',
+            started: '2026-12-02 10:15:30'
+        }
+    ]);
+
+    assert.equal(entry.ppid, 1);
+    assert.equal(entry.user, 'deploy');
+    // the OS time is local time
+    assert.equal(entry.started_at, new Date(2026, 11, 2, 10, 15, 30).toISOString());
+});
+
+test('sends no command line unless asked, and redacts it when asked', () => {
+    const list = [
+        {
+            ...proc(1, 'node', 1, 1024),
+            path: '/usr/bin',
+            command: 'node',
+            params: 'app.js --token abc123'
+        }
+    ];
+
+    assert.equal(summarizeProcesses(list)[0].command, null);
+    assert.equal(
+        summarizeProcesses(list, { includeCommand: true, platform: 'linux' })[0].command,
+        '/usr/bin/node app.js --token ***'
+    );
+
+    const windows = [
+        { ...proc(2, 'x.exe', 1, 1), command: '"C:\\x.exe" /quiet', path: 'C:\\x.exe' }
+    ];
+
+    assert.equal(
+        summarizeProcesses(windows, { includeCommand: true, platform: 'win32' })[0].command,
+        '"C:\\x.exe" /quiet'
+    );
+});
+
+test('groups by name over every process, not only the top ones', () => {
+    // 30 small chrome processes: none is in the top 2, together they lead
+    const list = [
+        proc(1, 'big-a', 9, 500 * 1024),
+        proc(2, 'big-b', 8, 400 * 1024),
+        ...Array.from({ length: 30 }, (_, i) => proc(100 + i, 'chrome', 1, 100 * 1024))
+    ];
+
+    const snapshot = buildSnapshot(list, { perSort: 2 });
+    const chrome = snapshot.groups.find((group) => group.name === 'chrome');
+
+    assert.ok(snapshot.processes.every((entry) => entry.name !== 'chrome'));
+    assert.equal(snapshot.groups[0].name, 'chrome');
+    assert.equal(chrome.count, 30);
+    assert.equal(chrome.cpu, 30);
+    assert.equal(chrome.memory_mb, 3000);
+    assert.equal(chrome.processes.length, 5);
+});
+
+test('divides per-core CPU by the core count and never exceeds 100', () => {
+    const list = [proc(1, 'a', 400, 1), proc(2, 'a', 600, 1)];
+
+    assert.deepEqual(
+        summarizeProcesses(list, { cpuDivisor: 8 }).map((entry) => entry.cpu).sort(),
+        [50, 75].sort()
+    );
+    assert.equal(groupProcesses(list, { cpuDivisor: 8 })[0].cpu, 100);
+});
+
+test('the reporter normalizes CPU only where the OS reports it per core', async () => {
+    const cpuFor = async (platform) => {
+        let sent;
+        const reporter = createProcessReporter({
+            listProcesses: async () => [proc(1, 'a', 80, 1)],
+            send: async (payload) => {
+                sent = payload;
+            },
+            intervalMs: 1000,
+            cpuCores: 8,
+            platform
+        });
+
+        await reporter.tick();
+        assert.equal(sent.cpu_cores, 8);
+
+        return sent.processes[0].cpu;
+    };
+
+    assert.equal(await cpuFor('darwin'), 10);
+    assert.equal(await cpuFor('linux'), 80);
+    assert.equal(await cpuFor('win32'), 80);
+});
+
+test('adds thread counts to the processes and the group members', async () => {
+    let sent;
+    const asked = [];
+    const reporter = createProcessReporter({
+        listProcesses: async () => [proc(1, 'a', 1, 1), proc(2, 'b', 2, 2)],
+        send: async (payload) => {
+            sent = payload;
+        },
+        intervalMs: 1000,
+        readThreads: async (pids) => {
+            asked.push(...pids);
+
+            return new Map([[1, 12]]);
+        }
+    });
+
+    await reporter.tick();
+
+    assert.deepEqual(asked.sort(), [1, 2]);
+    assert.equal(sent.processes.find((p) => p.pid === 1).threads, 12);
+    assert.equal(sent.processes.find((p) => p.pid === 2).threads, null);
+    assert.equal(sent.groups.find((g) => g.name === 'a').processes[0].threads, 12);
 });

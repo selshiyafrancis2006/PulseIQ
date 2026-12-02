@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import {
   DEFAULT_REPORT_INTERVAL_MS,
+  DEFAULT_VIEW,
+  VIEW_STORAGE_KEY,
+  getPollIntervalMs,
+  loadView,
+  saveView,
   STATE_META,
   STATE_ORDER,
   ariaSortFor,
@@ -115,5 +120,28 @@ describe('staleness', () => {
     expect(formatDuration(30000)).toBe('30 seconds')
     expect(formatDuration(90000)).toBe('90 seconds')
     expect(formatDuration(180000)).toBe('3 minutes')
+  })
+})
+
+describe('polling and the saved view', () => {
+  test('polls at the agent interval, and rarely while live', () => {
+    expect(getPollIntervalMs(30000, false)).toBe(30000)
+    expect(getPollIntervalMs(null, false)).toBe(DEFAULT_REPORT_INTERVAL_MS)
+    expect(getPollIntervalMs(30000, true)).toBe(60000)
+    expect(getPollIntervalMs(120000, true)).toBe(120000)
+  })
+
+  test('restores a saved view and ignores bad values', () => {
+    const view = { sort: { key: 'name', direction: 'asc' }, status: 'idle', grouped: true }
+
+    saveView(view)
+    expect(loadView()).toEqual(view)
+
+    localStorage.setItem(VIEW_STORAGE_KEY, '{"sort":{"key":"x"},"status":"y","grouped":"yes"}')
+    expect(loadView()).toEqual(DEFAULT_VIEW)
+
+    localStorage.setItem(VIEW_STORAGE_KEY, 'not json')
+    expect(loadView()).toEqual(DEFAULT_VIEW)
+    localStorage.clear()
   })
 })

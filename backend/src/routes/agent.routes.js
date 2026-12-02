@@ -10,7 +10,10 @@ const router = express.Router();
 const pool = require('../config/db');
 const authenticateAgent = require('../middleware/agentAuth.middleware');
 const { evaluateAlerts } = require('../services/alert.service');
-const { broadcastMetrics } = require('../services/websocket.service');
+const {
+    broadcastMetrics,
+    broadcastProcesses
+} = require('../services/websocket.service');
 const {
     sanitizeProcesses,
     sanitizeSnapshotMeta,
@@ -529,12 +532,25 @@ router.post('/processes', authenticateAgent, async (req, res) => {
 
         const processes = sanitizeProcesses(body.processes);
 
+        const collectedAt = resolveCollectedAt(body.collected_at);
         const stored = await saveHostProcesses(
             req.agentHost.id,
-            resolveCollectedAt(body.collected_at),
+            collectedAt,
             processes,
             sanitizeSnapshotMeta(body, processes)
         );
+
+        if (stored) {
+            // The snapshot is saved; a failed notice must not fail the request.
+            try {
+                broadcastProcesses({
+                    host_id: req.agentHost.id,
+                    collected_at: collectedAt.toISOString()
+                });
+            } catch (err) {
+                console.error('Failed to announce new processes:', err);
+            }
+        }
 
         return res.status(stored ? 201 : 200).json({
             host_id: req.agentHost.id,

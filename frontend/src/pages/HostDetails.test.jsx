@@ -16,6 +16,10 @@ vi.mock('../components/metrics/MetricsChart', () => ({
   ),
 }));
 
+vi.mock('../components/hosts/TopProcessesCard', () => ({
+  default: ({ hostId }) => <div data-testid="top-processes">{hostId}</div>,
+}));
+
 const host = {
   id: 1,
   name: 'production-server',
@@ -104,6 +108,7 @@ describe('HostDetails page', () => {
 
     expect(apiFetch).toHaveBeenCalledTimes(3);
     expect(screen.getAllByTestId('metrics-chart')).toHaveLength(5);
+    expect(screen.getByTestId('top-processes')).toHaveTextContent('1');
   });
 
   test('shows offline state and last-known metrics for an offline host', async () => {

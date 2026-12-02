@@ -131,6 +131,8 @@ wss.on('connection', async (ws, req) => {
     }
 
     ws.hostId = Number(hostId);
+    // 'processes' asks for process notices instead of metric samples
+    ws.channel = searchParams.get('channel') === 'processes' ? 'processes' : 'metrics';
 
     console.log(`Client connected via WebSocket (host_id: ${ws.hostId})`);
 

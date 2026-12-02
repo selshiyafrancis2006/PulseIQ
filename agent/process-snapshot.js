@@ -4,7 +4,12 @@
 // the next snapshot replaces it. A failed send is logged once and the agent
 // carries on, so process reporting can never get in the way of metrics.
 
+const { redactCommand } = require('./command-redaction');
+
 const DEFAULT_PER_SORT = 15;
+// How many individual processes are sent inside each name group.
+const GROUP_MEMBERS = 5;
+const MAX_USER_LENGTH = 64;
 
 // Process states as reported by the operating system (through
 // systeminformation). Keep in sync with PROCESS_STATES in the backend's
@@ -57,30 +62,121 @@ function isValidEntry(entry) {
     );
 }
 
-// Takes the busiest processes by CPU and by memory (so a quiet but huge
-// process still shows up), without duplicates. Memory is sent in MB;
+// systeminformation gives the start time as local "YYYY-MM-DD HH:mm:ss".
+function toStartedAt(value) {
+    if (typeof value !== 'string' || !value.trim()) return null;
+
+    const time = new Date(value.trim().replace(' ', 'T'));
+
+    return Number.isNaN(time.getTime()) ? null : time.toISOString();
+}
+
+// On Windows `command` is already the whole command line. Elsewhere it is the
+// executable name, with the directory in `path` and the arguments in `params`.
+function commandLineOf(entry, platform) {
+    const command = typeof entry.command === 'string' ? entry.command.trim() : '';
+
+    if (platform === 'win32') {
+        return command || (typeof entry.path === 'string' ? entry.path : '');
+    }
+
+    const executable = entry.path && command ? `${entry.path}/${command}` : command;
+
+    return [executable, entry.params].filter(Boolean).join(' ');
+}
+
+// CPU is a share of the whole host (100 = every core busy). `cpuDivisor` is
+// the core count on systems where the OS reports per-core percentages.
+function toHostCpu(value, cpuDivisor) {
+    return Math.min(toNumber(value) / cpuDivisor, 100);
+}
+
+function toReported(entry, { cpuDivisor, includeCommand, platform }) {
+    const user = typeof entry.user === 'string' ? entry.user.trim() : '';
+
+    return {
+        pid: entry.pid,
+        name: entry.name.trim(),
+        cpu: Number(toHostCpu(entry.cpu, cpuDivisor).toFixed(2)),
+        memory_mb: Math.round(toNumber(entry.memRss) / 1024),
+        state: normalizeState(entry.state),
+        ppid: Number.isSafeInteger(entry.parentPid) && entry.parentPid >= 0
+            ? entry.parentPid
+            : null,
+        user: user ? user.slice(0, MAX_USER_LENGTH) : null,
+        started_at: toStartedAt(entry.started),
+        threads: null,
+        command: includeCommand ? redactCommand(commandLineOf(entry, platform)) : null
+    };
+}
+
+// The top entries by CPU followed by the top entries by memory, without
+// duplicates, so a quiet but huge process still shows up.
+function pickBusiest(items, perSort, cpuOf, memoryOf) {
+    const byCpu = [...items].sort((a, b) => cpuOf(b) - cpuOf(a));
+    const byMemory = [...items].sort((a, b) => memoryOf(b) - memoryOf(a));
+
+    return [...new Set([...byCpu.slice(0, perSort), ...byMemory.slice(0, perSort)])];
+}
+
+const entryCpu = (entry) => toNumber(entry.cpu);
+const entryMemory = (entry) => toNumber(entry.memRss);
+
+function reportOptions({ cpuDivisor = 1, includeCommand = false, platform = process.platform } = {}) {
+    return { cpuDivisor: cpuDivisor > 0 ? cpuDivisor : 1, includeCommand, platform };
+}
+
+// Takes the busiest processes by CPU and by memory. Memory is sent in MB;
 // systeminformation reports memRss in KB.
-function summarizeProcesses(list, { perSort = DEFAULT_PER_SORT } = {}) {
+function summarizeProcesses(list, options = {}) {
+    const { perSort = DEFAULT_PER_SORT } = options;
     const processes = (Array.isArray(list) ? list : []).filter(isValidEntry);
-
-    const byCpu = [...processes].sort((a, b) => toNumber(b.cpu) - toNumber(a.cpu));
-    const byMemory = [...processes].sort((a, b) => toNumber(b.memRss) - toNumber(a.memRss));
-
+    const settings = reportOptions(options);
     const chosen = new Map();
 
-    for (const entry of [...byCpu.slice(0, perSort), ...byMemory.slice(0, perSort)]) {
+    for (const entry of pickBusiest(processes, perSort, entryCpu, entryMemory)) {
         if (!chosen.has(entry.pid)) {
-            chosen.set(entry.pid, {
-                pid: entry.pid,
-                name: entry.name.trim(),
-                cpu: Number(toNumber(entry.cpu).toFixed(2)),
-                memory_mb: Math.round(toNumber(entry.memRss) / 1024),
-                state: normalizeState(entry.state)
-            });
+            chosen.set(entry.pid, toReported(entry, settings));
         }
     }
 
     return [...chosen.values()];
+}
+
+// Adds up every process with the same name, then keeps the busiest names. This
+// has to happen here: the backend only ever sees the top processes, and thirty
+// small processes of one program would be missing from any total it built.
+// Memory is the sum of resident sizes, so memory the processes share is
+// counted once per process.
+function groupProcesses(list, options = {}) {
+    const { perSort = DEFAULT_PER_SORT, members = GROUP_MEMBERS } = options;
+    const settings = reportOptions(options);
+    const groups = new Map();
+
+    for (const entry of (Array.isArray(list) ? list : []).filter(isValidEntry)) {
+        const name = entry.name.trim();
+        const group = groups.get(name) || { name, cpu: 0, memory: 0, entries: [] };
+
+        group.cpu += toHostCpu(entry.cpu, settings.cpuDivisor);
+        group.memory += toNumber(entry.memRss);
+        group.entries.push(entry);
+        groups.set(name, group);
+    }
+
+    return pickBusiest(
+        [...groups.values()],
+        perSort,
+        (group) => group.cpu,
+        (group) => group.memory
+    ).map((group) => ({
+        name: group.name,
+        count: group.entries.length,
+        cpu: Number(Math.min(group.cpu, 100).toFixed(2)),
+        memory_mb: Math.round(group.memory / 1024),
+        processes: pickBusiest(group.entries, members, entryCpu, entryMemory)
+            .slice(0, members)
+            .map((entry) => toReported(entry, settings))
+    }));
 }
 
 // Counts every valid process of the host, not only the reported top entries,
@@ -104,8 +200,23 @@ function buildSnapshot(result, options) {
     return {
         total_count: valid.length,
         state_counts: stateCounts,
-        processes: summarizeProcesses(valid, options)
+        processes: summarizeProcesses(valid, options),
+        groups: groupProcesses(valid, options)
     };
+}
+
+// Fills in thread counts for the reported processes only.
+async function addThreadCounts(snapshot, readThreads) {
+    const reported = [
+        ...snapshot.processes,
+        ...snapshot.groups.flatMap((group) => group.processes)
+    ];
+
+    const counts = await readThreads([...new Set(reported.map((entry) => entry.pid))]);
+
+    for (const entry of reported) {
+        entry.threads = counts.get(entry.pid) ?? null;
+    }
 }
 
 function createProcessReporter({
@@ -113,8 +224,17 @@ function createProcessReporter({
     send,
     intervalMs,
     logger = console,
-    now = () => new Date()
+    now = () => new Date(),
+    includeCommand = false,
+    cpuCores = null,
+    platform = process.platform,
+    readThreads = null
 }) {
+    // Linux and Windows already report CPU as a share of all cores; the others
+    // (macOS, BSD) report it per core.
+    const cpuDivisor = platform === 'linux' || platform === 'win32'
+        ? 1
+        : cpuCores || 1;
     let timer = null;
     let running = false;
     let warned = false;
@@ -125,11 +245,20 @@ function createProcessReporter({
         running = true;
 
         try {
-            const snapshot = buildSnapshot(await listProcesses());
+            const snapshot = buildSnapshot(await listProcesses(), {
+                cpuDivisor,
+                includeCommand,
+                platform
+            });
+
+            if (readThreads) {
+                await addThreadCounts(snapshot, readThreads);
+            }
 
             await send({
                 collected_at: now().toISOString(),
                 interval_ms: intervalMs,
+                cpu_cores: cpuCores,
                 ...snapshot
             });
 
@@ -171,6 +300,7 @@ module.exports = {
     PROCESS_STATES,
     normalizeState,
     summarizeProcesses,
+    groupProcesses,
     buildSnapshot,
     createProcessReporter
 };

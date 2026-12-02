@@ -1,25 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { apiFetch } from '../utils/apiFetch'
-import { API_BASE_URL } from '../config/api'
+import { useSearchParams } from 'react-router-dom'
 import useHosts from '../hooks/useHosts'
+import useHostProcesses from '../hooks/useHostProcesses'
 import HostSelector from '../components/shared/hostSelector'
+import ProcessTable from '../components/processes/ProcessTable'
 import { getHostStatus } from '../utils/hostStatus'
 import {
   DEFAULT_DIRECTION,
-  DEFAULT_SORT,
   STATE_META,
   STATE_ORDER,
-  ariaSortFor,
   formatDuration,
+  getPollIntervalMs,
   getProcessState,
   getReportIntervalMs,
   getStaleAfterMs,
   isSnapshotStale,
+  loadView,
   nextSort,
+  saveView,
   sortProcesses,
 } from '../utils/processes'
 
-const REFRESH_INTERVAL_MS = 10000
+// How often the page re-checks whether the list has become stale (no requests)
+const CLOCK_INTERVAL_MS = 10000
 
 // Stable reference, so "no processes yet" doesn't change on every render
 const NO_PROCESSES = []
@@ -37,102 +40,99 @@ function pickMax(list, key) {
     : null
 }
 
-function SortHeader({ label, sortKey, sort, onSort }) {
-  const active = sort.key === sortKey
-
+function SummaryCard({ title, value, note, loading, testId }) {
   return (
-    <th scope="col" aria-sort={ariaSortFor(sort, sortKey)} className="text-left p-4">
-      <button
-        type="button"
-        onClick={() => onSort(sortKey)}
-        className="inline-flex items-center gap-1 rounded hover:text-emerald-400 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-      >
-        {label}
-        <span
+    <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
+      <p className="text-sm text-gray-400">{title}</p>
+
+      {loading ? (
+        <div
+          data-testid="processes-skeleton"
           aria-hidden="true"
-          className={active ? 'text-emerald-400' : 'text-gray-600'}
-        >
-          {active ? (sort.direction === 'asc' ? '▲' : '▼') : '↕'}
-        </span>
-      </button>
-    </th>
+          className="mt-2 h-9 w-24 rounded bg-[#2a2a2a] animate-pulse"
+        />
+      ) : (
+        <p data-testid={testId} className="text-3xl font-bold text-emerald-400 mt-2">
+          {value}
+        </p>
+      )}
+
+      <p className="text-xs text-gray-500 mt-1">{loading ? '\u00a0' : note}</p>
+    </div>
   )
 }
 
 export default function Processes() {
   const { hosts, selectedHostId, setSelectedHostId, loading: hostsLoading } = useHosts()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  // The last snapshot loaded, and the host it belongs to
-  const [snapshot, setSnapshot] = useState(null)
-  const [error, setError] = useState('')
+  // A deep link (/processes?host=ID) wins over the default host
+  const hostParam = searchParams.get('host')
+  const linkedHost = hosts.find((host) => String(host.id) === hostParam)
+  const activeHostId = linkedHost
+    ? linkedHost.id
+    : hostsLoading && hostParam
+      ? null
+      : selectedHostId
+
+  const { data, error, loading: fetching, live } = useHostProcesses(activeHostId)
+
   const [search, setSearch] = useState('')
-  const [sort, setSort] = useState(DEFAULT_SORT)
-  const [status, setStatus] = useState('all')
+  const [view, setView] = useState(loadView)
+  const [, setClock] = useState(0)
 
   useEffect(() => {
-    if (!selectedHostId) return
+    saveView(view)
+  }, [view])
 
-    let ignore = false
+  useEffect(() => {
+    const timer = setInterval(() => setClock((tick) => tick + 1), CLOCK_INTERVAL_MS)
 
-    const fetchProcesses = async () => {
-      try {
-        const res = await apiFetch(
-          `${API_BASE_URL}/api/hosts/${selectedHostId}/processes`
-        )
+    return () => clearInterval(timer)
+  }, [])
 
-        if (!res.ok) {
-          throw new Error(`Request failed (${res.status})`)
-        }
+  const changeHost = (id) => {
+    setSelectedHostId(id)
+    setSearchParams(
+      (params) => {
+        params.set('host', String(id))
+        return params
+      },
+      { replace: true }
+    )
+  }
 
-        const data = await res.json()
+  const loading = hostsLoading || fetching
+  const hasData = data !== null
+  const visibleProcesses = Array.isArray(data?.processes) ? data.processes : NO_PROCESSES
+  const groups = Array.isArray(data?.groups) ? data.groups : null
+  const visibleCollectedAt = data?.collected_at ? new Date(data.collected_at) : null
+  const hasSnapshot = visibleCollectedAt !== null
+  const cpuCores = data?.cpu_cores ?? null
 
-        if (ignore) return
+  // Older agents send no groups, so the saved choice is only applied when they exist
+  const grouped = view.grouped && groups !== null
+  const status = grouped ? 'all' : view.status
+  const sortKey =
+    grouped && view.sort.key === 'pid'
+      ? 'count'
+      : !grouped && view.sort.key === 'count'
+        ? 'pid'
+        : view.sort.key
+  const sort = { key: sortKey, direction: view.sort.direction }
 
-        setSnapshot({
-          hostId: selectedHostId,
-          processes: Array.isArray(data.processes) ? data.processes : NO_PROCESSES,
-          collectedAt: data.collected_at ? new Date(data.collected_at) : null,
-          intervalMs: data.interval_ms ?? null,
-          totalCount: data.total_count ?? null,
-          stateCounts: data.state_counts ?? null,
-        })
-        setError('')
-      } catch (err) {
-        if (ignore) return
-
-        console.error(err)
-        setError('Could not load processes. Retrying\u2026')
-      }
-    }
-
-    fetchProcesses()
-
-    const interval = setInterval(fetchProcesses, REFRESH_INTERVAL_MS)
-
-    return () => {
-      ignore = true
-      clearInterval(interval)
-    }
-  }, [selectedHostId])
-
-  // Never show the previous host's processes under a newly selected host
-  const visible = snapshot && snapshot.hostId === selectedHostId ? snapshot : null
-  const hasLoadedSelectedHost = visible !== null
-  const visibleProcesses = visible?.processes ?? NO_PROCESSES
-  const visibleCollectedAt = visible?.collectedAt ?? null
-
-  const selectedHost = hosts.find((host) => host.id === selectedHostId)
+  const selectedHost = hosts.find((host) => host.id === activeHostId)
   const hostOffline = getHostStatus(selectedHost) === 'offline'
 
-  const isStale = isSnapshotStale(visibleCollectedAt, visible?.intervalMs)
-  const reportIntervalMs = getReportIntervalMs(visible?.intervalMs)
+  const isStale = isSnapshotStale(visibleCollectedAt, data?.interval_ms)
+  const reportIntervalMs = getReportIntervalMs(data?.interval_ms)
 
   // The agent sends only the busiest processes, plus the host's real totals.
   // An older agent sends no totals; then only the listed processes are known.
   const listedCount = visibleProcesses.length
-  const totalKnown = visible?.totalCount != null
-  const totalCount = totalKnown ? visible.totalCount : listedCount
-  const stateCounts = visible?.stateCounts ?? null
+  const totalKnown = data?.total_count != null
+  const totalCount = totalKnown ? data.total_count : listedCount
+  const stateCounts = data?.state_counts ?? null
   const runningCount = stateCounts
     ? (stateCounts.running ?? 0)
     : visibleProcesses.filter((process) => getProcessState(process) === 'running').length
@@ -142,33 +142,36 @@ export default function Processes() {
   const topCpu = pickMax(visibleProcesses, 'cpu')
   const topMemory = pickMax(visibleProcesses, 'memory')
   const highestCpuPid = topCpu ? topCpu.pid : null
-  const maxMemory = Math.max(...visibleProcesses.map((process) => process.memory ?? 0), 1)
 
-  const filteredProcesses = useMemo(() => {
+  const rows = useMemo(() => {
     const query = search.trim().toLowerCase()
-    let data = visibleProcesses
+    const matches = (process) =>
+      process.name.toLowerCase().includes(query) || String(process.pid).includes(query)
+
+    let list = grouped ? groups : visibleProcesses
 
     if (query) {
-      data = data.filter(
-        (process) =>
-          process.name.toLowerCase().includes(query) ||
-          String(process.pid).includes(query)
+      list = list.filter((row) =>
+        grouped
+          ? row.name.toLowerCase().includes(query) || row.processes.some(matches)
+          : matches(row)
       )
     }
 
     if (status !== 'all') {
-      data = data.filter((process) => getProcessState(process) === status)
+      list = list.filter((process) => getProcessState(process) === status)
     }
 
-    return sortProcesses(data, sort.key, sort.direction)
-  }, [visibleProcesses, search, sort, status])
+    return sortProcesses(list, sortKey, view.sort.direction)
+  }, [grouped, groups, visibleProcesses, search, status, sortKey, view.sort.direction])
 
-  const handleSort = (key) => setSort((current) => nextSort(current, key))
+  const handleSort = (key) =>
+    setView((current) => ({ ...current, sort: nextSort(sort, key) }))
 
   const toggleDirection = () =>
-    setSort((current) => ({
+    setView((current) => ({
       ...current,
-      direction: current.direction === 'asc' ? 'desc' : 'asc',
+      sort: { key: sortKey, direction: sort.direction === 'asc' ? 'desc' : 'asc' },
     }))
 
   const timeClass = hostOffline
@@ -192,8 +195,8 @@ export default function Processes() {
         <div className="flex flex-col items-end gap-2">
           <HostSelector
             hosts={hosts}
-            selectedHostId={selectedHostId}
-            onChange={setSelectedHostId}
+            selectedHostId={activeHostId}
+            onChange={changeHost}
           />
 
           {visibleCollectedAt && (
@@ -210,7 +213,13 @@ export default function Processes() {
           role="alert"
           className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
         >
-          {error}
+          Could not load processes. Retrying…
+        </div>
+      )}
+
+      {!hostsLoading && hosts.length > 0 && hostParam && !linkedHost && (
+        <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+          The host in this link was not found. Showing another host.
         </div>
       )}
 
@@ -220,7 +229,7 @@ export default function Processes() {
         </div>
       )}
 
-      {hosts.length > 0 && hasLoadedSelectedHost && visibleCollectedAt === null && (
+      {hosts.length > 0 && hasData && !hasSnapshot && (
         <div className="mb-6 rounded-lg border border-[#2a2a2a] bg-[#1a1a1a] px-4 py-6 text-center text-gray-400">
           This host has not reported any processes yet. Update its agent and
           make sure PROCESS_INTERVAL_MS is not set to 0.
@@ -241,76 +250,60 @@ export default function Processes() {
           data-testid="processes-stale"
           className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
         >
-          This list is more than {formatDuration(getStaleAfterMs(visible?.intervalMs))} old.
+          This list is more than {formatDuration(getStaleAfterMs(data?.interval_ms))} old.
           The host's agent may be offline.
         </div>
       )}
 
       {/* SUMMARY */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
-          <p className="text-sm text-gray-400">Total Processes</p>
+        <SummaryCard
+          title="Total Processes"
+          testId="processes-total"
+          loading={loading}
+          value={hasSnapshot ? totalCount : '—'}
+          note={
+            !hasSnapshot
+              ? '--'
+              : totalKnown
+                ? `${listedCount} busiest listed below`
+                : 'Busiest only; this agent does not report a total'
+          }
+        />
 
-          <p
-            data-testid="processes-total"
-            className="text-3xl font-bold text-emerald-400 mt-2"
-          >
-            {totalCount}
-          </p>
+        <SummaryCard
+          title="Running"
+          testId="processes-running"
+          loading={loading}
+          value={hasSnapshot ? runningCount : '—'}
+          note={
+            !hasSnapshot
+              ? '--'
+              : stateNotReported
+                ? 'This OS does not report process state'
+                : stateCounts
+                  ? 'Across all processes on the host'
+                  : 'Busiest only; this agent does not report states'
+          }
+        />
 
-          <p className="text-xs text-gray-500 mt-1">
-            {totalKnown
-              ? `${listedCount} busiest listed below`
-              : 'Busiest only; this agent does not report a total'}
-          </p>
-        </div>
+        <SummaryCard
+          title="Highest Memory"
+          loading={loading}
+          value={topMemory ? `${topMemory.memory ?? 0} MB` : '—'}
+          note={topMemory ? topMemory.name : '--'}
+        />
 
-        <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
-          <p className="text-sm text-gray-400">Running</p>
-
-          <p
-            data-testid="processes-running"
-            className="text-3xl font-bold text-emerald-400 mt-2"
-          >
-            {runningCount}
-          </p>
-
-          <p className="text-xs text-gray-500 mt-1">
-            {stateNotReported
-              ? 'This OS does not report process state'
-              : stateCounts
-                ? 'Across all processes on the host'
-                : 'Busiest only; this agent does not report states'}
-          </p>
-        </div>
-
-        <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
-          <p className="text-sm text-gray-400">Highest Memory</p>
-
-          <p className="text-3xl font-bold text-emerald-400 mt-2">
-            {topMemory ? `${topMemory.memory ?? 0} MB` : '0 MB'}
-          </p>
-
-          <p className="text-xs text-gray-500 mt-1">
-            {topMemory ? topMemory.name : '--'}
-          </p>
-        </div>
-
-        <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5">
-          <p className="text-sm text-gray-400">Highest CPU</p>
-
-          <p className="text-3xl font-bold text-emerald-400 mt-2">
-            {topCpu ? `${(topCpu.cpu ?? 0).toFixed(1)}%` : '0%'}
-          </p>
-
-          <p className="text-xs text-gray-500 mt-1">
-            {topCpu ? topCpu.name : '--'}
-          </p>
-        </div>
+        <SummaryCard
+          title="Highest CPU"
+          loading={loading}
+          value={topCpu ? `${(topCpu.cpu ?? 0).toFixed(1)}%` : '—'}
+          note={topCpu ? topCpu.name : '--'}
+        />
       </div>
 
       {/* CONTROLS */}
-      <div className="grid md:grid-cols-4 gap-4 mb-8">
+      <div className="grid md:grid-cols-5 gap-4 mb-8">
         <input
           placeholder="Search PID or Process..."
           aria-label="Search PID or process name"
@@ -322,8 +315,10 @@ export default function Processes() {
         <select
           aria-label="Filter by status"
           value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2"
+          disabled={grouped}
+          title={grouped ? 'Status filtering applies to individual processes' : undefined}
+          onChange={(e) => setView((current) => ({ ...current, status: e.target.value }))}
+          className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2 disabled:opacity-50"
         >
           <option value="all">All Status</option>
           {STATE_ORDER.map((state) => (
@@ -335,18 +330,20 @@ export default function Processes() {
 
         <select
           aria-label="Sort by"
-          value={sort.key}
-          onChange={(e) =>
-            setSort({
-              key: e.target.value,
-              direction: DEFAULT_DIRECTION[e.target.value] ?? 'desc',
-            })
-          }
+          value={sortKey === 'count' ? 'pid' : sortKey}
+          onChange={(e) => {
+            const key = grouped && e.target.value === 'pid' ? 'count' : e.target.value
+
+            setView((current) => ({
+              ...current,
+              sort: { key, direction: DEFAULT_DIRECTION[key] ?? 'desc' },
+            }))
+          }}
           className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2"
         >
           {SORT_OPTIONS.map((option) => (
             <option key={option.key} value={option.key}>
-              {option.label}
+              {grouped && option.key === 'pid' ? 'Sort by Count' : option.label}
             </option>
           ))}
         </select>
@@ -359,99 +356,63 @@ export default function Processes() {
         >
           {sort.direction === 'asc' ? '▲ Ascending' : '▼ Descending'}
         </button>
+
+        <button
+          type="button"
+          aria-pressed={grouped}
+          disabled={groups === null}
+          title={groups === null ? 'Update the agent on this host to group processes' : undefined}
+          onClick={() => setView((current) => ({ ...current, grouped: !grouped }))}
+          className={`border rounded-lg px-4 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50 ${
+            grouped
+              ? 'border-emerald-400 bg-emerald-400/10 text-emerald-400'
+              : 'border-[#2a2a2a] bg-[#1a1a1a] hover:border-emerald-400'
+          }`}
+        >
+          Group by name
+        </button>
       </div>
 
       {/* TABLE */}
       <div className="bg-[#1a1a1a] rounded-xl border border-[#2a2a2a] overflow-hidden">
-        <div className="max-h-[600px] overflow-y-auto">
-          <table className="w-full">
-            <thead className="sticky top-0 bg-[#1a1a1a] z-10">
-              <tr className="border-b border-[#2a2a2a]">
-                <SortHeader label="Process" sortKey="name" sort={sort} onSort={handleSort} />
-                <SortHeader label="PID" sortKey="pid" sort={sort} onSort={handleSort} />
-                <SortHeader label="CPU %" sortKey="cpu" sort={sort} onSort={handleSort} />
-                <SortHeader label="Memory" sortKey="memory" sort={sort} onSort={handleSort} />
-                <th scope="col" className="text-left p-4">Status</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filteredProcesses.map((process) => {
-                const state = getProcessState(process)
-
-                return (
-                  <tr
-                    key={process.pid}
-                    className={`border-b border-[#2a2a2a] hover:bg-[#202020] transition-colors ${
-                      process.pid === highestCpuPid ? 'bg-emerald-400/5' : ''
-                    }`}
-                  >
-                    {/* Process */}
-                    <td className="p-4 font-medium text-white">{process.name}</td>
-
-                    {/* PID */}
-                    <td className="p-4 text-gray-400">{process.pid}</td>
-
-                    {/* CPU */}
-                    <td className="p-4 min-w-[180px]">
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-emerald-400">
-                          {(process.cpu ?? 0).toFixed(2)}%
-                        </span>
-                      </div>
-
-                      <div className="w-full h-2 bg-[#2a2a2a] rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-400 rounded-full"
-                          style={{ width: `${Math.min(process.cpu ?? 0, 100)}%` }}
-                        />
-                      </div>
-                    </td>
-
-                    {/* Memory */}
-                    <td className="p-4 min-w-[180px]">
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-emerald-400">
-                          {process.memory ?? 0} MB
-                        </span>
-                      </div>
-
-                      <div className="w-full h-2 bg-[#2a2a2a] rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-400 rounded-full"
-                          style={{
-                            width: `${((process.memory ?? 0) / maxMemory) * 100}%`,
-                          }}
-                        />
-                      </div>
-                    </td>
-
-                    {/* Status: the state the OS reported */}
-                    <td className="p-4">
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-medium ${STATE_META[state].badge}`}
-                      >
-                        {STATE_META[state].label}
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+        <div className="max-h-[600px] overflow-auto">
+          <ProcessTable
+            key={activeHostId ?? 'none'}
+            rows={rows}
+            grouped={grouped}
+            loading={loading}
+            sort={sort}
+            onSort={handleSort}
+            cpuLabel={cpuCores ? 'CPU (% of host)' : 'CPU %'}
+            highlightPid={highestCpuPid}
+          />
         </div>
 
-        <div className="flex justify-between items-center px-4 py-3 border-t border-[#2a2a2a] text-sm text-gray-400">
+        <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-3 border-t border-[#2a2a2a] text-sm text-gray-400">
           <span>
-            Showing {filteredProcesses.length} of {listedCount} listed
-            {totalKnown ? ` (host has ${totalCount} processes)` : ''}
+            {loading
+              ? 'Loading processes...'
+              : grouped
+                ? `Showing ${rows.length} of ${groups.length} busiest names`
+                : `Showing ${rows.length} of ${listedCount} listed${
+                    totalKnown ? ` (host has ${totalCount} processes)` : ''
+                  }`}
           </span>
 
           <span>
-            Refreshes every {formatDuration(REFRESH_INTERVAL_MS)}; the agent reports
-            about every {formatDuration(reportIntervalMs)}
+            {live
+              ? 'Live updates'
+              : `Checks every ${formatDuration(getPollIntervalMs(data?.interval_ms, false))}`}
+            ; the agent reports about every {formatDuration(reportIntervalMs)}
           </span>
         </div>
+
+        {cpuCores && (
+          <p className="px-4 pb-3 text-xs text-gray-500">
+            CPU is a share of the whole host: 100% means all {cpuCores} cores are busy.
+            {grouped && ' Group memory counts shared memory once per process.'}
+          </p>
+        )}
       </div>
     </div>
   )

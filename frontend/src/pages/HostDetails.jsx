@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../utils/apiFetch';
 import { API_BASE_URL } from '../config/api';
 import MetricsChart from '../components/metrics/MetricsChart';
+import TopProcessesCard from '../components/hosts/TopProcessesCard';
 import { BUILT_IN_METRICS } from '../config/metricNames';
 import {
   getHostStatus,
@@ -350,6 +351,8 @@ export default function HostDetails() {
           </p>
         )}
       </div>
+
+      <TopProcessesCard hostId={Number(id)} />
 
       {/* HEALTH & ALERTS */}
       <div>

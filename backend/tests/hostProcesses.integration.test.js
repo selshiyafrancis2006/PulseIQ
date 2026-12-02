@@ -137,7 +137,9 @@ describe('sanitizeSnapshotMeta', () => {
         ).toEqual({
             totalCount: 250,
             stateCounts: { running: 3, sleeping: 240, unknown: 7 },
-            intervalMs: 30000
+            intervalMs: 30000,
+            cpuCores: null,
+            groups: null
         });
     });
 
@@ -145,12 +147,16 @@ describe('sanitizeSnapshotMeta', () => {
         expect(sanitizeSnapshotMeta({ processes: [] }, [])).toEqual({
             totalCount: null,
             stateCounts: null,
-            intervalMs: null
+            intervalMs: null,
+            cpuCores: null,
+            groups: null
         });
         expect(sanitizeSnapshotMeta(undefined, [])).toEqual({
             totalCount: null,
             stateCounts: null,
-            intervalMs: null
+            intervalMs: null,
+            cpuCores: null,
+            groups: null
         });
     });
 
@@ -169,7 +175,7 @@ describe('sanitizeSnapshotMeta', () => {
         );
 
         // no valid total, so the per-state counts have nothing to stand on
-        expect(meta).toEqual({ totalCount: null, stateCounts: null, intervalMs: null });
+        expect(meta).toMatchObject({ totalCount: null, stateCounts: null, intervalMs: null });
 
         const counts = sanitizeSnapshotMeta(
             {
@@ -189,6 +195,74 @@ describe('sanitizeSnapshotMeta', () => {
             sanitizeSnapshotMeta({ total_count: 5, state_counts: [1, 2] }, []).stateCounts
         ).toBeNull();
         expect(sanitizeSnapshotMeta({ interval_ms: 99999999 }, []).intervalMs).toBe(3600000);
+    });
+});
+
+describe('process details and groups', () => {
+    const base = { pid: 1, name: 'node', cpu: 1, memory_mb: 1 };
+
+    test('keeps valid detail fields and cuts long ones', () => {
+        const [entry] = sanitizeProcesses([
+            {
+                ...base,
+                ppid: 0,
+                user: `deploy\u0000${'x'.repeat(100)}`,
+                started_at: '2026-12-02T10:00:00Z',
+                threads: 12,
+                command: 'c'.repeat(900)
+            }
+        ]);
+
+        expect(entry).toMatchObject({
+            ppid: 0,
+            started_at: '2026-12-02T10:00:00.000Z',
+            threads: 12
+        });
+        expect(entry.user).toHaveLength(64);
+        expect(entry.user).not.toContain('\u0000');
+        expect(entry.command).toHaveLength(300);
+    });
+
+    test('leaves invalid detail fields out', () => {
+        const [entry] = sanitizeProcesses([
+            { ...base, ppid: -1, user: 5, started_at: 'nope', threads: 0, command: null }
+        ]);
+
+        expect(Object.keys(entry).sort()).toEqual(
+            ['cpu', 'memory_mb', 'name', 'pid', 'state']
+        );
+    });
+
+    test('stores groups and returns them with the details', async () => {
+        const host = await registerHost(owner, 'grouped-host');
+        const member = { pid: 5, name: 'chrome', cpu: 2, memory_mb: 100, state: 'sleeping', ppid: 1 };
+
+        const sent = await sendProcesses(
+            {
+                cpu_cores: 8,
+                processes: [member],
+                groups: [
+                    { name: 'chrome', count: 30, cpu: 40, memory_mb: 3000, processes: [member] },
+                    { name: 'chrome', count: 1, cpu: 1, memory_mb: 1 },
+                    { name: '', count: 1, cpu: 1, memory_mb: 1 },
+                    { name: 'bad', count: 0, cpu: 1, memory_mb: 1 }
+                ]
+            },
+            host.apiKey
+        );
+
+        expect(sent.status).toBe(201);
+
+        const res = await readProcesses(host.id);
+        const expected = {
+            pid: 5, name: 'chrome', cpu: 2, memory: 100, status: 'sleeping', ppid: 1
+        };
+
+        expect(res.body.cpu_cores).toBe(8);
+        expect(res.body.processes).toEqual([expected]);
+        expect(res.body.groups).toEqual([
+            { name: 'chrome', count: 30, cpu: 40, memory: 3000, processes: [expected] }
+        ]);
     });
 });
 
@@ -302,7 +376,9 @@ describe('GET /api/hosts/:id/processes', () => {
             interval_ms: null,
             total_count: null,
             state_counts: null,
-            processes: []
+            cpu_cores: null,
+            processes: [],
+            groups: null
         });
     });
 

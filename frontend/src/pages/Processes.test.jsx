@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { apiFetch } from '../utils/apiFetch'
 import useHosts from '../hooks/useHosts'
+import useLiveSocket from '../hooks/useLiveSocket'
 import Processes from './Processes'
 
 vi.mock('../utils/apiFetch', () => ({
@@ -11,6 +13,17 @@ vi.mock('../utils/apiFetch', () => ({
 vi.mock('../hooks/useHosts', () => ({
   default: vi.fn(),
 }))
+
+vi.mock('../hooks/useLiveSocket', () => ({
+  default: vi.fn(),
+}))
+
+const render = (ui, { url = '/processes' } = {}) =>
+  baseRender(ui, {
+    wrapper: ({ children }) => (
+      <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
+    ),
+  })
 
 const hostsState = (overrides = {}) => ({
   hosts: [
@@ -46,6 +59,9 @@ const respondWith = (body) =>
 
 beforeEach(() => {
   apiFetch.mockReset()
+  useLiveSocket.mockReset()
+  useLiveSocket.mockReturnValue('off')
+  localStorage.clear()
   useHosts.mockReturnValue(hostsState())
 })
 
@@ -365,5 +381,162 @@ describe('Processes page', () => {
 
     expect(inTable().queryByText(/last updated/i)).not.toBeInTheDocument()
     expect(inTable().queryAllByRole('columnheader')).toHaveLength(5)
+  })
+
+  test('shows a skeleton, not zeros, until the first response', () => {
+    apiFetch.mockReturnValue(new Promise(() => {}))
+
+    render(<Processes />)
+
+    expect(screen.getAllByTestId('processes-skeleton')).toHaveLength(4)
+    expect(screen.queryByTestId('processes-total')).not.toBeInTheDocument()
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true')
+  })
+
+  test('opens the host named in the URL', async () => {
+    respondWith(snapshot({ host_id: 2 }))
+
+    render(<Processes />, { url: '/processes?host=2' })
+    await findInTable('nginx')
+
+    expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/2\/processes$/)
+  })
+
+  test('judges offline by the linked host, not the default one', async () => {
+    useHosts.mockReturnValue(
+      hostsState({
+        hosts: [
+          { id: 1, name: 'web-1', status: 'online' },
+          { id: 2, name: 'db-1', status: 'offline' },
+        ],
+      })
+    )
+    respondWith(snapshot({ host_id: 2 }))
+
+    render(<Processes />, { url: '/processes?host=2' })
+
+    expect(await screen.findByTestId('processes-offline')).toBeInTheDocument()
+  })
+
+  test('says so when the host in the URL does not exist', async () => {
+    respondWith(snapshot())
+
+    render(<Processes />, { url: '/processes?host=999' })
+    await findInTable('nginx')
+
+    expect(screen.getByText(/host in this link was not found/i)).toBeInTheDocument()
+    expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/1\/processes$/)
+  })
+
+  test('remembers the filter and sort', async () => {
+    respondWith(snapshot())
+
+    const first = render(<Processes />)
+    await findInTable('nginx')
+
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'sleeping' } })
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'name' } })
+    first.unmount()
+
+    render(<Processes />)
+    await findInTable('cron')
+
+    expect(screen.getByLabelText('Filter by status')).toHaveValue('sleeping')
+    expect(screen.getByLabelText('Sort by')).toHaveValue('name')
+  })
+
+  test('shows the detail fields of a process when its row is opened', async () => {
+    respondWith(
+      snapshot({
+        processes: [
+          {
+            pid: 11,
+            name: 'nginx',
+            cpu: 5,
+            memory: 120,
+            status: 'running',
+            ppid: 1,
+            user: 'www-data',
+            threads: 9,
+            command: '/usr/sbin/nginx -g daemon off;',
+          },
+        ],
+      })
+    )
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    const button = inTable().getByRole('button', { name: 'nginx' })
+
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+
+    const details = screen.getByTestId('process-details-11')
+
+    expect(details).toHaveTextContent('www-data')
+    expect(details).toHaveTextContent('/usr/sbin/nginx')
+    expect(details).toHaveTextContent('Threads9')
+  })
+
+  test('groups by name and expands to the listed members', async () => {
+    respondWith(
+      snapshot({
+        groups: [
+          {
+            name: 'chrome',
+            count: 30,
+            cpu: 41.5,
+            memory: 3000,
+            processes: [{ pid: 501, name: 'chrome', cpu: 3, memory: 200, status: 'sleeping' }],
+          },
+        ],
+      })
+    )
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Group by name' }))
+
+    expect(inTable().getByText('41.50%')).toBeInTheDocument()
+    expect(inTable().getByText('30')).toBeInTheDocument()
+    expect(inTable().queryByText('PID 501')).not.toBeInTheDocument()
+
+    fireEvent.click(inTable().getByRole('button', { name: 'chrome' }))
+
+    expect(inTable().getByText('PID 501')).toBeInTheDocument()
+    expect(inTable().getByText(/29 more not listed/)).toBeInTheDocument()
+  })
+
+  test('cannot group when the agent sends no groups', async () => {
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+
+    expect(screen.getByRole('button', { name: 'Group by name' })).toBeDisabled()
+  })
+
+  test('fetches again when the live socket announces a new snapshot', async () => {
+    localStorage.setItem('token', 't')
+    let onMessage
+    useLiveSocket.mockImplementation((options) => {
+      onMessage = options.onMessage
+
+      return 'off'
+    })
+    respondWith(snapshot())
+
+    render(<Processes />)
+    await findInTable('nginx')
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+
+    act(() => onMessage({ data: JSON.stringify({ type: 'processes', host_id: 1 }) }))
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+    expect(useLiveSocket.mock.calls.at(-1)[0].url).toMatch(/channel=processes$/)
   })
 })

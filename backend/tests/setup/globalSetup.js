@@ -535,6 +535,13 @@ ALTER TABLE notification_channels
                 ADD COLUMN IF NOT EXISTS interval_ms INTEGER CHECK (interval_ms > 0)
         `);
 
+        // Name groups and core count (migrations/20261207_host_process_depth.sql)
+        await client.query(`
+            ALTER TABLE host_processes
+                ADD COLUMN IF NOT EXISTS groups JSONB,
+                ADD COLUMN IF NOT EXISTS cpu_cores INTEGER CHECK (cpu_cores > 0)
+        `);
+
         await client.query(`
             CREATE TABLE IF NOT EXISTS custom_metrics (
                 id BIGSERIAL PRIMARY KEY,

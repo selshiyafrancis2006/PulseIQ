@@ -13,6 +13,7 @@ const { pickSystemDisk, pickNetworkStats } = require('./metric-selection');
 const { buildSystemCustomMetrics } = require('./custom-metrics');
 const { getMetricsEndpoint } = require('./metric-endpoint');
 const { createProcessReporter } = require('./process-snapshot');
+const { readThreadCounts } = require('./process-threads');
 const { version: AGENT_VERSION } = require('./package.json');
 
 const METADATA_INTERVAL_MS = 5 * 60 * 1000;
@@ -114,6 +115,9 @@ function loadConfig() {
         customMetricsEnabled,
         processesUrl: metricsUrl ? metricsUrl.replace(/\/metrics$/, '/processes') : null,
         processIntervalMs,
+        // Command lines can contain secrets, so sending them is opt-in.
+        processCommandEnabled:
+            (process.env.PROCESS_COMMAND_ENABLED || '').trim().toLowerCase() === 'true',
         apiKey,
         queueFile: persistQueue ? queueFile : null,
         intervalMs: Number.isFinite(interval) && interval >= 1000 ? interval : 5000,
@@ -438,6 +442,9 @@ async function start() {
             // Pass the whole result: the list plus the host's real process counts.
             listProcesses: () => si.processes(),
             intervalMs: config.processIntervalMs,
+            includeCommand: config.processCommandEnabled,
+            cpuCores: os.cpus().length || null,
+            readThreads: (pids) => readThreadCounts(pids),
             send: (payload) =>
                 axios.post(config.processesUrl, payload, {
                     headers: {

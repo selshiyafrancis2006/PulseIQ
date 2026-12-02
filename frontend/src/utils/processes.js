@@ -22,7 +22,8 @@ export function getProcessState(process) {
 
 // ----- sorting -----
 
-export const SORT_KEYS = ['cpu', 'memory', 'name', 'pid']
+// `pid` applies to the process list, `count` to the grouped list
+export const SORT_KEYS = ['cpu', 'memory', 'name', 'pid', 'count']
 
 // Numbers are most useful biggest-first, names and PIDs smallest-first.
 export const DEFAULT_DIRECTION = {
@@ -30,6 +31,7 @@ export const DEFAULT_DIRECTION = {
   memory: 'desc',
   name: 'asc',
   pid: 'asc',
+  count: 'desc',
 }
 
 export const DEFAULT_SORT = { key: 'cpu', direction: DEFAULT_DIRECTION.cpu }
@@ -48,8 +50,11 @@ export function sortProcesses(list, key, direction) {
 
     if (diff !== 0) return diff * factor
 
-    // Stable order for ties, whatever the direction
-    return (a.pid ?? 0) - (b.pid ?? 0)
+    // Stable order for ties, whatever the direction (groups have no PID)
+    return (
+      (a.pid ?? 0) - (b.pid ?? 0) ||
+      String(a.name ?? '').localeCompare(String(b.name ?? ''))
+    )
   })
 }
 
@@ -114,4 +119,52 @@ export function formatDuration(ms) {
   if (seconds < 120) return `${seconds} seconds`
 
   return `${Math.round(seconds / 60)} minutes`
+}
+
+// ----- refreshing -----
+
+// With live updates connected, polling is only a safety net.
+export const LIVE_FALLBACK_POLL_MS = 60000
+
+// Without them, poll as often as the agent reports: faster only repeats data.
+export function getPollIntervalMs(intervalMs, live) {
+  const interval = getReportIntervalMs(intervalMs)
+
+  return live ? Math.max(interval, LIVE_FALLBACK_POLL_MS) : Math.max(interval, 5000)
+}
+
+// ----- saved view (filter, sort, grouping) -----
+
+export const VIEW_STORAGE_KEY = 'pulseiq.processes.view'
+
+export const DEFAULT_VIEW = { sort: DEFAULT_SORT, status: 'all', grouped: false }
+
+// Storage can be unavailable or hold anything, so every value is checked.
+export function loadView() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(VIEW_STORAGE_KEY))
+    const sortValid =
+      SORT_KEYS.includes(saved?.sort?.key) &&
+      ['asc', 'desc'].includes(saved?.sort?.direction)
+
+    return {
+      sort: sortValid
+        ? { key: saved.sort.key, direction: saved.sort.direction }
+        : DEFAULT_SORT,
+      status: saved?.status === 'all' || STATE_ORDER.includes(saved?.status)
+        ? saved.status
+        : 'all',
+      grouped: saved?.grouped === true,
+    }
+  } catch {
+    return DEFAULT_VIEW
+  }
+}
+
+export function saveView(view) {
+  try {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(view))
+  } catch {
+    // the choice is simply not remembered
+  }
 }
