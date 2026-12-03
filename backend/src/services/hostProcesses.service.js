@@ -133,6 +133,47 @@ function sanitizeProcesses(raw) {
 
 // Per-name totals computed by the agent over every process of the host.
 // Returns null when the agent sent none (an older agent).
+function sanitizeProcessEvents(raw) {
+    if (!Array.isArray(raw)) return [];
+
+    const seen = new Set();
+    const events = [];
+
+    for (const entry of raw) {
+        if (events.length >= 10000) break;
+        if (!entry || typeof entry !== 'object') continue;
+
+        const eventId = cleanText(entry.event_id, 36).toLowerCase();
+        const eventType = entry.event_type;
+        const pid = Number(entry.pid);
+        const name = cleanText(entry.name, 255);
+        const occurredAt = typeof entry.occurred_at === 'string'
+            ? new Date(entry.occurred_at)
+            : null;
+        const startedAt = typeof entry.started_at === 'string'
+            ? new Date(entry.started_at)
+            : null;
+
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(eventId)) continue;
+        if (seen.has(eventId)) continue;
+        if (!['PROCESS_STARTED', 'PROCESS_EXITED'].includes(eventType)) continue;
+        if (!Number.isSafeInteger(pid) || pid < 0 || !name) continue;
+        if (!occurredAt || Number.isNaN(occurredAt.getTime())) continue;
+        if (entry.started_at != null && (!startedAt || Number.isNaN(startedAt.getTime()))) continue;
+
+        seen.add(eventId);
+        events.push({
+            event_id: eventId,
+            event_type: eventType,
+            pid,
+            name,
+            started_at: startedAt ? startedAt.toISOString() : null,
+            occurred_at: occurredAt.toISOString()
+        });
+    }
+
+    return events;
+}
 function sanitizeGroups(raw) {
     if (!Array.isArray(raw)) return null;
 
@@ -227,38 +268,109 @@ function resolveCollectedAt(value, now = Date.now()) {
 }
 
 // An older snapshot (a late retry) never overwrites a newer one.
-async function saveHostProcesses(hostId, collectedAt, processes, meta = {}) {
-    const result = await pool.query(
-        `INSERT INTO host_processes
-            (host_id, collected_at, processes, total_count, state_counts, interval_ms,
-             cpu_cores, groups, updated_at)
-         VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $7, $8::jsonb, NOW())
-         ON CONFLICT (host_id) DO UPDATE
-            SET collected_at = EXCLUDED.collected_at,
-                processes = EXCLUDED.processes,
-                total_count = EXCLUDED.total_count,
-                state_counts = EXCLUDED.state_counts,
-                interval_ms = EXCLUDED.interval_ms,
-                cpu_cores = EXCLUDED.cpu_cores,
-                groups = EXCLUDED.groups,
-                updated_at = NOW()
-            WHERE host_processes.collected_at <= EXCLUDED.collected_at
-         RETURNING host_id`,
-        [
-            hostId,
-            collectedAt,
-            JSON.stringify(processes),
-            meta.totalCount ?? null,
-            meta.stateCounts ? JSON.stringify(meta.stateCounts) : null,
-            meta.intervalMs ?? null,
-            meta.cpuCores ?? null,
-            meta.groups ? JSON.stringify(meta.groups) : null
-        ]
-    );
+// The latest snapshot and its raw history samples are committed together.
+async function saveHostProcesses(hostId, collectedAt, processes, meta = {}, events = []) {
+    const client = await pool.connect();
 
-    return result.rowCount > 0;
+    try {
+        await client.query('BEGIN');
+
+        const result = await client.query(
+            `INSERT INTO host_processes
+                (host_id, collected_at, processes, total_count, state_counts, interval_ms,
+                 cpu_cores, groups, updated_at)
+             VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $7, $8::jsonb, NOW())
+             ON CONFLICT (host_id) DO UPDATE
+                SET collected_at = EXCLUDED.collected_at,
+                    processes = EXCLUDED.processes,
+                    total_count = EXCLUDED.total_count,
+                    state_counts = EXCLUDED.state_counts,
+                    interval_ms = EXCLUDED.interval_ms,
+                    cpu_cores = EXCLUDED.cpu_cores,
+                    groups = EXCLUDED.groups,
+                    updated_at = NOW()
+                WHERE host_processes.collected_at <= EXCLUDED.collected_at
+             RETURNING host_id`,
+            [
+                hostId,
+                collectedAt,
+                JSON.stringify(processes),
+                meta.totalCount ?? null,
+                meta.stateCounts ? JSON.stringify(meta.stateCounts) : null,
+                meta.intervalMs ?? null,
+                meta.cpuCores ?? null,
+                meta.groups ? JSON.stringify(meta.groups) : null
+            ]
+        );
+
+        // A late retry is acknowledged but must not add historical samples.
+        if (result.rowCount === 0) {
+            await client.query('COMMIT');
+            return false;
+        }
+
+        if (processes.length > 0) {
+            await client.query(
+                `INSERT INTO host_process_samples
+                    (host_id, collected_at, pid, name, cpu, memory_mb, started_at)
+                 SELECT
+                    $1,
+                    $2,
+                    sample.pid,
+                    sample.name,
+                    sample.cpu,
+                    sample.memory_mb,
+                    sample.started_at
+                 FROM jsonb_to_recordset($3::jsonb) AS sample(
+                    pid BIGINT,
+                    name VARCHAR(255),
+                    cpu DOUBLE PRECISION,
+                    memory_mb INTEGER,
+                    started_at TIMESTAMPTZ
+                 )
+                 ON CONFLICT (host_id, collected_at, pid)
+                 DO UPDATE SET
+                    name = EXCLUDED.name,
+                    cpu = EXCLUDED.cpu,
+                    memory_mb = EXCLUDED.memory_mb,
+                    started_at = EXCLUDED.started_at`,
+                [hostId, collectedAt, JSON.stringify(processes)]
+            );
+        }
+
+        if (Array.isArray(events) && events.length > 0) {
+            await client.query(
+                `INSERT INTO host_process_events
+                    (host_id, event_id, event_type, pid, name, started_at, occurred_at)
+                 SELECT
+                    $1,
+                    event.event_id,
+                    event.event_type,
+                    event.pid,
+                    event.name,
+                    event.started_at,
+                    event.occurred_at
+                 FROM jsonb_to_recordset($2::jsonb) AS event(
+                    event_id UUID,
+                    event_type VARCHAR(32),
+                    pid BIGINT,
+                    name VARCHAR(255),
+                    started_at TIMESTAMPTZ,
+                    occurred_at TIMESTAMPTZ
+                 )
+                 ON CONFLICT (host_id, event_id) DO NOTHING`,
+                [hostId, JSON.stringify(events)]
+            );
+        }
+        await client.query('COMMIT');
+        return true;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
 }
-
 // Stored field names to the ones the API returns.
 function toApiProcess(process) {
     const { memory_mb: memory, state, ...rest } = process;
@@ -302,14 +414,184 @@ async function getHostProcesses(hostId, userId) {
     };
 }
 
+
+async function getHostProcessHistory(hostId, userId, range = '1h', pid = null) {
+    const ranges = {
+        '1h': 3600,
+        '6h': 21600,
+        '24h': 86400,
+        '7d': 604800
+    };
+
+    const seconds = ranges[range];
+
+    if (!seconds) {
+        throw new Error('Invalid process history range');
+    }
+
+    const host = await pool.query(
+        'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
+        [hostId, userId]
+    );
+
+    if (host.rows.length === 0) return null;
+
+    const result = range === '7d'
+        ? await pool.query(
+            `WITH history AS (
+                SELECT
+                    collected_at AS timestamp,
+                    cpu,
+                    memory_mb::DOUBLE PRECISION AS memory,
+                    cpu::DOUBLE PRECISION AS max_cpu,
+                    memory_mb::DOUBLE PRECISION AS max_memory,
+                    1::INTEGER AS sample_count,
+                    'raw'::TEXT AS source
+                FROM host_process_samples
+                WHERE host_id = $1
+                  AND collected_at >= date_trunc('hour', NOW() - INTERVAL '24 hours', 'UTC')
+                  AND collected_at <= NOW()
+                  AND ($2::BIGINT IS NULL OR pid = $2)
+
+                UNION ALL
+
+                SELECT
+                    bucket_start AS timestamp,
+                    avg_cpu AS cpu,
+                    avg_memory_mb AS memory,
+                    max_cpu,
+                    max_memory_mb::DOUBLE PRECISION AS max_memory,
+                    sample_count,
+                    'hourly'::TEXT AS source
+                FROM host_process_rollups_1h
+                WHERE host_id = $1
+                  AND bucket_start >= NOW() - INTERVAL '7 days'
+                  AND bucket_start < date_trunc('hour', NOW() - INTERVAL '24 hours', 'UTC')
+                  AND ($2::BIGINT IS NULL OR pid = $2)
+            )
+            SELECT *
+            FROM history
+            ORDER BY timestamp ASC, source ASC
+            LIMIT 10000`,
+            [hostId, pid]
+        )
+        : await pool.query(
+            `SELECT
+                collected_at AS timestamp,
+                cpu,
+                memory_mb::DOUBLE PRECISION AS memory,
+                cpu::DOUBLE PRECISION AS max_cpu,
+                memory_mb::DOUBLE PRECISION AS max_memory,
+                1::INTEGER AS sample_count,
+                'raw'::TEXT AS source
+             FROM host_process_samples
+             WHERE host_id = $1
+               AND collected_at >= NOW() - ($2 * INTERVAL '1 second')
+               AND collected_at <= NOW()
+               AND ($3::BIGINT IS NULL OR pid = $3)
+             ORDER BY collected_at ASC
+             LIMIT 10000`,
+            [hostId, seconds, pid]
+        );
+
+    return {
+        host_id: hostId,
+        range,
+        pid,
+        samples: result.rows
+    };
+}
+
+async function getHostProcessEvents(hostId, userId, range = '24h', limit = 100) {
+    const ranges = {
+        '1h': 3600,
+        '6h': 21600,
+        '24h': 86400,
+        '7d': 604800
+    };
+
+    const seconds = ranges[range];
+    if (!seconds) throw new Error('Invalid process event range');
+
+    const host = await pool.query(
+        'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
+        [hostId, userId]
+    );
+
+    if (host.rows.length === 0) return null;
+
+    const result = await pool.query(
+        `SELECT event_id, event_type, pid, name, started_at, occurred_at
+         FROM host_process_events
+         WHERE host_id = $1
+           AND occurred_at >= NOW() - ($2 * INTERVAL '1 second')
+           AND occurred_at <= NOW()
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT $3`,
+        [hostId, seconds, limit]
+    );
+
+    return { host_id: hostId, range, events: result.rows };
+}
+async function getHostProcessSparklines(hostId, userId) {
+    const host = await pool.query(
+        'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
+        [hostId, userId]
+    );
+
+    if (host.rows.length === 0) return null;
+
+    const result = await pool.query(
+        `WITH ranked AS (
+            SELECT
+                pid,
+                collected_at,
+                cpu,
+                memory_mb,
+                ROW_NUMBER() OVER (
+                    PARTITION BY pid
+                    ORDER BY collected_at DESC
+                ) AS sample_rank
+            FROM host_process_samples
+            WHERE host_id = $1
+              AND collected_at >= NOW() - INTERVAL '1 hour'
+              AND collected_at <= NOW()
+        )
+        SELECT
+            pid,
+            json_agg(
+                json_build_object(
+                    'timestamp', collected_at,
+                    'cpu', cpu,
+                    'memory', memory_mb
+                )
+                ORDER BY collected_at ASC
+            ) AS samples
+        FROM ranked
+        WHERE sample_rank <= 12
+        GROUP BY pid
+        ORDER BY pid ASC`,
+        [hostId]
+    );
+
+    return {
+        host_id: hostId,
+        range: '1h',
+        sparklines: result.rows
+    };
+}
 module.exports = {
     MAX_PROCESSES,
     PROCESS_STATES,
     normalizeState,
     sanitizeProcesses,
+    sanitizeProcessEvents,
     sanitizeGroups,
     sanitizeSnapshotMeta,
     resolveCollectedAt,
     saveHostProcesses,
-    getHostProcesses
+    getHostProcesses,
+    getHostProcessHistory,
+    getHostProcessSparklines,
+    getHostProcessEvents
 };

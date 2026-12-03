@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import AlertRuleCard from '../components/alertRules/AlertRuleCard';
 import AlertRuleForm from '../components/alertRules/AlertRuleForm';
 import ApmRuleForm from '../components/alertRules/ApmRuleForm';
+import ProcessRuleForm from '../components/alertRules/ProcessRuleForm';
+import ProcessRuleCard from '../components/alertRules/ProcessRuleCard';
 import AlertRulesStats from '../components/alertRules/AlertRulesStats';
 import AlertFilters from "../components/alertRules/AlertFilters";
 import AlertSummary from "../components/alertRules/AlertSummary";
@@ -13,11 +15,16 @@ import {
   getAlertRules,
   createAlertRule,
   updateAlertRule,
-  deleteAlertRule
+  deleteAlertRule,
+  getProcessRules,
+  createProcessRule,
+  updateProcessRule,
+  deleteProcessRule
 } from '../services/alert.service';
 
 export default function AlertRules() {
   const [alertRules, setAlertRules] = useState([]);
+  const [processRules, setProcessRules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -25,8 +32,11 @@ export default function AlertRules() {
   const [severity, setSeverity] = useState("all");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showApmCreateForm, setShowApmCreateForm] = useState(false);
+  const [showProcessCreateForm, setShowProcessCreateForm] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState(null);
+  const [editingProcessRuleId, setEditingProcessRuleId] = useState(null);
   const [pageError, setPageError] = useState("");
+  const [processError, setProcessError] = useState("");
 
   const { hosts, error: hostsError } = useHosts();
 
@@ -35,16 +45,30 @@ export default function AlertRules() {
   }, []);
 
   const fetchRules = async () => {
-    try {
-      const data = await getAlertRules();
-      setAlertRules(data);
+    const [alertResult, processResult] = await Promise.allSettled([
+      getAlertRules(),
+      getProcessRules()
+    ]);
+
+    if (alertResult.status === "fulfilled") {
+      setAlertRules(alertResult.value);
       setPageError("");
-    } catch (err) {
-      console.error('Failed to fetch alert rules:', err);
-      setPageError(err.message || 'Failed to load alert rules.');
-    } finally {
-      setLoading(false);
+    } else {
+      console.error('Failed to fetch alert rules:', alertResult.reason);
+      setPageError(alertResult.reason?.message || 'Failed to load alert rules.');
     }
+
+    if (processResult.status === "fulfilled") {
+      setProcessRules(processResult.value);
+      setProcessError("");
+    } else {
+      console.error('Failed to fetch watched process rules:', processResult.reason);
+      setProcessError(
+        processResult.reason?.message || 'Failed to load watched process rules.'
+      );
+    }
+
+    setLoading(false);
   };
 
   const handleCreateRule = async (payload) => {
@@ -75,6 +99,34 @@ export default function AlertRules() {
     setPageError("");
   };
 
+  const handleCreateProcessRule = async (payload) => {
+    const created = await createProcessRule(payload);
+    setProcessRules((prev) => [...prev, created]);
+    setShowProcessCreateForm(false);
+    setProcessError("");
+  };
+
+  const handleUpdateProcessRule = async (payload) => {
+    const updated = await updateProcessRule(editingProcessRuleId, payload);
+
+    setProcessRules((prev) =>
+      prev.map((rule) =>
+        Number(rule.id) === Number(updated.id) ? updated : rule
+      )
+    );
+
+    setEditingProcessRuleId(null);
+    setProcessError("");
+  };
+
+  const handleDeleteProcessRule = async (id) => {
+    await deleteProcessRule(id);
+    setProcessRules((prev) =>
+      prev.filter((rule) => Number(rule.id) !== Number(id))
+    );
+    setProcessError("");
+  };
+
   const filteredRules = sortAlertRules(
     alertRules.filter((rule) => {
       const matchesSearch = (rule.metric_name || "")
@@ -94,6 +146,10 @@ export default function AlertRules() {
       return matchesSearch && matchesFilter && matchesSeverity;
     }),
     sortBy
+  );
+
+  const filteredProcessRules = processRules.filter((rule) =>
+    (rule.process_name || "").toLowerCase().includes(search.toLowerCase())
   );
 
   const summary = {
@@ -118,34 +174,53 @@ export default function AlertRules() {
           </h1>
 
           <p className="text-gray-400 mt-2">
-            Configure thresholds for monitoring metrics.
+            Configure thresholds for host metrics, applications and processes.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingRuleId(null);
-            setShowApmCreateForm(false);
-            setShowCreateForm((current) => !current);
-            setPageError("");
-          }}
-          className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
-        >
-          {showCreateForm ? "Close Form" : "+ Create Rule"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingRuleId(null);
-            setShowCreateForm(false);
-            setShowApmCreateForm((current) => !current);
-            setPageError("");
-          }}
-          className="px-5 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-950 font-semibold"
-        >
-          {showApmCreateForm ? "Close APM Form" : "+ Create APM Rule"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRuleId(null);
+              setShowApmCreateForm(false);
+              setShowProcessCreateForm(false);
+              setShowCreateForm((current) => !current);
+              setPageError("");
+            }}
+            className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
+          >
+            {showCreateForm ? "Close Form" : "+ Create Rule"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRuleId(null);
+              setShowCreateForm(false);
+              setShowProcessCreateForm(false);
+              setShowApmCreateForm((current) => !current);
+              setPageError("");
+            }}
+            className="px-5 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-950 font-semibold"
+          >
+            {showApmCreateForm ? "Close APM Form" : "+ Create APM Rule"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProcessRuleId(null);
+              setShowCreateForm(false);
+              setShowApmCreateForm(false);
+              setShowProcessCreateForm((current) => !current);
+              setProcessError("");
+            }}
+            className="px-5 py-2.5 rounded-lg border border-cyan-700 text-cyan-300 hover:bg-cyan-950 font-semibold"
+          >
+            {showProcessCreateForm ? "Close Process Form" : "+ Watch Process"}
+          </button>
+        </div>
       </div>
 
       {showCreateForm && (
@@ -171,6 +246,16 @@ export default function AlertRules() {
         </div>
       )}
 
+      {showProcessCreateForm && (
+        <div className="mb-6">
+          <ProcessRuleForm
+            hosts={hosts}
+            onSave={handleCreateProcessRule}
+            onCancel={() => setShowProcessCreateForm(false)}
+          />
+        </div>
+      )}
+
       {editingRuleId !== null && (
         <div className="mb-6">
           <AlertRuleForm
@@ -181,6 +266,20 @@ export default function AlertRules() {
             hosts={hosts}
             onSave={handleUpdateRule}
             onCancel={() => setEditingRuleId(null)}
+          />
+        </div>
+      )}
+
+      {editingProcessRuleId !== null && (
+        <div className="mb-6">
+          <ProcessRuleForm
+            key={editingProcessRuleId}
+            rule={processRules.find(
+              (rule) => Number(rule.id) === Number(editingProcessRuleId)
+            )}
+            hosts={hosts}
+            onSave={handleUpdateProcessRule}
+            onCancel={() => setEditingProcessRuleId(null)}
           />
         </div>
       )}
@@ -212,7 +311,9 @@ export default function AlertRules() {
 
       <AlertSummary summary={summary} />
 
-      <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6">
+      <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 mb-8">
+        <h2 className="text-xl font-semibold mb-5">Host & APM Rules</h2>
+
         {loading ? (
           <p className="text-gray-400">Loading...</p>
         ) : filteredRules.length === 0 ? (
@@ -228,9 +329,55 @@ export default function AlertRules() {
               onEdit={() => {
                 setShowCreateForm(false);
                 setShowApmCreateForm(false);
+                setShowProcessCreateForm(false);
                 setEditingRuleId(rule.id);
               }}
               onDelete={() => handleDeleteRule(rule.id)}
+            />
+          ))
+        )}
+      </div>
+
+      <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6">
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <div>
+            <h2 className="text-xl font-semibold">Watched Process Rules</h2>
+            <p className="text-sm text-gray-400 mt-1">
+              Monitor individual processes across your hosts.
+            </p>
+          </div>
+          <span className="text-sm text-gray-400">
+            {processRules.length} configured
+          </span>
+        </div>
+
+        {processError && (
+          <p role="alert" className="mb-4 text-sm text-amber-400">
+            Process rules unavailable: {processError}
+          </p>
+        )}
+
+        {loading ? (
+          <p className="text-gray-400">Loading...</p>
+        ) : filteredProcessRules.length === 0 ? (
+          <p className="text-gray-400">
+            {search
+              ? "No matching watched-process rules found."
+              : "No watched-process rules configured yet."}
+          </p>
+        ) : (
+          filteredProcessRules.map((rule) => (
+            <ProcessRuleCard
+              key={rule.id}
+              rule={rule}
+              hosts={hosts}
+              setProcessRules={setProcessRules}
+              onEdit={() => {
+                setShowCreateForm(false);
+                setShowApmCreateForm(false);
+                setShowProcessCreateForm(false);
+                setEditingProcessRuleId(rule.id);
+              }}
             />
           ))
         )}

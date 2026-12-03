@@ -2,6 +2,7 @@ import { apiFetch } from '../utils/apiFetch';
 import { API_BASE_URL } from '../config/api';
 
 const API = `${API_BASE_URL}/api/alert-rules`;
+const PROCESS_API = `${API_BASE_URL}/api/alerts/process-rules`;
 
 async function parseResponse(res) {
   const data = await res.json().catch(() => ({}));
@@ -21,9 +22,7 @@ export async function getAlertRules() {
 export async function createAlertRule(data) {
   const res = await apiFetch(API, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
 
@@ -33,9 +32,7 @@ export async function createAlertRule(data) {
 export async function updateAlertRule(id, data) {
   const res = await apiFetch(`${API}/${id}`, {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
 
@@ -44,6 +41,39 @@ export async function updateAlertRule(id, data) {
 
 export async function deleteAlertRule(id) {
   const res = await apiFetch(`${API}/${id}`, {
+    method: 'DELETE'
+  });
+
+  return parseResponse(res);
+}
+
+export async function getProcessRules() {
+  const res = await apiFetch(PROCESS_API);
+  return parseResponse(res);
+}
+
+export async function createProcessRule(data) {
+  const res = await apiFetch(PROCESS_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+
+  return parseResponse(res);
+}
+
+export async function updateProcessRule(id, data) {
+  const res = await apiFetch(`${PROCESS_API}/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+
+  return parseResponse(res);
+}
+
+export async function deleteProcessRule(id) {
+  const res = await apiFetch(`${PROCESS_API}/${id}`, {
     method: 'DELETE'
   });
 

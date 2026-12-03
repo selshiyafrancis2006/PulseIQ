@@ -317,3 +317,130 @@ test('adds thread counts to the processes and the group members', async () => {
     assert.equal(sent.processes.find((p) => p.pid === 2).threads, null);
     assert.equal(sent.groups.find((g) => g.name === 'a').processes[0].threads, 12);
 });
+
+
+test('process lifecycle establishes a baseline then reports starts and exits', async () => {
+    const sent = [];
+    let current = [
+        { ...proc(1, 'first', 1, 1024), started: '2026-12-03 08:00:00' },
+        { ...proc(2, 'second', 1, 1024), started: '2026-12-03 08:01:00' }
+    ];
+
+    const reporter = createProcessReporter({
+        listProcesses: async () => ({ list: current }),
+        send: async (payload) => sent.push(payload),
+        intervalMs: 30000,
+        now: () => new Date('2026-12-03T08:05:00Z')
+    });
+
+    assert.equal(await reporter.tick(), true);
+    assert.deepEqual(sent[0].process_events, []);
+
+    current = [
+        { ...proc(1, 'first', 1, 1024), started: '2026-12-03 08:00:00' },
+        { ...proc(3, 'third', 1, 1024), started: '2026-12-03 08:04:00' }
+    ];
+
+    assert.equal(await reporter.tick(), true);
+    assert.deepEqual(
+        sent[1].process_events.map((event) => [event.event_type, event.pid]),
+        [['PROCESS_EXITED', 2], ['PROCESS_STARTED', 3]]
+    );
+});
+
+test('process lifecycle detects PID reuse when start times differ', async () => {
+    const sent = [];
+    let current = [
+        { ...proc(10, 'old-process', 1, 1024), started: '2026-12-03 08:00:00' }
+    ];
+
+    const reporter = createProcessReporter({
+        listProcesses: async () => ({ list: current }),
+        send: async (payload) => sent.push(payload),
+        intervalMs: 30000
+    });
+
+    await reporter.tick();
+
+    current = [
+        { ...proc(10, 'new-process', 1, 1024), started: '2026-12-03 08:04:00' }
+    ];
+
+    await reporter.tick();
+
+    assert.deepEqual(
+        sent[1].process_events.map((event) => [event.event_type, event.name]),
+        [
+            ['PROCESS_EXITED', 'old-process'],
+            ['PROCESS_STARTED', 'new-process']
+        ]
+    );
+});
+
+test('reuses the same event IDs after a failed send', async () => {
+    const attempts = [];
+    let fail = false;
+    let current = [{ ...proc(1, 'first', 1, 1024) }];
+
+    const reporter = createProcessReporter({
+        listProcesses: async () => ({ list: current }),
+        send: async (payload) => {
+            attempts.push(payload);
+
+            if (fail) throw new Error('response lost');
+        },
+        intervalMs: 30000,
+        logger: { warn() {} }
+    });
+
+    await reporter.tick();
+
+    current = [{ ...proc(2, 'second', 1, 1024) }];
+
+    fail = true;
+    assert.equal(await reporter.tick(), false);
+
+    fail = false;
+    assert.equal(await reporter.tick(), true);
+
+    const failedEvents = attempts[1].process_events;
+    const retriedEvents = attempts[2].process_events;
+
+    assert.equal(failedEvents.length, 2);
+    assert.deepEqual(
+        retriedEvents.map((event) => event.event_id),
+        failedEvents.map((event) => event.event_id)
+    );
+    assert.ok(retriedEvents.every((event) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.event_id)
+    ));
+});
+test('failed sends do not advance the process lifecycle baseline', async () => {
+    const sent = [];
+    let fail = false;
+    let current = [{ ...proc(1, 'first', 1, 1024) }];
+
+    const reporter = createProcessReporter({
+        listProcesses: async () => ({ list: current }),
+        send: async (payload) => {
+            if (fail) throw new Error('backend unavailable');
+            sent.push(payload);
+        },
+        intervalMs: 30000,
+        logger: { warn() {} }
+    });
+
+    await reporter.tick();
+
+    current = [{ ...proc(2, 'second', 1, 1024) }];
+    fail = true;
+    assert.equal(await reporter.tick(), false);
+
+    fail = false;
+    assert.equal(await reporter.tick(), true);
+
+    assert.deepEqual(
+        sent[1].process_events.map((event) => [event.event_type, event.pid]),
+        [['PROCESS_EXITED', 1], ['PROCESS_STARTED', 2]]
+    );
+});

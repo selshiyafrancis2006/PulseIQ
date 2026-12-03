@@ -38,6 +38,10 @@ jest.mock('../src/services/monitorRollup.service', () => ({
     cleanupMonitorResults: jest.fn()
 }));
 
+jest.mock('../src/services/hostProcessRollup.service', () => ({
+    rollupAndCleanupHostProcesses: jest.fn()
+}));
+
 jest.mock('../src/services/metricRollupAlert.service', () => ({
     processRollupAlerts: jest.fn().mockResolvedValue({})
 }));
@@ -605,7 +609,7 @@ describe('metric rollup alert scheduler', () => {
         require('../src/jobs/rollup.job');
 
         expect(cron.schedule).toHaveBeenNthCalledWith(
-            6,
+            7,
             '* * * * *',
             expect.any(Function),
             { noOverlap: true }
@@ -706,6 +710,40 @@ describe('metric rollup scheduler - remaining job paths', () => {
         expect(errorSpy).toHaveBeenCalledWith(
             'Monitor rollup error:',
             expect.objectContaining({ message: 'monitor db down' })
+        );
+    });
+
+    test('hourly process history job rolls up and reports retention counts', async () => {
+        const { rollupAndCleanupHostProcesses } =
+            require('../src/services/hostProcessRollup.service');
+
+        rollupAndCleanupHostProcesses.mockResolvedValueOnce({
+            rolledUpRows: 12,
+            rawDeleted: 34,
+            rollupsDeleted: 2
+        });
+
+        await findJob('10 * * * *')();
+
+        expect(rollupAndCleanupHostProcesses).toHaveBeenCalledTimes(1);
+        expect(logSpy).toHaveBeenCalledWith(
+            'Process history rollup complete: 12 buckets updated, 34 raw samples removed, 2 hourly rows removed'
+        );
+    });
+
+    test('hourly process history job logs failures without throwing', async () => {
+        const { rollupAndCleanupHostProcesses } =
+            require('../src/services/hostProcessRollup.service');
+
+        rollupAndCleanupHostProcesses.mockRejectedValueOnce(
+            new Error('process history db down')
+        );
+
+        await expect(findJob('10 * * * *')()).resolves.toBeUndefined();
+
+        expect(errorSpy).toHaveBeenCalledWith(
+            'Process history rollup error:',
+            expect.objectContaining({ message: 'process history db down' })
         );
     });
 

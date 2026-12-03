@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS users (
+CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
   password VARCHAR(255) NOT NULL,
@@ -1305,6 +1305,71 @@ ALTER TABLE host_processes
     ADD COLUMN IF NOT EXISTS cpu_cores INTEGER CHECK (cpu_cores > 0);
 
 
+-- ===== Raw per-process history =====
+CREATE TABLE IF NOT EXISTS host_process_samples (
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    collected_at TIMESTAMPTZ NOT NULL,
+    pid BIGINT NOT NULL CHECK (pid >= 0),
+    name VARCHAR(255) NOT NULL,
+    cpu DOUBLE PRECISION NOT NULL CHECK (
+        cpu >= 0 AND cpu < 'Infinity'::DOUBLE PRECISION
+    ),
+    memory_mb INTEGER NOT NULL CHECK (memory_mb >= 0),
+    started_at TIMESTAMPTZ,
+    CONSTRAINT host_process_samples_unique
+        PRIMARY KEY (host_id, collected_at, pid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_samples_host_time
+    ON host_process_samples (host_id, collected_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_samples_host_pid_time
+    ON host_process_samples (host_id, pid, collected_at DESC);
+
+-- ===== Hourly host process history =====
+CREATE TABLE IF NOT EXISTS host_process_rollups_1h (
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    bucket_start TIMESTAMPTZ NOT NULL,
+    pid BIGINT NOT NULL CHECK (pid >= 0),
+    started_at TIMESTAMPTZ,
+    started_at_key TIMESTAMPTZ NOT NULL DEFAULT 'epoch'::timestamptz,
+    name VARCHAR(255) NOT NULL,
+    avg_cpu DOUBLE PRECISION NOT NULL,
+    max_cpu DOUBLE PRECISION NOT NULL,
+    avg_memory_mb DOUBLE PRECISION NOT NULL,
+    max_memory_mb INTEGER NOT NULL,
+    sample_count INTEGER NOT NULL CHECK (sample_count > 0),
+    first_seen TIMESTAMPTZ NOT NULL,
+    last_seen TIMESTAMPTZ NOT NULL,
+    CONSTRAINT host_process_rollups_1h_unique
+        UNIQUE (host_id, bucket_start, pid, started_at_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_rollups_host_bucket
+    ON host_process_rollups_1h (host_id, bucket_start DESC);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_rollups_host_pid_bucket
+    ON host_process_rollups_1h (host_id, pid, bucket_start DESC);
+
+CREATE TABLE IF NOT EXISTS host_process_events (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    event_id UUID NOT NULL,
+    event_type VARCHAR(32) NOT NULL CHECK (
+        event_type IN ('PROCESS_STARTED', 'PROCESS_EXITED')
+    ),
+    pid BIGINT NOT NULL CHECK (pid >= 0),
+    name VARCHAR(255) NOT NULL,
+    started_at TIMESTAMPTZ,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT host_process_events_event_unique UNIQUE (host_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_events_host_time
+    ON host_process_events (host_id, occurred_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_host_process_events_host_pid_time
+    ON host_process_events (host_id, pid, occurred_at DESC);
 -- ===== load average + swap metrics =====
 ALTER TABLE metrics
     ADD COLUMN IF NOT EXISTS load_avg FLOAT,
@@ -1575,3 +1640,65 @@ WHERE ended_at IS NULL
 CREATE INDEX IF NOT EXISTS idx_anomalies_host_metric_ended
     ON anomalies (host_id, metric_name, ended_at DESC)
     WHERE bucket_start IS NOT NULL;
+
+-- Watched-process alert rules and per-process evaluation state.
+ALTER TABLE alerts
+    ADD COLUMN IF NOT EXISTS rule_id INTEGER,
+    ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS process_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS process_pid BIGINT,
+    ADD COLUMN IF NOT EXISTS process_started_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_alerts_process_open
+    ON alerts (host_id, process_pid, timestamp DESC)
+    WHERE process_pid IS NOT NULL AND resolved_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS watched_process_rules (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    host_id INTEGER REFERENCES hosts(id) ON DELETE CASCADE,
+    process_name VARCHAR(255) NOT NULL,
+    metric_name VARCHAR(16) NOT NULL
+        CHECK (metric_name IN ('cpu', 'memory_mb')),
+    operator VARCHAR(5) NOT NULL
+        CHECK (operator IN ('>', '>=', '<', '<=')),
+    threshold DOUBLE PRECISION NOT NULL
+        CHECK (
+            threshold >= 0
+            AND threshold < 'Infinity'::DOUBLE PRECISION
+        ),
+    duration INTEGER NOT NULL DEFAULT 1
+        CHECK (duration BETWEEN 1 AND 120),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT watched_process_rules_name_not_empty
+        CHECK (length(trim(process_name)) BETWEEN 1 AND 255)
+);
+
+CREATE INDEX IF NOT EXISTS idx_watched_process_rules_user_active
+    ON watched_process_rules (user_id, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_watched_process_rules_host_active
+    ON watched_process_rules (host_id, is_active);
+
+CREATE TABLE IF NOT EXISTS process_alert_rule_states (
+    id BIGSERIAL PRIMARY KEY,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    rule_id BIGINT NOT NULL
+        REFERENCES watched_process_rules(id) ON DELETE CASCADE,
+    pid BIGINT NOT NULL CHECK (pid >= 0),
+    started_at TIMESTAMPTZ,
+    consecutive_breaches INTEGER NOT NULL DEFAULT 0
+        CHECK (consecutive_breaches >= 0),
+    is_breaching BOOLEAN NOT NULL DEFAULT FALSE,
+    last_value DOUBLE PRECISION,
+    open_alert_id INTEGER REFERENCES alerts(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT process_alert_rule_states_identity
+        UNIQUE NULLS NOT DISTINCT (host_id, rule_id, pid, started_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_process_alert_rule_states_open
+    ON process_alert_rule_states (host_id, rule_id)
+    WHERE is_breaching = TRUE;

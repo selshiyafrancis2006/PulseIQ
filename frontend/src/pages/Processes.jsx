@@ -4,6 +4,7 @@ import useHosts from '../hooks/useHosts'
 import useHostProcesses from '../hooks/useHostProcesses'
 import HostSelector from '../components/shared/hostSelector'
 import ProcessTable from '../components/processes/ProcessTable'
+import ProcessActivityFeed from '../components/processes/ProcessActivityFeed'
 import { getHostStatus } from '../utils/hostStatus'
 import {
   DEFAULT_DIRECTION,
@@ -302,6 +303,8 @@ export default function Processes() {
         />
       </div>
 
+      <ProcessActivityFeed hostId={activeHostId} />
+
       {/* CONTROLS */}
       <div className="grid md:grid-cols-5 gap-4 mb-8">
         <input
@@ -385,6 +388,7 @@ export default function Processes() {
             onSort={handleSort}
             cpuLabel={cpuCores ? 'CPU (% of host)' : 'CPU %'}
             highlightPid={highestCpuPid}
+            hostId={activeHostId}
           />
         </div>
 

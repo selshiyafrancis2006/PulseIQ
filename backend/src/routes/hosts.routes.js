@@ -1,5 +1,5 @@
 const express = require('express');
-const { getHostProcesses } = require('../services/hostProcesses.service');
+const { getHostProcesses, getHostProcessHistory, getHostProcessSparklines, getHostProcessEvents } = require('../services/hostProcesses.service');
 const { generateApiKey, hashApiKey } = require('../utils/apiKey');
 const router = express.Router();
 const pool = require('../config/db');
@@ -122,6 +122,117 @@ router.get('/', async (req, res) => {
 
 });
 
+router.get('/:id/processes/sparklines', async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        const result = await getHostProcessSparklines(id, req.user.id);
+
+        if (!result) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        return res.json(result);
+    } catch (err) {
+        console.error('Failed to fetch host process sparklines:', err);
+        return res.status(500).json({
+            error: 'Failed to fetch process sparklines'
+        });
+    }
+});
+router.get('/:id/processes/events', async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        const range = req.query.range ?? '24h';
+        if (!['1h', '6h', '24h', '7d'].includes(range)) {
+            return res.status(400).json({ error: 'Invalid process event range' });
+        }
+
+        const rawLimit = req.query.limit ?? '100';
+        if (!/^\d+$/.test(String(rawLimit))) {
+            return res.status(400).json({ error: 'Invalid process event limit' });
+        }
+
+        const limit = Number(rawLimit);
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+            return res.status(400).json({
+                error: 'Process event limit must be between 1 and 500'
+            });
+        }
+
+        const result = await getHostProcessEvents(id, req.user.id, range, limit);
+
+        if (!result) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        return res.json(result);
+    } catch (err) {
+        console.error('Failed to fetch host process events:', err);
+        return res.status(500).json({ error: 'Failed to fetch process events' });
+    }
+});
+router.get('/:id/processes/history', async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        const range = req.query.range ?? '1h';
+        const allowedRanges = ['1h', '6h', '24h', '7d'];
+
+        if (typeof range !== 'string' || !allowedRanges.includes(range)) {
+            return res.status(400).json({
+                error: 'Invalid range. Use 1h, 6h, 24h, or 7d'
+            });
+        }
+
+        let pid = null;
+
+        if (req.query.pid !== undefined) {
+            const rawPid = req.query.pid;
+
+            if (
+                typeof rawPid !== 'string' ||
+                !/^\d+$/.test(rawPid) ||
+                !Number.isSafeInteger(Number(rawPid))
+            ) {
+                return res.status(400).json({ error: 'Invalid process PID' });
+            }
+
+            pid = Number(rawPid);
+        }
+
+        const history = await getHostProcessHistory(
+            id,
+            req.user.id,
+            range,
+            pid
+        );
+
+        if (!history) {
+            return res.status(404).json({ error: 'Host not found' });
+        }
+
+        return res.json(history);
+    } catch (err) {
+        console.error('Failed to fetch host process history:', err);
+        return res.status(500).json({
+            error: 'Failed to fetch process history'
+        });
+    }
+});
 router.get('/:id/processes', async (req, res) => {
     try {
         const id = Number(req.params.id);

@@ -10,12 +10,14 @@ const router = express.Router();
 const pool = require('../config/db');
 const authenticateAgent = require('../middleware/agentAuth.middleware');
 const { evaluateAlerts } = require('../services/alert.service');
+const { evaluateWatchedProcesses } = require('../services/processAlerting.service');
 const {
     broadcastMetrics,
     broadcastProcesses
 } = require('../services/websocket.service');
 const {
     sanitizeProcesses,
+    sanitizeProcessEvents,
     sanitizeSnapshotMeta,
     resolveCollectedAt,
     saveHostProcesses
@@ -537,10 +539,18 @@ router.post('/processes', authenticateAgent, async (req, res) => {
             req.agentHost.id,
             collectedAt,
             processes,
-            sanitizeSnapshotMeta(body, processes)
+            sanitizeSnapshotMeta(body, processes),
+            sanitizeProcessEvents(body.process_events)
         );
 
         if (stored) {
+            // Evaluate watched-process rules only after the snapshot commits.
+            try {
+                await evaluateWatchedProcesses(req.agentHost.id, processes);
+            } catch (err) {
+                console.error('Failed to evaluate watched process rules:', err);
+            }
+
             // The snapshot is saved; a failed notice must not fail the request.
             try {
                 broadcastProcesses({

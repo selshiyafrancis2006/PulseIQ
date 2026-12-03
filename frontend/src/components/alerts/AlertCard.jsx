@@ -14,6 +14,16 @@ const APM_UNITS = {
   apm_throughput_drop: "%",
 };
 
+const PROCESS_LABELS = {
+  process_cpu: "PROCESS CPU",
+  process_memory_mb: "PROCESS MEMORY",
+};
+
+const PROCESS_UNITS = {
+  process_cpu: "%",
+  process_memory_mb: "MB",
+};
+
 export default function AlertCard({
   alert,
   onAcknowledge,
@@ -27,12 +37,15 @@ export default function AlertCard({
   const metricName = alert.metric_name || "";
   const isHostOffline = metricName === "host_offline";
   const isApmAlert = metricName.startsWith("apm_");
+  const isProcessAlert = metricName.startsWith("process_");
+  const processUnit = PROCESS_UNITS[metricName] || "";
   const apmUnit = APM_UNITS[metricName] || "";
   const metricLabel =
     APM_LABELS[metricName] ||
+    PROCESS_LABELS[metricName] ||
     metricName.replace(/_/g, " ").toUpperCase();
 
-  const status = isApmAlert
+  const status = (isApmAlert || isProcessAlert)
     ? alert.resolved_at
       ? "Resolved"
       : "Triggered"
@@ -90,14 +103,14 @@ export default function AlertCard({
             <div className="bg-[#151515] p-3 rounded-lg">
               <p className="text-gray-500 text-xs">Current Value</p>
               <p className="text-xl font-bold">
-                {alert.current_value}{isApmAlert ? apmUnit : ""}
+                {alert.current_value}{isApmAlert ? apmUnit : isProcessAlert ? processUnit : ""}
               </p>
             </div>
 
             <div className="bg-[#151515] p-3 rounded-lg">
               <p className="text-gray-500 text-xs">Threshold</p>
               <p className="text-xl font-bold">
-                {alert.threshold_value}{isApmAlert ? apmUnit : ""}
+                {alert.threshold_value}{isApmAlert ? apmUnit : isProcessAlert ? processUnit : ""}
               </p>
             </div>
 
@@ -108,6 +121,16 @@ export default function AlertCard({
               </p>
             </div>
           </div>
+
+          {isProcessAlert && (
+            <div className="mt-3 text-gray-400 text-sm space-y-1">
+              {alert.process_name && <p>Process: {alert.process_name}</p>}
+              {alert.process_pid != null && <p>PID: {alert.process_pid}</p>}
+              {alert.process_started_at && (
+                <p>Started: {new Date(alert.process_started_at).toLocaleString()}</p>
+              )}
+            </div>
+          )}
 
           {isApmAlert && (alert.service_name || alert.route) && (
             <div className="mt-3 text-gray-400 text-sm space-y-1">

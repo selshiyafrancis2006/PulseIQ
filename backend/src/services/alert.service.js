@@ -238,7 +238,10 @@ async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
         rule_id: alert.rule_id ?? null,
         service_name: alert.service_name ?? null,
         route: alert.route ?? null,
-        resolved_at: alert.resolved_at ?? null
+        resolved_at: alert.resolved_at ?? null,
+        process_name: alert.process_name ?? null,
+        process_pid: alert.process_pid ?? null,
+        process_started_at: alert.process_started_at ?? null
     }));
 }
 

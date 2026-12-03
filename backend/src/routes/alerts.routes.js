@@ -21,6 +21,84 @@ const {
 const { APM_METRICS } = require('../services/apmAlerting.service');
 const { enforceAlertRuleLimit } = require('../middleware/alertRuleLimit.middleware');
 
+const {
+    fetchProcessRules,
+    createProcessRule,
+    updateProcessRule,
+    deleteProcessRule
+} = require('../services/processAlerting.service');
+
+router.get('/process-rules', async (req, res) => {
+    try {
+        const rules = await fetchProcessRules(req.user.id);
+        return res.json(rules);
+    } catch (error) {
+        console.error('Failed to fetch watched process rules:', error);
+        return res.status(500).json({ error: 'Failed to fetch process rules' });
+    }
+});
+
+router.post('/process-rules', async (req, res) => {
+    try {
+        const rule = await createProcessRule(req.user.id, req.body || {});
+        return res.status(201).json(rule);
+    } catch (error) {
+        console.error('Failed to create watched process rule:', error);
+        return res.status(error.status || 500).json({
+            error: error.status ? error.message : 'Failed to create process rule'
+        });
+    }
+});
+
+router.put('/process-rules/:id', async (req, res) => {
+    try {
+        if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
+            !Number.isSafeInteger(Number(req.params.id))) {
+            return res.status(400).json({ error: 'Invalid process rule id' });
+        }
+
+        const rule = await updateProcessRule(
+            Number(req.params.id),
+            req.user.id,
+            req.body || {}
+        );
+
+        if (!rule) {
+            return res.status(404).json({ error: 'Process rule not found' });
+        }
+
+        return res.json(rule);
+    } catch (error) {
+        console.error('Failed to update watched process rule:', error);
+        return res.status(error.status || 500).json({
+            error: error.status ? error.message : 'Failed to update process rule'
+        });
+    }
+});
+
+router.delete('/process-rules/:id', async (req, res) => {
+    try {
+        if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
+            !Number.isSafeInteger(Number(req.params.id))) {
+            return res.status(400).json({ error: 'Invalid process rule id' });
+        }
+
+        const deleted = await deleteProcessRule(
+            Number(req.params.id),
+            req.user.id
+        );
+
+        if (!deleted) {
+            return res.status(404).json({ error: 'Process rule not found' });
+        }
+
+        return res.json({ message: 'Process rule deleted', id: deleted.id });
+    } catch (error) {
+        console.error('Failed to delete watched process rule:', error);
+        return res.status(500).json({ error: 'Failed to delete process rule' });
+    }
+});
+
 router.get('/alerts', getAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 

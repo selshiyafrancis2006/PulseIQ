@@ -25,6 +25,10 @@ const {
     rollupRecentMonitorResults,
     cleanupMonitorResults
 } = require('../services/monitorRollup.service');
+const {
+    rollupAndCleanupHostProcesses
+} = require('../services/hostProcessRollup.service');
+
 
 // Serialize both metric rollups so the hourly job cannot race the 5-minute job.
 let metricRollupQueue = Promise.resolve();
@@ -179,6 +183,20 @@ cron.schedule('5 * * * *', async () => {
     }
 });
 
+// Hourly process history rollup and retention - runs at minute 10.
+cron.schedule('10 * * * *', async () => {
+    try {
+        const result = await rollupAndCleanupHostProcesses();
+        console.log(
+            'Process history rollup complete: ' +
+            result.rolledUpRows + ' buckets updated, ' +
+            result.rawDeleted + ' raw samples removed, ' +
+            result.rollupsDeleted + ' hourly rows removed'
+        );
+    } catch (err) {
+        console.error('Process history rollup error:', err);
+    }
+}, { noOverlap: true });
 // Daily retention cleanup - runs at 3 AM
 cron.schedule('0 3 * * *', async () => {
     // The three cleanup steps are tracked as one job: it counts as successful

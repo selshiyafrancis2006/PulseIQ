@@ -17,6 +17,12 @@ const {
     buildAnomalyWebhook,
     buildAnomalyEmail
 } = require('./anomalyEvents');
+const {
+    isProcessAlertEvent,
+    buildProcessAlertSlack,
+    buildProcessAlertWebhook,
+    buildProcessAlertEmail
+} = require('./processAlertEvents');
 
 // Escape the three characters Slack treats specially in mrkdwn.
 function escapeSlack(text) {
@@ -43,6 +49,7 @@ function formatDuration(totalSeconds) {
 function buildSlackPayload(event) {
     if (isHostMetricEvent(event)) return buildHostMetricSlack(event);
     if (isAnomalyEvent(event)) return buildAnomalySlack(event);
+    if (isProcessAlertEvent(event)) return buildProcessAlertSlack(event);
 
     const name = escapeSlack(event.monitor?.name);
     const url = escapeSlack(event.monitor?.url);
@@ -167,6 +174,7 @@ function buildSlackPayload(event) {
 function buildWebhookPayload(event) {
     if (isHostMetricEvent(event)) return buildHostMetricWebhook(event);
     if (isAnomalyEvent(event)) return buildAnomalyWebhook(event);
+    if (isProcessAlertEvent(event)) return buildProcessAlertWebhook(event);
 
     const payload = {
         source: 'pulseiq',
@@ -243,6 +251,7 @@ function buildWebhookPayload(event) {
 function buildEmailMessage(event) {
     if (isHostMetricEvent(event)) return buildHostMetricEmail(event);
     if (isAnomalyEvent(event)) return buildAnomalyEmail(event);
+    if (isProcessAlertEvent(event)) return buildProcessAlertEmail(event);
 
     const monitorName = event.monitor?.name || 'PulseIQ monitor';
     const monitorUrl = event.monitor?.url || '';

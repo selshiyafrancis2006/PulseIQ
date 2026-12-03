@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import AlertRules from './AlertRules'
-import { getAlertRules, createAlertRule, updateAlertRule, deleteAlertRule } from '../services/alert.service'
+import { getAlertRules, createAlertRule, updateAlertRule, deleteAlertRule, getProcessRules, createProcessRule, updateProcessRule, deleteProcessRule } from '../services/alert.service'
 
 vi.mock('../services/alert.service', () => ({
   getAlertRules: vi.fn(),
   createAlertRule: vi.fn(),
   updateAlertRule: vi.fn(),
   deleteAlertRule: vi.fn(),
+  getProcessRules: vi.fn(),
+  createProcessRule: vi.fn(),
+  updateProcessRule: vi.fn(),
+  deleteProcessRule: vi.fn(),
 }))
 
 
@@ -71,6 +75,7 @@ describe('AlertRules page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getAlertRules.mockResolvedValue(rules)
+    getProcessRules.mockResolvedValue([])
   })
 
   it('shows the loading state while rules are being fetched', async () => {
@@ -84,7 +89,7 @@ describe('AlertRules page', () => {
 
     renderPage()
 
-    expect(screen.getByText('Loading...')).toBeInTheDocument()
+    expect(screen.getAllByText('Loading...').length).toBeGreaterThan(0)
 
     resolveRequest([])
 

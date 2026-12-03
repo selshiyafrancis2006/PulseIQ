@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { apiFetch } from '../utils/apiFetch'
 import useHosts from '../hooks/useHosts'
 import useLiveSocket from '../hooks/useLiveSocket'
+import useHostProcessEvents from '../hooks/useHostProcessEvents'
 import Processes from './Processes'
 
 vi.mock('../utils/apiFetch', () => ({
@@ -18,6 +19,9 @@ vi.mock('../hooks/useLiveSocket', () => ({
   default: vi.fn(),
 }))
 
+vi.mock('../hooks/useHostProcessEvents', () => ({
+  default: vi.fn(),
+}))
 const render = (ui, { url = '/processes' } = {}) =>
   baseRender(ui, {
     wrapper: ({ children }) => (
@@ -63,6 +67,7 @@ beforeEach(() => {
   useLiveSocket.mockReturnValue('off')
   localStorage.clear()
   useHosts.mockReturnValue(hostsState())
+  useHostProcessEvents.mockReturnValue({ data: { events: [] }, error: null, loading: false })
 })
 
 afterEach(() => {
@@ -77,7 +82,7 @@ describe('Processes page', () => {
 
     await findInTable('nginx')
     expect(inTable().getByText('cron')).toBeInTheDocument()
-    expect(apiFetch).toHaveBeenCalledTimes(1)
+    expect(apiFetch).toHaveBeenCalledTimes(2)
     expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/1\/processes$/)
     expect(screen.getByTestId('processes-updated')).toHaveTextContent('Reported')
   })
@@ -199,7 +204,7 @@ describe('Processes page', () => {
 
     await findInTable('postgres')
     expect(inTable().queryByText('nginx')).not.toBeInTheDocument()
-    expect(apiFetch.mock.calls.at(-1)[0]).toMatch(/\/api\/hosts\/2\/processes$/)
+    expect(apiFetch.mock.calls.some(([url]) => /\/api\/hosts\/2\/processes$/.test(url))).toBe(true)
   })
 
   test('shows a message and fetches nothing when there are no hosts', () => {
@@ -532,11 +537,205 @@ describe('Processes page', () => {
 
     render(<Processes />)
     await findInTable('nginx')
-    expect(apiFetch).toHaveBeenCalledTimes(1)
+    expect(apiFetch).toHaveBeenCalledTimes(2)
 
     act(() => onMessage({ data: JSON.stringify({ type: 'processes', host_id: 1 }) }))
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(3))
     expect(useLiveSocket.mock.calls.at(-1)[0].url).toMatch(/channel=processes$/)
+  })
+  describe('batched process sparklines', () => {
+    test('loads one sparkline response for the host and renders per-process trends', async () => {
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot()),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue({
+            sparklines: [
+              {
+                pid: 11,
+                samples: [
+                  { cpu: 2, memory: 80 },
+                  { cpu: 5, memory: 100 },
+                  { cpu: 8, memory: 120 },
+                ],
+              },
+              {
+                pid: 22,
+                samples: [
+                  { cpu: 0, memory: 6 },
+                  { cpu: 1, memory: 8 },
+                ],
+              },
+            ],
+          }),
+        })
+
+      render(<Processes />)
+
+      expect(await screen.findByRole('img', {
+        name: 'CPU sparkline for nginx (PID 11)',
+      })).toBeInTheDocument()
+      expect(screen.getByRole('img', {
+        name: 'Memory sparkline for nginx (PID 11)',
+      })).toBeInTheDocument()
+      expect(screen.getByRole('img', {
+        name: 'CPU sparkline for cron (PID 22)',
+      })).toBeInTheDocument()
+
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+      expect(apiFetch.mock.calls[1][0]).toMatch(
+        /\/api\/hosts\/1\/processes\/sparklines$/
+      )
+    })
+  })
+  describe('process history drill-down', () => {
+    const historyResponse = (samples) => ({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ samples }),
+    })
+
+    const sampleHistory = [
+      {
+        timestamp: '2026-12-03T08:00:00.000Z',
+        cpu: 12.5,
+        memory: 120,
+      },
+      {
+        timestamp: '2026-12-03T08:01:00.000Z',
+        cpu: 18.25,
+        memory: 145,
+      },
+    ]
+
+    const openNginx = async () => {
+      const button = await inTable().findByRole('button', { name: 'nginx' })
+      fireEvent.click(button)
+      return button
+    }
+
+    test('renders CPU and memory charts and reloads when the range changes', async () => {
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot({
+            processes: [
+              { pid: 11, name: 'nginx', cpu: 5, memory: 120, status: 'running' },
+            ],
+          })),
+        })
+        .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({ sparklines: [] }) })
+        .mockResolvedValueOnce(historyResponse(sampleHistory))
+        .mockResolvedValueOnce(historyResponse(sampleHistory))
+
+      render(<Processes />)
+      await openNginx()
+
+      expect(await screen.findByRole('img', { name: 'CPU usage trend' })).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: 'Memory usage trend' })).toBeInTheDocument()
+      expect(screen.getByText('18.25 %')).toBeInTheDocument()
+      expect(apiFetch.mock.calls[2][0]).toMatch(
+        /\/api\/hosts\/1\/processes\/history\?range=1h&pid=11$/
+      )
+
+      fireEvent.change(screen.getByLabelText('Process history range'), {
+        target: { value: '6h' },
+      })
+
+      await waitFor(() => {
+        expect(apiFetch).toHaveBeenCalledTimes(4)
+      })
+
+      expect(apiFetch.mock.calls[3][0]).toMatch(
+        /\/api\/hosts\/1\/processes\/history\?range=6h&pid=11$/
+      )
+      expect(screen.getByLabelText('Process history range')).toHaveValue('6h')
+    })
+
+    test('shows an empty state when no history samples exist', async () => {
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot({
+            processes: [
+              { pid: 11, name: 'nginx', cpu: 5, memory: 120, status: 'running' },
+            ],
+          })),
+        })
+        .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({ sparklines: [] }) })
+        .mockResolvedValueOnce(historyResponse([]))
+
+      render(<Processes />)
+      await openNginx()
+
+      expect(
+        await screen.findByText('No history recorded for this process in the selected range.')
+      ).toBeInTheDocument()
+    })
+
+    test('shows an error when the history API fails', async () => {
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot({
+            processes: [
+              { pid: 11, name: 'nginx', cpu: 5, memory: 120, status: 'running' },
+            ],
+          })),
+        })
+        .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({ sparklines: [] }) })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          json: vi.fn(),
+        })
+
+      render(<Processes />)
+      await openNginx()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Unable to load process history.'
+      )
+    })
+
+    test('shows a loading state while history is being fetched', async () => {
+      let resolveHistory
+      const pendingHistory = new Promise((resolve) => {
+        resolveHistory = resolve
+      })
+
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot({
+            processes: [
+              { pid: 11, name: 'nginx', cpu: 5, memory: 120, status: 'running' },
+            ],
+          })),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ sparklines: [] }),
+        })
+        .mockReturnValueOnce(pendingHistory)
+
+      render(<Processes />)
+      await openNginx()
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Loading process history...'
+      )
+
+      await act(async () => {
+        resolveHistory(historyResponse([]))
+      })
+
+      expect(
+        await screen.findByText('No history recorded for this process in the selected range.')
+      ).toBeInTheDocument()
+    })
   })
 })

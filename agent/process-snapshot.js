@@ -4,6 +4,7 @@
 // the next snapshot replaces it. A failed send is logged once and the agent
 // carries on, so process reporting can never get in the way of metrics.
 
+const { randomUUID } = require('crypto');
 const { redactCommand } = require('./command-redaction');
 
 const DEFAULT_PER_SORT = 15;
@@ -126,6 +127,76 @@ function reportOptions({ cpuDivisor = 1, includeCommand = false, platform = proc
     return { cpuDivisor: cpuDivisor > 0 ? cpuDivisor : 1, includeCommand, platform };
 }
 
+// Builds the full OS inventory independently of the top-process dashboard list.
+function buildProcessInventory(result) {
+    const list = Array.isArray(result)
+        ? result
+        : Array.isArray(result?.list)
+            ? result.list
+            : [];
+
+    const inventory = new Map();
+
+    for (const entry of list.filter(isValidEntry)) {
+        inventory.set(entry.pid, {
+            pid: entry.pid,
+            name: entry.name.trim(),
+            started_at: toStartedAt(entry.started)
+        });
+    }
+
+    return inventory;
+}
+
+function diffProcessInventory(previous, current, occurredAt) {
+    if (previous === null) return [];
+
+    const events = [];
+
+    for (const [pid, oldProcess] of previous) {
+        const newProcess = current.get(pid);
+
+        if (
+            !newProcess ||
+            (
+                oldProcess.started_at &&
+                newProcess.started_at &&
+                oldProcess.started_at !== newProcess.started_at
+            )
+        ) {
+            events.push({
+                event_type: 'PROCESS_EXITED',
+                pid,
+                name: oldProcess.name,
+                started_at: oldProcess.started_at,
+                occurred_at: occurredAt
+            });
+        }
+    }
+
+    for (const [pid, newProcess] of current) {
+        const oldProcess = previous.get(pid);
+
+        if (
+            !oldProcess ||
+            (
+                oldProcess.started_at &&
+                newProcess.started_at &&
+                oldProcess.started_at !== newProcess.started_at
+            )
+        ) {
+            events.push({
+                event_type: 'PROCESS_STARTED',
+                pid,
+                name: newProcess.name,
+                started_at: newProcess.started_at,
+                occurred_at: occurredAt
+            });
+        }
+    }
+
+    return events;
+}
 // Takes the busiest processes by CPU and by memory. Memory is sent in MB;
 // systeminformation reports memRss in KB.
 function summarizeProcesses(list, options = {}) {
@@ -238,6 +309,8 @@ function createProcessReporter({
     let timer = null;
     let running = false;
     let warned = false;
+    let previousInventory = null;
+    let pendingProcessEvents = new Map();
 
     async function tick() {
         if (running) return false;
@@ -245,24 +318,53 @@ function createProcessReporter({
         running = true;
 
         try {
-            const snapshot = buildSnapshot(await listProcesses(), {
+            const processResult = await listProcesses();
+            const snapshot = buildSnapshot(processResult, {
                 cpuDivisor,
                 includeCommand,
                 platform
             });
+            const currentInventory = buildProcessInventory(processResult);
+            const collectedAt = now().toISOString();
+            const detectedEvents = diffProcessInventory(
+                previousInventory,
+                currentInventory,
+                collectedAt
+            );
+
+            for (const event of detectedEvents) {
+                const signature = [
+                    event.event_type,
+                    event.pid,
+                    event.started_at || '',
+                    event.name
+                ].join(':');
+
+                if (!pendingProcessEvents.has(signature)) {
+                    pendingProcessEvents.set(signature, {
+                        ...event,
+                        event_id: randomUUID()
+                    });
+                }
+            }
+
+            const processEvents = Array.from(pendingProcessEvents.values());
 
             if (readThreads) {
                 await addThreadCounts(snapshot, readThreads);
             }
 
             await send({
-                collected_at: now().toISOString(),
+                collected_at: collectedAt,
                 interval_ms: intervalMs,
                 cpu_cores: cpuCores,
+                process_events: processEvents,
                 ...snapshot
             });
 
-            warned = false;
+            previousInventory = currentInventory;
+            pendingProcessEvents.clear();
+warned = false;
 
             return true;
         } catch (error) {
