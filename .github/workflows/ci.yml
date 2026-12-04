@@ -72,7 +72,12 @@ jobs:
         working-directory: .
 
       - name: Run backend tests
-        run: npm run test:coverage -- --detectOpenHandles
+        run: |
+          set +e
+          NODE_OPTIONS="--trace-exit --trace-uncaught" npm run test:coverage -- --detectOpenHandles
+          test_exit=$?
+          echo "BACKEND_TEST_COMMAND_EXIT_CODE=$test_exit"
+          exit "$test_exit"
 
   frontend:
     name: Frontend lint, tests and build
