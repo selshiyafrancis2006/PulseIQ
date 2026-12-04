@@ -59,13 +59,20 @@ async function rollupAndCleanupHostProcesses() {
                 max_memory_mb = EXCLUDED.max_memory_mb,
                 sample_count = EXCLUDED.sample_count,
                 first_seen = EXCLUDED.first_seen,
-                last_seen = EXCLUDED.last_seen`
+                last_seen = EXCLUDED.last_seen
+            -- Never replace a rollup with one built from fewer samples, for
+            -- example late arrivals for an hour whose raw rows are gone.
+            WHERE EXCLUDED.sample_count >= host_process_rollups_1h.sample_count`
         );
 
-        // Delete raw rows only after the aggregation has succeeded.
+        // Delete raw rows only after the aggregation has succeeded, and only
+        // whole UTC hours: a partly deleted hour would be rebuilt from what is
+        // left. Raw rows therefore live up to an hour past the retention.
         const rawDeleted = await client.query(
             `DELETE FROM host_process_samples
-             WHERE collected_at < NOW() - ($1::int * INTERVAL '1 hour')`,
+             WHERE collected_at < date_trunc(
+                 'hour', NOW() - ($1::int * INTERVAL '1 hour'), 'UTC'
+             )`,
             [RAW_RETENTION_HOURS]
         );
 

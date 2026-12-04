@@ -1,8 +1,10 @@
 // Collects the busiest processes of this host and sends them to PulseIQ.
 //
 // A snapshot is "what is running right now", so it is not queued or retried:
-// the next snapshot replaces it. A failed send is logged once and the agent
-// carries on, so process reporting can never get in the way of metrics.
+// the next snapshot replaces it. Start and exit events are different: they wait
+// in a bounded in-memory queue until the server accepts them. A failed send is
+// logged once and the agent carries on, so process reporting can never get in
+// the way of metrics.
 
 const { randomUUID } = require('crypto');
 const { redactCommand } = require('./command-redaction');
@@ -17,6 +19,10 @@ const START_TOLERANCE_MS = 2000;
 // Limits for the processes reported because a watched-process rule names them.
 const MAX_WATCHED_NAMES = 100;
 const MAX_WATCHED_PROCESSES = 500;
+// Limits for start and exit events. The server rejects bodies over 1 MB.
+const MAX_QUEUED_EVENTS = 5000;
+const MAX_EVENTS_PER_SEND = 500;
+const MAX_PAYLOAD_BYTES = 900 * 1024;
 
 // Process states as reported by the operating system (through
 // systeminformation). Keep in sync with PROCESS_STATES in the backend's
@@ -274,6 +280,23 @@ function diffProcessInventory(previous, current, occurredAt) {
 
     return events;
 }
+// The oldest queued events that fit in one request next to the snapshot.
+function takeEventBatch(queue, payload) {
+    let bytes = Buffer.byteLength(JSON.stringify({ ...payload, process_events: [] }));
+    const batch = [];
+
+    for (const event of queue) {
+        // + 1 for the comma between events
+        bytes += Buffer.byteLength(JSON.stringify(event)) + 1;
+
+        if (batch.length >= MAX_EVENTS_PER_SEND || bytes > MAX_PAYLOAD_BYTES) break;
+
+        batch.push(event);
+    }
+
+    return batch;
+}
+
 // Takes the busiest processes by CPU and by memory. Memory is sent in MB;
 // systeminformation reports memRss in KB.
 function summarizeProcesses(list, options = {}) {
@@ -389,7 +412,8 @@ function createProcessReporter({
     let previousInventory = null;
     let watchedNames = [];
     const stabilizeStartTimes = createStartTimeStabilizer();
-    let pendingProcessEvents = new Map();
+    let queuedEvents = [];
+    let droppingEvents = false;
 
     async function tick() {
         if (running) return false;
@@ -411,23 +435,26 @@ function createProcessReporter({
                 collectedAt
             );
 
-            for (const event of detectedEvents) {
-                const signature = [
-                    event.event_type,
-                    event.pid,
-                    event.started_at || '',
-                    event.name
-                ].join(':');
+            // The baseline moves on even if the send fails, so a process that
+            // starts and exits during an outage still gets both events.
+            previousInventory = currentInventory;
 
-                if (!pendingProcessEvents.has(signature)) {
-                    pendingProcessEvents.set(signature, {
-                        ...event,
-                        event_id: randomUUID()
-                    });
-                }
+            for (const event of detectedEvents) {
+                queuedEvents.push({ ...event, event_id: randomUUID() });
             }
 
-            const processEvents = Array.from(pendingProcessEvents.values());
+            const overflow = queuedEvents.length - MAX_QUEUED_EVENTS;
+
+            if (overflow > 0) {
+                queuedEvents.splice(0, overflow);
+
+                if (!droppingEvents) {
+                    droppingEvents = true;
+                    logger.warn(
+                        `[PulseIQ Agent] Process event queue is full (${MAX_QUEUED_EVENTS}); dropping the oldest events`
+                    );
+                }
+            }
 
             if (readThreads) {
                 await addThreadCounts(snapshot, readThreads);
@@ -437,14 +464,16 @@ function createProcessReporter({
                 ? collectWatched(processResult, watchedNames, { cpuDivisor, platform })
                 : {};
 
-            const response = await send({
+            const payload = {
                 ...watched,
                 collected_at: collectedAt,
                 interval_ms: intervalMs,
                 cpu_cores: cpuCores,
-                process_events: processEvents,
                 ...snapshot
-            });
+            };
+            const processEvents = takeEventBatch(queuedEvents, payload);
+
+            const response = await send({ ...payload, process_events: processEvents });
 
             // The server answers with the names its rules watch. Older servers
             // send nothing, which leaves the list as it is.
@@ -456,9 +485,10 @@ function createProcessReporter({
                     .slice(0, MAX_WATCHED_NAMES);
             }
 
-            previousInventory = currentInventory;
-            pendingProcessEvents.clear();
-warned = false;
+            // Only what was sent leaves the queue; the rest goes next time.
+            queuedEvents = queuedEvents.slice(processEvents.length);
+            if (queuedEvents.length === 0) droppingEvents = false;
+            warned = false;
 
             return true;
         } catch (error) {

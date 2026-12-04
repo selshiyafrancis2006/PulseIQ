@@ -227,6 +227,52 @@ describe('host process hourly rollups', () => {
         expect(boundaryRaw.rows[0].count).toBe(1);
     });
 
+    const rollupOf = async (pid) => (await pool.query(
+        `SELECT sample_count, max_cpu FROM host_process_rollups_1h
+         WHERE host_id = $1 AND pid = $2`,
+        [hostId, pid]
+    )).rows;
+
+    test('cleanup removes whole hours only, so a rollup keeps every sample', async () => {
+        // The hour that the 26-hour retention limit falls inside.
+        const bucket = new Date(Date.now() - 26 * 60 * 60 * 1000);
+        bucket.setUTCMinutes(0, 0, 0);
+
+        await insertSample({ pid: 91008, collectedAt: bucket, cpu: 90 });
+        await insertSample({
+            pid: 91008,
+            collectedAt: new Date(bucket.getTime() + 60 * 60 * 1000 - 1000),
+            cpu: 10
+        });
+
+        await rollupAndCleanupHostProcesses();
+        await rollupAndCleanupHostProcesses();
+
+        expect(await rollupOf(91008)).toEqual([{ sample_count: 2, max_cpu: 90 }]);
+    });
+
+    test('late samples never shrink an existing rollup', async () => {
+        const collectedAt = new Date(Date.now() - 40 * 60 * 60 * 1000);
+        collectedAt.setUTCMinutes(10, 0, 0);
+
+        await insertSample({ pid: 91009, collectedAt, cpu: 90 });
+        await insertSample({
+            pid: 91009,
+            collectedAt: new Date(collectedAt.getTime() + 1000),
+            cpu: 80
+        });
+        await rollupAndCleanupHostProcesses();
+
+        await insertSample({
+            pid: 91009,
+            collectedAt: new Date(collectedAt.getTime() + 2000),
+            cpu: 10
+        });
+        await rollupAndCleanupHostProcesses();
+
+        expect(await rollupOf(91009)).toEqual([{ sample_count: 2, max_cpu: 90 }]);
+    });
+
     test('deletes hourly rollups older than 90 days', async () => {
         const oldBucket = completedBucket(24 * 91);
         const oldSeen = new Date(oldBucket.getTime() + 5 * 60 * 1000);

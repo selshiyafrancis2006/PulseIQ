@@ -415,7 +415,7 @@ test('reuses the same event IDs after a failed send', async () => {
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.event_id)
     ));
 });
-test('failed sends do not advance the process lifecycle baseline', async () => {
+test('events from a failed send are delivered on the next one', async () => {
     const sent = [];
     let fail = false;
     let current = [{ ...proc(1, 'first', 1, 1024) }];
@@ -503,4 +503,81 @@ test('leaves out a watched name too large to report completely', async () => {
 
     assert.deepEqual(sent.watched_names, []);
     assert.deepEqual(sent.watched_processes, []);
+});
+
+test('a process that starts and exits during an outage gets both events', async () => {
+    const sent = [];
+    let fail = false;
+    let current = [proc(1, 'steady', 1, 1)];
+    const reporter = createProcessReporter({
+        listProcesses: async () => current,
+        send: async (payload) => {
+            if (fail) throw new Error('down');
+            sent.push(payload);
+        },
+        intervalMs: 30000,
+        logger: { warn() {} }
+    });
+
+    await reporter.tick();
+
+    fail = true;
+    current = [proc(1, 'steady', 1, 1), proc(2, 'brief', 1, 1)];
+    await reporter.tick();
+    current = [proc(1, 'steady', 1, 1)];
+    await reporter.tick();
+
+    fail = false;
+    await reporter.tick();
+
+    assert.deepEqual(
+        sent[1].process_events.map((event) => [event.event_type, event.pid]),
+        [['PROCESS_STARTED', 2], ['PROCESS_EXITED', 2]]
+    );
+});
+
+test('a long outage is bounded and drained in batches the server accepts', async () => {
+    const sent = [];
+    const warnings = [];
+    let fail = false;
+    let generation = 0;
+    const longName = 'n'.repeat(255);
+    // every tick replaces 400 processes: 800 events
+    const reporter = createProcessReporter({
+        listProcesses: async () =>
+            Array.from({ length: 400 }, (_, i) =>
+                proc(generation * 1000 + i + 1, longName, 1, 1)
+            ),
+        send: async (payload) => {
+            if (fail) throw new Error('down');
+            sent.push(payload);
+        },
+        intervalMs: 30000,
+        logger: { warn: (message) => warnings.push(message) }
+    });
+
+    await reporter.tick();
+
+    fail = true;
+    for (generation = 1; generation <= 10; generation++) await reporter.tick();
+    generation = 10;
+
+    fail = false;
+    let drained;
+
+    do {
+        await reporter.tick();
+        drained = sent.at(-1).process_events.length === 0;
+    } while (!drained && sent.length < 100);
+
+    const events = sent.flatMap((payload) => payload.process_events);
+
+    assert.ok(drained);
+    assert.equal(events.length, 5000);
+    assert.equal(new Set(events.map((event) => event.event_id)).size, 5000);
+    assert.ok(sent.every((payload) => payload.process_events.length <= 500));
+    assert.ok(sent.every(
+        (payload) => Buffer.byteLength(JSON.stringify(payload)) < 1024 * 1024
+    ));
+    assert.equal(warnings.filter((message) => /queue is full/.test(message)).length, 1);
 });
