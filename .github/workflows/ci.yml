@@ -74,7 +74,7 @@ jobs:
       - name: Run backend tests
         run: |
           set +e
-          NODE_OPTIONS="--trace-exit --trace-uncaught" npm run test:coverage -- --detectOpenHandles
+          NODE_OPTIONS="--trace-exit --trace-uncaught" node ./node_modules/jest/bin/jest.js --runInBand --coverage --detectOpenHandles
           test_exit=$?
           echo "BACKEND_TEST_COMMAND_EXIT_CODE=$test_exit"
           exit "$test_exit"
@@ -212,3 +212,4 @@ jobs:
           path: frontend/test-results
           if-no-files-found: ignore
           retention-days: 7
+
