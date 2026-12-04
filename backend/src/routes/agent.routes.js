@@ -10,7 +10,10 @@ const router = express.Router();
 const pool = require('../config/db');
 const authenticateAgent = require('../middleware/agentAuth.middleware');
 const { evaluateAlerts } = require('../services/alert.service');
-const { evaluateWatchedProcesses } = require('../services/processAlerting.service');
+const {
+    evaluateWatchedProcesses,
+    getWatchedNames
+} = require('../services/processAlerting.service');
 const {
     broadcastMetrics,
     broadcastProcesses
@@ -18,6 +21,7 @@ const {
 const {
     sanitizeProcesses,
     sanitizeProcessEvents,
+    sanitizeWatched,
     sanitizeSnapshotMeta,
     resolveCollectedAt,
     saveHostProcesses
@@ -535,18 +539,26 @@ router.post('/processes', authenticateAgent, async (req, res) => {
         const processes = sanitizeProcesses(body.processes);
 
         const collectedAt = resolveCollectedAt(body.collected_at);
+        const events = sanitizeProcessEvents(body.process_events);
         const stored = await saveHostProcesses(
             req.agentHost.id,
             collectedAt,
             processes,
             sanitizeSnapshotMeta(body, processes),
-            sanitizeProcessEvents(body.process_events)
+            events
         );
 
         if (stored) {
             // Evaluate watched-process rules only after the snapshot commits.
             try {
-                await evaluateWatchedProcesses(req.agentHost.id, processes);
+                const watched = sanitizeWatched(body);
+
+                await evaluateWatchedProcesses(req.agentHost.id, processes, {
+                    watched: watched.processes,
+                    watchedNames: watched.names,
+                    events,
+                    intervalMs: sanitizeSnapshotMeta(body, processes).intervalMs
+                });
             } catch (err) {
                 console.error('Failed to evaluate watched process rules:', err);
             }
@@ -562,10 +574,20 @@ router.post('/processes', authenticateAgent, async (req, res) => {
             }
         }
 
+        // Tells the agent which names to report even when they are not busy.
+        let watchNames;
+
+        try {
+            watchNames = await getWatchedNames(req.agentHost.id);
+        } catch (err) {
+            console.error('Failed to read watched process names:', err);
+        }
+
         return res.status(stored ? 201 : 200).json({
             host_id: req.agentHost.id,
             count: processes.length,
-            stored
+            stored,
+            watch_names: watchNames
         });
     } catch (err) {
         console.error('Failed to save host processes:', err);

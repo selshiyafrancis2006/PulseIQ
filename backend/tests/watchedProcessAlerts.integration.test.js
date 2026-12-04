@@ -263,6 +263,132 @@ describe('watched process alert rules', () => {
         expect(recovered.rows[0].resolved_at).not.toBeNull();
     });
 
+    const watchedProcess = {
+        pid: 4200,
+        name: 'node.exe',
+        cpu: 95,
+        memory_mb: 120,
+        started_at: '2026-12-03T09:00:00.000Z'
+    };
+
+    const idle = { ...watchedProcess, pid: 1, name: 'idle.exe', cpu: 1 };
+
+    async function setup(duration = 1) {
+        const user = await createUser();
+        const hostId = await registerHost(user);
+        const rule = await createRule(user, {
+            host_id: hostId,
+            process_name: 'node.exe',
+            metric_name: 'cpu',
+            operator: '>',
+            threshold: 80,
+            duration
+        });
+
+        expect(rule.status).toBe(201);
+        return { user, hostId, ruleId: rule.body.id };
+    }
+
+    const processAlerts = async () => (await pool.query(
+        'SELECT id, resolved_at FROM alerts WHERE process_pid IS NOT NULL ORDER BY id'
+    )).rows;
+
+    test('keeps one alert when the start time drifts', async () => {
+        const { hostId } = await setup();
+
+        for (const second of ['00', '01', '00', '01']) {
+            await evaluateWatchedProcesses(hostId, [{
+                ...watchedProcess,
+                started_at: `2026-12-03T09:00:${second}.000Z`
+            }]);
+        }
+
+        expect(await processAlerts()).toHaveLength(1);
+    });
+
+    test('resolves when a completely reported process is gone', async () => {
+        const { hostId } = await setup();
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        await evaluateWatchedProcesses(hostId, [idle], { watchedNames: ['node.exe'] });
+
+        const [alert] = await processAlerts();
+        expect(alert.resolved_at).not.toBeNull();
+        expect(notifyUser).toHaveBeenCalledTimes(2);
+    });
+
+    test('resolves on an exit event, but not on mere absence', async () => {
+        const { hostId } = await setup();
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        await evaluateWatchedProcesses(hostId, [idle]);
+        expect((await processAlerts())[0].resolved_at).toBeNull();
+
+        await evaluateWatchedProcesses(hostId, [idle], {
+            events: [{
+                event_type: 'PROCESS_EXITED',
+                pid: 4200,
+                started_at: watchedProcess.started_at
+            }]
+        });
+        expect((await processAlerts())[0].resolved_at).not.toBeNull();
+    });
+
+    test('recovers from a watched value outside the top list', async () => {
+        const { hostId } = await setup();
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        await evaluateWatchedProcesses(hostId, [idle], {
+            watched: [{ ...watchedProcess, cpu: 2 }],
+            watchedNames: ['node.exe']
+        });
+
+        expect((await processAlerts())[0].resolved_at).not.toBeNull();
+    });
+
+    test('absence breaks a breach streak', async () => {
+        const { hostId } = await setup(2);
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        await evaluateWatchedProcesses(hostId, [idle]);
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        expect(await processAlerts()).toHaveLength(0);
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+        expect(await processAlerts()).toHaveLength(1);
+    });
+
+    test('a long gap between reports breaks a breach streak', async () => {
+        const { hostId } = await setup(2);
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess], { intervalMs: 30000 });
+        await pool.query(
+            "UPDATE process_alert_rule_states SET updated_at = NOW() - INTERVAL '10 minutes'"
+        );
+        await evaluateWatchedProcesses(hostId, [watchedProcess], { intervalMs: 30000 });
+
+        expect(await processAlerts()).toHaveLength(0);
+    });
+
+    test.each([
+        ['disabling', (req, url) => req.put(url).send({ is_active: false })],
+        ['editing', (req, url) => req.put(url).send({ threshold: 90 })],
+        ['deleting', (req, url) => req.delete(url)]
+    ])('%s a rule resolves its open alert', async (_label, change) => {
+        const { user, hostId, ruleId } = await setup();
+
+        await evaluateWatchedProcesses(hostId, [watchedProcess]);
+
+        const url = `/api/process-rules/${ruleId}`;
+        const agent = {
+            put: (path) => request(app).put(path).set(authHeader(user.token)),
+            delete: (path) => request(app).delete(path).set(authHeader(user.token))
+        };
+
+        expect((await change(agent, url)).status).toBe(200);
+        expect((await processAlerts())[0].resolved_at).not.toBeNull();
+    });
+
     test('does not expose another user’s process rules', async () => {
         const owner = await createUser();
         const other = await createUser();

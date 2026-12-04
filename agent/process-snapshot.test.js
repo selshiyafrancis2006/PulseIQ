@@ -444,3 +444,63 @@ test('failed sends do not advance the process lifecycle baseline', async () => {
         [['PROCESS_EXITED', 1], ['PROCESS_STARTED', 2]]
     );
 });
+test('a start time that drifts by a second causes no start or exit event', async () => {
+    const sent = [];
+    let second = 0;
+    const reporter = createProcessReporter({
+        listProcesses: async () => [
+            { ...proc(1, 'a', 1, 1), started: `2026-12-03 08:00:0${second}` }
+        ],
+        send: async (payload) => {
+            sent.push(payload);
+        },
+        intervalMs: 30000
+    });
+
+    for (second of [0, 1, 0, 2]) await reporter.tick();
+
+    assert.ok(sent.every((payload) => payload.process_events.length === 0));
+    assert.equal(new Set(sent.map((p) => p.processes[0].started_at)).size, 1);
+});
+
+test('reports every process of the names the server watches', async () => {
+    const sent = [];
+    const busy = Array.from({ length: 40 }, (_, i) => proc(100 + i, 'busy', 50, 5000));
+    const reporter = createProcessReporter({
+        listProcesses: async () => [...busy, proc(7, 'Quiet', 0, 1)],
+        send: async (payload) => {
+            sent.push(payload);
+
+            return { data: { watch_names: ['quiet', 'gone'] } };
+        },
+        intervalMs: 30000
+    });
+
+    await reporter.tick();
+    await reporter.tick();
+
+    assert.equal(sent[0].watched_names, undefined);
+    assert.ok(sent[1].processes.every((entry) => entry.pid !== 7));
+    assert.deepEqual(sent[1].watched_names, ['quiet', 'gone']);
+    assert.deepEqual(sent[1].watched_processes.map((entry) => entry.pid), [7]);
+});
+
+test('leaves out a watched name too large to report completely', async () => {
+    let sent;
+    const many = Array.from({ length: 501 }, (_, i) => proc(i + 1, 'many', 0, 1));
+    const reporter = createProcessReporter({
+        listProcesses: async () => many,
+        send: async (payload) => {
+            sent = payload;
+
+            return { data: { watch_names: ['many'] } };
+        },
+        intervalMs: 30000
+    });
+
+    await reporter.tick();
+    await reporter.tick();
+
+    assert.deepEqual(sent.watched_names, []);
+    assert.deepEqual(sent.watched_processes, []);
+});

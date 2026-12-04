@@ -18,14 +18,21 @@ function buildProcessAlertEvent(change, hostName) {
         operator: change.operator
     };
 
+    const subject = `${change.processName} (PID ${change.pid})`;
+    let message = `${subject} exceeded its ${change.metricName} threshold on ${hostName}`;
+
+    if (recovered) {
+        message = change.reason === 'exited'
+            ? `${subject} exited on ${hostName}; its alert is resolved`
+            : `${subject} recovered on ${hostName}`;
+    }
+
     return {
         type: recovered ? PROCESS_RECOVERED : PROCESS_ALERT,
         host: { id: change.hostId, name: hostName },
         process,
         severity: recovered ? null : change.severity,
-        message: recovered
-            ? `${change.processName} (PID ${change.pid}) recovered on ${hostName}`
-            : `${change.processName} (PID ${change.pid}) exceeded its ${change.metricName} threshold on ${hostName}`,
+        message,
         occurredAt: new Date().toISOString()
     };
 }

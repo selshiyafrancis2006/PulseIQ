@@ -4,6 +4,8 @@ const pool = require('../config/db');
 // "right now", not a time series, so one row per host is replaced each time.
 
 const MAX_PROCESSES = 50;
+const MAX_WATCHED_NAMES = 100;
+const MAX_WATCHED_PROCESSES = 500;
 const MAX_GROUPS = 50;
 const MAX_GROUP_MEMBERS = 5;
 const MAX_USER_LENGTH = 64;
@@ -98,14 +100,14 @@ function sanitizeDetails(entry) {
 
 // Keeps only well-formed entries and trims every field, so a buggy or
 // hostile agent cannot store arbitrary data. Returns at most 50 entries.
-function sanitizeProcesses(raw) {
+function sanitizeProcesses(raw, limit = MAX_PROCESSES) {
     if (!Array.isArray(raw)) return [];
 
     const seen = new Set();
     const processes = [];
 
     for (const entry of raw) {
-        if (processes.length >= MAX_PROCESSES) break;
+        if (processes.length >= limit) break;
         if (!entry || typeof entry !== 'object') continue;
 
         const pid = Number(entry.pid);
@@ -131,8 +133,28 @@ function sanitizeProcesses(raw) {
     return processes;
 }
 
-// Per-name totals computed by the agent over every process of the host.
-// Returns null when the agent sent none (an older agent).
+// The processes an agent reports for watched-process rules. `names` are the
+// watched names it checked completely; an older agent sends neither.
+function sanitizeWatched(body) {
+    const rawNames = Array.isArray(body?.watched_names) ? body.watched_names : [];
+    const raw = Array.isArray(body?.watched_processes) ? body.watched_processes : [];
+    const processes = sanitizeProcesses(raw, MAX_WATCHED_PROCESSES);
+
+    // If any entry was rejected or cut off, absence proves nothing.
+    const complete = Array.isArray(body?.watched_processes) &&
+        processes.length === raw.length;
+
+    return {
+        names: complete
+            ? rawNames
+                .slice(0, MAX_WATCHED_NAMES)
+                .map((name) => cleanText(name, 255).toLowerCase())
+                .filter(Boolean)
+            : [],
+        processes
+    };
+}
+
 function sanitizeProcessEvents(raw) {
     if (!Array.isArray(raw)) return [];
 
@@ -174,6 +196,8 @@ function sanitizeProcessEvents(raw) {
 
     return events;
 }
+// Per-name totals computed by the agent over every process of the host.
+// Returns null when the agent sent none (an older agent).
 function sanitizeGroups(raw) {
     if (!Array.isArray(raw)) return null;
 
@@ -586,6 +610,7 @@ module.exports = {
     normalizeState,
     sanitizeProcesses,
     sanitizeProcessEvents,
+    sanitizeWatched,
     sanitizeGroups,
     sanitizeSnapshotMeta,
     resolveCollectedAt,

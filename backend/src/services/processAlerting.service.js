@@ -6,6 +6,10 @@ const { buildProcessAlertEvent } = require('./processAlertEvents');
 const MAX_PROCESS_RULES = 100;
 const VALID_METRICS = new Set(['cpu', 'memory_mb']);
 const VALID_OPERATORS = new Set(['>', '>=', '<', '<=']);
+// Keep in sync with START_TOLERANCE_MS in the agent's process-snapshot.js.
+const START_TOLERANCE_MS = 2000;
+// A longer silence than this many report intervals breaks a breach streak.
+const MAX_MISSED_INTERVALS = 2.5;
 
 function validateProcessRule(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -91,6 +95,18 @@ async function fetchProcessRules(userId) {
     `, [userId]);
 
     return result.rows;
+}
+
+// Closes every open alert of a rule that no longer applies as it was.
+async function resolveRuleAlerts(client, ruleId, userId) {
+    await client.query(`
+        UPDATE alerts
+        SET resolved_at = NOW()
+        WHERE rule_id = $1
+          AND process_pid IS NOT NULL
+          AND resolved_at IS NULL
+          AND host_id IN (SELECT id FROM hosts WHERE user_id = $2)
+    `, [ruleId, userId]);
 }
 
 async function createProcessRule(userId, input) {
@@ -285,6 +301,7 @@ async function updateProcessRule(id, userId, input) {
         ]);
 
         if (changedIdentity) {
+            await resolveRuleAlerts(client, ruleId, userId);
             await client.query(
                 'DELETE FROM process_alert_rule_states WHERE rule_id = $1',
                 [ruleId]
@@ -302,17 +319,109 @@ async function updateProcessRule(id, userId, input) {
     }
 }
 async function deleteProcessRule(id, userId) {
-    const result = await pool.query(`
-        DELETE FROM watched_process_rules
-        WHERE id = $1 AND user_id = $2
-        RETURNING id
-    `, [id, userId]);
+    const client = await pool.connect();
 
-    return result.rows[0] || null;
+    try {
+        await client.query('BEGIN');
+
+        // Lock first, so an evaluation in progress cannot open a new alert
+        // between resolving the alerts and deleting the rule.
+        const existing = await client.query(`
+            SELECT id FROM watched_process_rules
+            WHERE id = $1 AND user_id = $2
+            FOR UPDATE
+        `, [id, userId]);
+
+        if (!existing.rows.length) {
+            await client.query('ROLLBACK');
+            return null;
+        }
+
+        await resolveRuleAlerts(client, existing.rows[0].id, userId);
+        await client.query(
+            'DELETE FROM watched_process_rules WHERE id = $1',
+            [existing.rows[0].id]
+        );
+        await client.query('COMMIT');
+
+        return existing.rows[0];
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
 }
 
-async function evaluateWatchedProcesses(hostId, processes) {
-    if (!Array.isArray(processes) || processes.length === 0) return;
+// The process names the active rules of this host's owner watch on it.
+async function getWatchedNames(hostId) {
+    const result = await pool.query(`
+        SELECT DISTINCT ON (lower(r.process_name)) r.process_name
+        FROM watched_process_rules r
+        JOIN hosts h ON h.user_id = r.user_id
+        WHERE h.id = $1
+          AND r.is_active = TRUE
+          AND (r.host_id IS NULL OR r.host_id = $1)
+        ORDER BY lower(r.process_name), r.id
+    `, [hostId]);
+
+    return result.rows.map(row => row.process_name);
+}
+
+function isSameStart(first, second) {
+    if (!first || !second) return !first && !second;
+
+    return Math.abs(new Date(first) - new Date(second)) <= START_TOLERANCE_MS;
+}
+
+async function resolveAlert(client, alertId) {
+    if (alertId == null) return;
+
+    await client.query(
+        'UPDATE alerts SET resolved_at = NOW() WHERE id = $1 AND resolved_at IS NULL',
+        [alertId]
+    );
+}
+
+const deleteState = (client, stateId) =>
+    client.query('DELETE FROM process_alert_rule_states WHERE id = $1', [stateId]);
+
+function buildChange(kind, rule, hostId, pid, startedAt, value, extra = {}) {
+    return {
+        kind,
+        userId: rule.user_id,
+        hostId,
+        processName: rule.process_name,
+        pid,
+        startedAt,
+        metricName: rule.metric_name,
+        value,
+        threshold: Number(rule.threshold),
+        operator: rule.operator,
+        ...extra
+    };
+}
+
+// `processes` is the busiest-process list. `watched` holds every process of the
+// names in `watchedNames`, so for those names absence means "not running".
+async function evaluateWatchedProcesses(hostId, processes, {
+    watched = [],
+    watchedNames = [],
+    events = [],
+    intervalMs = null
+} = {}) {
+    const byPid = new Map();
+
+    for (const entry of [...(Array.isArray(processes) ? processes : []), ...watched]) {
+        byPid.set(Number(entry.pid), entry);
+    }
+
+    const reported = [...byPid.values()];
+    const covered = new Set(watchedNames.map(name => name.toLowerCase()));
+    const exits = events.filter(event => event.event_type === 'PROCESS_EXITED');
+    const maxGapMs = intervalMs ? intervalMs * MAX_MISSED_INTERVALS : null;
+
+    if (reported.length === 0 && covered.size === 0 && exits.length === 0) return;
 
     const changes = [];
     let client;
@@ -333,13 +442,23 @@ async function evaluateWatchedProcesses(hostId, processes) {
         `, [hostId]);
 
         for (const rule of rulesResult.rows) {
-            const matchingProcesses = processes.filter(process =>
+            const ruleName = rule.process_name.toLowerCase();
+            const matchingProcesses = reported.filter(process =>
                 typeof process.name === 'string' &&
-                process.name.toLowerCase() === rule.process_name.toLowerCase()
+                process.name.toLowerCase() === ruleName
             );
 
-            // Do not resolve state for processes missing from this snapshot:
-            // agent snapshots may contain only the top 50 processes.
+            const stateResult = await client.query(`
+                SELECT s.*,
+                       EXTRACT(EPOCH FROM (NOW() - s.updated_at)) * 1000 AS age_ms
+                FROM process_alert_rule_states s
+                WHERE s.host_id = $1 AND s.rule_id = $2
+                ORDER BY s.is_breaching DESC, s.updated_at DESC, s.id DESC
+                FOR UPDATE
+            `, [hostId, rule.id]);
+
+            const unmatched = new Set(stateResult.rows);
+
             for (const process of matchingProcesses) {
                 const pid = Number(process.pid);
                 const value = Number(
@@ -351,139 +470,121 @@ async function evaluateWatchedProcesses(hostId, processes) {
                 }
 
                 const startedAt = process.started_at || null;
-                const breached = matchesCondition(value, rule.operator, Number(rule.threshold));
+                const matches = [...unmatched].filter(state =>
+                    Number(state.pid) === pid &&
+                    isSameStart(state.started_at, startedAt)
+                );
+                let [state] = matches;
 
-                await client.query(`
-                    INSERT INTO process_alert_rule_states (
-                        host_id, rule_id, pid, started_at,
-                        consecutive_breaches, is_breaching, updated_at
-                    )
-                    VALUES ($1, $2, $3, $4, 0, FALSE, NOW())
-                    ON CONFLICT ON CONSTRAINT process_alert_rule_states_identity
-                    DO NOTHING
-                `, [hostId, rule.id, pid, startedAt]);
+                // Extra states are duplicates left by start-time drift.
+                for (const duplicate of matches) {
+                    unmatched.delete(duplicate);
 
-                const stateResult = await client.query(`
-                    SELECT *
-                    FROM process_alert_rule_states
-                    WHERE host_id = $1
-                      AND rule_id = $2
-                      AND pid = $3
-                      AND started_at IS NOT DISTINCT FROM $4::timestamptz
-                    FOR UPDATE
-                `, [hostId, rule.id, pid, startedAt]);
-
-                const state = stateResult.rows[0];
-                if (!state) continue;
-
-                if (breached) {
-                    if (state.is_breaching) {
-                        await client.query(`
-                            UPDATE process_alert_rule_states
-                            SET last_value = $5, updated_at = NOW()
-                            WHERE host_id = $1 AND rule_id = $2
-                              AND pid = $3
-                              AND started_at IS NOT DISTINCT FROM $4::timestamptz
-                        `, [hostId, rule.id, pid, startedAt, value]);
-                        continue;
+                    if (duplicate !== state) {
+                        await resolveAlert(client, duplicate.open_alert_id);
+                        await deleteState(client, duplicate.id);
                     }
+                }
 
-                    const count = Number(state.consecutive_breaches) + 1;
-
-                    if (count < Number(rule.duration)) {
-                        await client.query(`
-                            UPDATE process_alert_rule_states
-                            SET consecutive_breaches = $5,
-                                last_value = $6,
-                                updated_at = NOW()
-                            WHERE host_id = $1 AND rule_id = $2
-                              AND pid = $3
-                              AND started_at IS NOT DISTINCT FROM $4::timestamptz
-                        `, [hostId, rule.id, pid, startedAt, count, value]);
-                        continue;
-                    }
-
-                    const severity = getProcessSeverity(rule.metric_name, value);
-                    const alertResult = await client.query(`
-                        INSERT INTO alerts (
-                            metric_name, metric_value, average_value,
-                            severity, host_id, timestamp, rule_id,
-                            process_name, process_pid, process_started_at
+                if (!state) {
+                    const inserted = await client.query(`
+                        INSERT INTO process_alert_rule_states (
+                            host_id, rule_id, pid, started_at
                         )
-                        VALUES ($1, $2, $3, $4, $5, NOW(), $6, $7, $8, $9)
-                        RETURNING id
-                    `, [
-                        `process_${rule.metric_name}`,
-                        value,
-                        Number(rule.threshold),
-                        severity,
-                        hostId,
-                        Number(rule.id),
-                        rule.process_name,
-                        pid,
-                        startedAt
-                    ]);
+                        VALUES ($1, $2, $3, $4)
+                        RETURNING *, 0 AS age_ms
+                    `, [hostId, rule.id, pid, startedAt]);
 
-                    await client.query(`
-                        UPDATE process_alert_rule_states
-                        SET consecutive_breaches = 0,
-                            is_breaching = TRUE,
-                            last_value = $5,
-                            open_alert_id = $6,
-                            updated_at = NOW()
-                        WHERE host_id = $1 AND rule_id = $2
-                          AND pid = $3
-                          AND started_at IS NOT DISTINCT FROM $4::timestamptz
-                    `, [hostId, rule.id, pid, startedAt, value, alertResult.rows[0].id]);
+                    state = inserted.rows[0];
+                }
 
-                    changes.push({
-                        kind: 'triggered',
-                        userId: rule.user_id,
-                        hostId,
-                        processName: rule.process_name,
-                        pid,
-                        startedAt,
-                        metricName: rule.metric_name,
-                        value,
-                        threshold: Number(rule.threshold),
-                        operator: rule.operator,
-                        severity
-                    });
-                } else {
-                    if (state.is_breaching) {
-                        if (state.open_alert_id != null) {
-                            await client.query(`
-                                UPDATE alerts
-                                SET resolved_at = NOW()
-                                WHERE id = $1 AND resolved_at IS NULL
-                            `, [state.open_alert_id]);
-                        }
+                const breached = matchesCondition(value, rule.operator, Number(rule.threshold));
+                let isBreaching = state.is_breaching;
+                let openAlertId = state.open_alert_id;
+                let count = 0;
 
-                        changes.push({
-                            kind: 'recovered',
-                            userId: rule.user_id,
-                            hostId,
-                            processName: rule.process_name,
-                            pid,
-                            startedAt,
-                            metricName: rule.metric_name,
+                if (breached && !isBreaching) {
+                    const stale = maxGapMs !== null && Number(state.age_ms) > maxGapMs;
+
+                    count = (stale ? 0 : Number(state.consecutive_breaches)) + 1;
+
+                    if (count >= Number(rule.duration)) {
+                        const severity = getProcessSeverity(rule.metric_name, value);
+                        const alertResult = await client.query(`
+                            INSERT INTO alerts (
+                                metric_name, metric_value, average_value,
+                                severity, host_id, timestamp, rule_id,
+                                process_name, process_pid, process_started_at
+                            )
+                            VALUES ($1, $2, $3, $4, $5, NOW(), $6, $7, $8, $9)
+                            RETURNING id
+                        `, [
+                            `process_${rule.metric_name}`,
                             value,
-                            threshold: Number(rule.threshold),
-                            operator: rule.operator
-                        });
+                            Number(rule.threshold),
+                            severity,
+                            hostId,
+                            Number(rule.id),
+                            rule.process_name,
+                            pid,
+                            startedAt
+                        ]);
+
+                        isBreaching = true;
+                        openAlertId = alertResult.rows[0].id;
+                        count = 0;
+                        changes.push(buildChange(
+                            'triggered', rule, hostId, pid, startedAt, value, { severity }
+                        ));
+                    }
+                } else if (!breached && isBreaching) {
+                    await resolveAlert(client, openAlertId);
+                    isBreaching = false;
+                    openAlertId = null;
+                    changes.push(buildChange('recovered', rule, hostId, pid, startedAt, value));
+                }
+
+                // The stored start time is not changed, so it cannot creep.
+                await client.query(`
+                    UPDATE process_alert_rule_states
+                    SET consecutive_breaches = $2,
+                        is_breaching = $3,
+                        open_alert_id = $4,
+                        last_value = $5,
+                        updated_at = NOW()
+                    WHERE id = $1
+                `, [state.id, count, isBreaching, openAlertId, value]);
+            }
+
+            // What is left was not in this report.
+            for (const state of unmatched) {
+                const pid = Number(state.pid);
+                const exited =
+                    covered.has(ruleName) ||
+                    // the PID now belongs to a process with another start time
+                    byPid.has(pid) && !isSameStart(state.started_at, byPid.get(pid).started_at) ||
+                    exits.some(event =>
+                        event.pid === pid &&
+                        isSameStart(state.started_at, event.started_at)
+                    );
+
+                if (exited) {
+                    if (state.is_breaching) {
+                        await resolveAlert(client, state.open_alert_id);
+                        changes.push(buildChange(
+                            'recovered', rule, hostId, pid,
+                            state.started_at?.toISOString() ?? null,
+                            state.last_value, { reason: 'exited' }
+                        ));
                     }
 
-                    await client.query(`
-                        UPDATE process_alert_rule_states
-                        SET consecutive_breaches = 0,
-                            is_breaching = FALSE,
-                            last_value = $5,
-                            open_alert_id = NULL,
-                            updated_at = NOW()
-                        WHERE host_id = $1 AND rule_id = $2
-                          AND pid = $3
-                          AND started_at IS NOT DISTINCT FROM $4::timestamptz
-                    `, [hostId, rule.id, pid, startedAt, value]);
+                    await deleteState(client, state.id);
+                } else if (!state.is_breaching) {
+                    // Not seen, so the next breach is not consecutive.
+                    await client.query(
+                        'UPDATE process_alert_rule_states SET consecutive_breaches = 0 WHERE id = $1',
+                        [state.id]
+                    );
                 }
             }
         }
@@ -535,5 +636,6 @@ module.exports = {
     createProcessRule,
     updateProcessRule,
     deleteProcessRule,
+    getWatchedNames,
     evaluateWatchedProcesses
 };

@@ -11,6 +11,12 @@ const DEFAULT_PER_SORT = 15;
 // How many individual processes are sent inside each name group.
 const GROUP_MEMBERS = 5;
 const MAX_USER_LENGTH = 64;
+// On Linux the start time is worked out from the elapsed time, so two reads of
+// one process can differ by a second.
+const START_TOLERANCE_MS = 2000;
+// Limits for the processes reported because a watched-process rule names them.
+const MAX_WATCHED_NAMES = 100;
+const MAX_WATCHED_PROCESSES = 500;
 
 // Process states as reported by the operating system (through
 // systeminformation). Keep in sync with PROCESS_STATES in the backend's
@@ -70,6 +76,77 @@ function toStartedAt(value) {
     const time = new Date(value.trim().replace(' ', 'T'));
 
     return Number.isNaN(time.getTime()) ? null : time.toISOString();
+}
+
+const listOf = (result) =>
+    Array.isArray(result)
+        ? result
+        : Array.isArray(result?.list)
+            ? result.list
+            : [];
+
+// Keeps the first start time seen for a process while later reads stay within
+// the tolerance, so the same process keeps the same identity.
+function createStartTimeStabilizer(toleranceMs = START_TOLERANCE_MS) {
+    let known = new Map();
+
+    return (result) => {
+        const next = new Map();
+
+        const list = listOf(result).map((entry) => {
+            if (!isValidEntry(entry)) return entry;
+
+            const startedAt = toStartedAt(entry.started);
+
+            if (!startedAt) return entry;
+
+            const time = Date.parse(startedAt);
+            const previous = known.get(entry.pid);
+
+            if (previous && Math.abs(time - previous.time) <= toleranceMs) {
+                next.set(entry.pid, previous);
+
+                return { ...entry, started: previous.started };
+            }
+
+            next.set(entry.pid, { time, started: entry.started });
+
+            return entry;
+        });
+
+        known = next;
+
+        return list;
+    };
+}
+
+// Every process whose name has a watched-process rule, however idle it is.
+// `watched_names` lists the names that are complete: for those, a process that
+// is not in `watched_processes` is not running.
+function collectWatched(list, names, options = {}) {
+    const settings = reportOptions({ ...options, includeCommand: false });
+    const byName = new Map();
+
+    for (const name of names) {
+        byName.set(name.toLowerCase(), { name, entries: [] });
+    }
+
+    for (const entry of list.filter(isValidEntry)) {
+        byName.get(entry.name.trim().toLowerCase())?.entries.push(entry);
+    }
+
+    const covered = [];
+    const processes = [];
+
+    for (const { name, entries } of byName.values()) {
+        // A name that does not fit is left out whole, never reported in part.
+        if (processes.length + entries.length > MAX_WATCHED_PROCESSES) continue;
+
+        covered.push(name);
+        processes.push(...entries.map((entry) => toReported(entry, settings)));
+    }
+
+    return { watched_names: covered, watched_processes: processes };
 }
 
 // On Windows `command` is already the whole command line. Elsewhere it is the
@@ -310,6 +387,8 @@ function createProcessReporter({
     let running = false;
     let warned = false;
     let previousInventory = null;
+    let watchedNames = [];
+    const stabilizeStartTimes = createStartTimeStabilizer();
     let pendingProcessEvents = new Map();
 
     async function tick() {
@@ -318,7 +397,7 @@ function createProcessReporter({
         running = true;
 
         try {
-            const processResult = await listProcesses();
+            const processResult = stabilizeStartTimes(await listProcesses());
             const snapshot = buildSnapshot(processResult, {
                 cpuDivisor,
                 includeCommand,
@@ -354,13 +433,28 @@ function createProcessReporter({
                 await addThreadCounts(snapshot, readThreads);
             }
 
-            await send({
+            const watched = watchedNames.length > 0
+                ? collectWatched(processResult, watchedNames, { cpuDivisor, platform })
+                : {};
+
+            const response = await send({
+                ...watched,
                 collected_at: collectedAt,
                 interval_ms: intervalMs,
                 cpu_cores: cpuCores,
                 process_events: processEvents,
                 ...snapshot
             });
+
+            // The server answers with the names its rules watch. Older servers
+            // send nothing, which leaves the list as it is.
+            const names = response?.data?.watch_names;
+
+            if (Array.isArray(names)) {
+                watchedNames = names
+                    .filter((name) => typeof name === 'string' && name.trim())
+                    .slice(0, MAX_WATCHED_NAMES);
+            }
 
             previousInventory = currentInventory;
             pendingProcessEvents.clear();
