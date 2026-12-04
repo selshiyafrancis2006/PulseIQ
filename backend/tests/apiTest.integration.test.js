@@ -1,8 +1,9 @@
-﻿jest.mock('../src/services/httpCheck.service', () => ({
+jest.mock('../src/services/httpCheck.service', () => ({
     checkHttp: jest.fn()
 }));
 
 const { checkHttp } = require('../src/services/httpCheck.service');
+const lockDb = require('../src/config/apiTestLockDb');
 const {
     app,
     pool,
@@ -37,7 +38,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    await pool.end();
+    await Promise.all([pool.end(), lockDb.end()]);
 });
 
 beforeEach(() => {

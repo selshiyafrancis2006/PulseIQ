@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const lockDb = require('../config/apiTestLockDb');
 const { runApiTest } = require('./apiTestRunner.service');
 const { decryptSecrets } = require('./apiTestSecrets.service');
 const { trimTestRuns } = require('./apiTestRetention.service');
@@ -11,7 +12,7 @@ const RUN_LOCK_NAMESPACE = 7301;
 // processes. A session-level advisory lock is held on its own connection and
 // is released automatically if the process dies.
 async function acquireRunLock(testId) {
-    const client = await db.connect();
+    const client = await lockDb.connect();
 
     try {
         const result = await client.query(

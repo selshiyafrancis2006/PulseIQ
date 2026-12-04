@@ -10,6 +10,7 @@ const { checkHttp } = require('../src/services/httpCheck.service');
 const { notifyUser } = require('../src/services/notification.service');
 const { runDueApiTests, claimDueTests } = require('../src/services/apiTestScheduler.service');
 const { acquireRunLock } = require('../src/services/apiTestExecution.service');
+const lockDb = require('../src/config/apiTestLockDb');
 const { app, pool, request, resetDb, createUser, authHeader } = require('./helpers');
 
 let owner;
@@ -55,7 +56,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    await pool.end();
+    await Promise.all([pool.end(), lockDb.end()]);
 });
 
 beforeEach(async () => {
@@ -63,6 +64,26 @@ beforeEach(async () => {
     notifyUser.mockResolvedValue([{ channel_id: 1, ok: true }]);
     await pool.query('DELETE FROM api_tests');
     await pool.query('DELETE FROM maintenance_windows');
+});
+
+describe('API test run lock pool isolation', () => {
+    test('keeps the main database pool available with ten locks held', async () => {
+        const releases = await Promise.all(
+            Array.from({ length: 10 }, (_, index) =>
+                acquireRunLock(900000 + index)
+            )
+        );
+
+        try {
+            expect(releases.every(Boolean)).toBe(true);
+            const result = await pool.query('SELECT 1 AS alive');
+            expect(result.rows[0].alive).toBe(1);
+        } finally {
+            await Promise.all(
+                releases.filter(Boolean).map(release => release())
+            );
+        }
+    });
 });
 
 describe('API tests Tier 3: scheduling', () => {

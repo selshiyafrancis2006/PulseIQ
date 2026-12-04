@@ -4,6 +4,7 @@ jest.mock('../src/services/httpCheck.service', () => ({
 
 const express = require('express');
 const { checkHttp } = require('../src/services/httpCheck.service');
+const lockDb = require('../src/config/apiTestLockDb');
 const { createApiTestRunLimiter } = require('../src/middleware/apiTestRateLimit.middleware');
 const { cleanupApiTestRuns, MAX_RUNS_PER_TEST } = require('../src/services/apiTestRetention.service');
 const {
@@ -38,7 +39,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    await pool.end();
+    await Promise.all([pool.end(), lockDb.end()]);
 });
 
 beforeEach(() => {
