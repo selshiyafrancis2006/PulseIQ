@@ -69,6 +69,20 @@ describe('useHostProcessHistory', () => {
     expect(result.current.data.range).toBe('7d')
   })
 
+  test('asks for one process when its start time is known', async () => {
+    respondWith()
+
+    const { result } = renderHook(() =>
+      useHostProcessHistory(1, 101, '1h', true, '2026-12-03T07:00:00.000Z')
+    )
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    expect(apiFetch.mock.calls[0][0]).toMatch(
+      /pid=101&started_at=2026-12-03T07%3A00%3A00\.000Z$/
+    )
+  })
+
   test('reloads when the host or PID changes', async () => {
     respondWith()
 

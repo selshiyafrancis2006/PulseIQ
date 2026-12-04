@@ -214,11 +214,27 @@ router.get('/:id/processes/history', async (req, res) => {
             pid = Number(rawPid);
         }
 
+        let startedAt = null;
+
+        if (req.query.started_at !== undefined) {
+            const raw = req.query.started_at;
+            const time = typeof raw === 'string' ? new Date(raw) : null;
+
+            if (pid === null || !time || Number.isNaN(time.getTime())) {
+                return res.status(400).json({
+                    error: 'Invalid process start time (it also needs a PID)'
+                });
+            }
+
+            startedAt = time.toISOString();
+        }
+
         const history = await getHostProcessHistory(
             id,
             req.user.id,
             range,
-            pid
+            pid,
+            startedAt
         );
 
         if (!history) {

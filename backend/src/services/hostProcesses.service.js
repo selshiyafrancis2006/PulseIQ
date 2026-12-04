@@ -439,17 +439,22 @@ async function getHostProcesses(hostId, userId) {
 }
 
 
-async function getHostProcessHistory(hostId, userId, range = '1h', pid = null) {
-    const ranges = {
-        '1h': 3600,
-        '6h': 21600,
-        '24h': 86400,
-        '7d': 604800
-    };
+// Each range is averaged into buckets (0 = every sample), so one process stays
+// far below the point limit however often the agent reports.
+const HISTORY_RANGES = {
+    '1h': { seconds: 3600, bucket: 0 },
+    '6h': { seconds: 21600, bucket: 60 },
+    '24h': { seconds: 86400, bucket: 300 },
+    '7d': { seconds: 604800, bucket: 300 }
+};
+const MAX_HISTORY_POINTS = 10000;
 
-    const seconds = ranges[range];
+// A PID is reused after a process exits, so `startedAt` selects one process.
+// The 2 second margin covers start-time drift in stored data.
+async function getHostProcessHistory(hostId, userId, range = '1h', pid = null, startedAt = null) {
+    const settings = HISTORY_RANGES[range];
 
-    if (!seconds) {
+    if (!settings) {
         throw new Error('Invalid process history range');
     }
 
@@ -460,69 +465,84 @@ async function getHostProcessHistory(hostId, userId, range = '1h', pid = null) {
 
     if (host.rows.length === 0) return null;
 
-    const result = range === '7d'
-        ? await pool.query(
-            `WITH history AS (
-                SELECT
-                    collected_at AS timestamp,
-                    cpu,
-                    memory_mb::DOUBLE PRECISION AS memory,
-                    cpu::DOUBLE PRECISION AS max_cpu,
-                    memory_mb::DOUBLE PRECISION AS max_memory,
-                    1::INTEGER AS sample_count,
-                    'raw'::TEXT AS source
-                FROM host_process_samples
-                WHERE host_id = $1
-                  AND collected_at >= date_trunc('hour', NOW() - INTERVAL '24 hours', 'UTC')
-                  AND collected_at <= NOW()
-                  AND ($2::BIGINT IS NULL OR pid = $2)
+    const weekly = range === '7d';
+    const rawFrom = weekly
+        ? "date_trunc('hour', NOW() - INTERVAL '24 hours', 'UTC')"
+        : `NOW() - INTERVAL '${settings.seconds} seconds'`;
+    const sameProcess = `
+        AND ($2::BIGINT IS NULL OR pid = $2)
+        AND ($3::TIMESTAMPTZ IS NULL OR started_at BETWEEN
+            $3::TIMESTAMPTZ - INTERVAL '2 seconds'
+            AND $3::TIMESTAMPTZ + INTERVAL '2 seconds')`;
+    // Without a start time, different processes of one PID stay separate rows.
+    const instance = 'CASE WHEN $3::TIMESTAMPTZ IS NULL THEN started_at END';
+    const bucket = settings.bucket
+        ? `to_timestamp(floor(extract(epoch FROM collected_at) / ${settings.bucket}) * ${settings.bucket})`
+        : 'collected_at';
 
-                UNION ALL
+    const rollups = weekly
+        ? `UNION ALL
+            SELECT
+                bucket_start AS timestamp,
+                pid,
+                MIN(started_at) AS started_at,
+                MAX(name) AS name,
+                SUM(avg_cpu * sample_count) / SUM(sample_count) AS cpu,
+                SUM(avg_memory_mb * sample_count) / SUM(sample_count) AS memory,
+                MAX(max_cpu) AS max_cpu,
+                MAX(max_memory_mb)::DOUBLE PRECISION AS max_memory,
+                SUM(sample_count)::INTEGER AS sample_count,
+                'hourly'::TEXT AS source
+            FROM host_process_rollups_1h
+            WHERE host_id = $1
+              AND bucket_start >= NOW() - INTERVAL '7 days'
+              AND bucket_start < ${rawFrom}
+              ${sameProcess}
+            GROUP BY bucket_start, pid, ${instance}`
+        : '';
 
-                SELECT
-                    bucket_start AS timestamp,
-                    avg_cpu AS cpu,
-                    avg_memory_mb AS memory,
-                    max_cpu,
-                    max_memory_mb::DOUBLE PRECISION AS max_memory,
-                    sample_count,
-                    'hourly'::TEXT AS source
-                FROM host_process_rollups_1h
-                WHERE host_id = $1
-                  AND bucket_start >= NOW() - INTERVAL '7 days'
-                  AND bucket_start < date_trunc('hour', NOW() - INTERVAL '24 hours', 'UTC')
-                  AND ($2::BIGINT IS NULL OR pid = $2)
-            )
-            SELECT *
-            FROM history
-            ORDER BY timestamp ASC, source ASC
-            LIMIT 10000`,
-            [hostId, pid]
-        )
-        : await pool.query(
-            `SELECT
-                collected_at AS timestamp,
-                cpu,
-                memory_mb::DOUBLE PRECISION AS memory,
-                cpu::DOUBLE PRECISION AS max_cpu,
-                memory_mb::DOUBLE PRECISION AS max_memory,
-                1::INTEGER AS sample_count,
+    // The newest points are kept if there are too many (all processes at once).
+    const result = await pool.query(
+        `WITH history AS (
+            SELECT
+                ${bucket} AS timestamp,
+                pid,
+                MIN(started_at) AS started_at,
+                MAX(name) AS name,
+                AVG(cpu)::DOUBLE PRECISION AS cpu,
+                AVG(memory_mb)::DOUBLE PRECISION AS memory,
+                MAX(cpu)::DOUBLE PRECISION AS max_cpu,
+                MAX(memory_mb)::DOUBLE PRECISION AS max_memory,
+                COUNT(*)::INTEGER AS sample_count,
                 'raw'::TEXT AS source
-             FROM host_process_samples
-             WHERE host_id = $1
-               AND collected_at >= NOW() - ($2 * INTERVAL '1 second')
-               AND collected_at <= NOW()
-               AND ($3::BIGINT IS NULL OR pid = $3)
-             ORDER BY collected_at ASC
-             LIMIT 10000`,
-            [hostId, seconds, pid]
-        );
+            FROM host_process_samples
+            WHERE host_id = $1
+              AND collected_at >= ${rawFrom}
+              AND collected_at <= NOW()
+              ${sameProcess}
+            GROUP BY 1, pid, ${instance}
+            ${rollups}
+        )
+        SELECT *
+        FROM (
+            SELECT * FROM history
+            ORDER BY timestamp DESC, source DESC, pid DESC
+            LIMIT ${MAX_HISTORY_POINTS + 1}
+        ) newest
+        ORDER BY timestamp ASC, source ASC, pid ASC`,
+        [hostId, pid, startedAt]
+    );
+
+    const truncated = result.rows.length > MAX_HISTORY_POINTS;
 
     return {
         host_id: hostId,
         range,
         pid,
-        samples: result.rows
+        started_at: startedAt,
+        bucket_seconds: settings.bucket,
+        truncated,
+        samples: truncated ? result.rows.slice(1) : result.rows
     };
 }
 
@@ -566,23 +586,43 @@ async function getHostProcessSparklines(hostId, userId) {
     if (host.rows.length === 0) return null;
 
     const result = await pool.query(
-        `WITH ranked AS (
+        // Only the process that holds each PID now, not earlier users of it.
+        `WITH recent AS (
             SELECT
                 pid,
                 collected_at,
                 cpu,
                 memory_mb,
-                ROW_NUMBER() OVER (
-                    PARTITION BY pid
-                    ORDER BY collected_at DESC
-                ) AS sample_rank
+                name,
+                started_at,
+                FIRST_VALUE(name) OVER latest AS current_name,
+                FIRST_VALUE(started_at) OVER latest AS current_start
             FROM host_process_samples
             WHERE host_id = $1
               AND collected_at >= NOW() - INTERVAL '1 hour'
               AND collected_at <= NOW()
+            WINDOW latest AS (PARTITION BY pid ORDER BY collected_at DESC)
+        ),
+        ranked AS (
+            SELECT
+                *,
+                ROW_NUMBER() OVER (
+                    PARTITION BY pid
+                    ORDER BY collected_at DESC
+                ) AS sample_rank
+            FROM recent
+            WHERE CASE
+                WHEN current_start IS NULL
+                    THEN started_at IS NULL AND name = current_name
+                ELSE started_at BETWEEN
+                    current_start - INTERVAL '2 seconds'
+                    AND current_start + INTERVAL '2 seconds'
+            END
         )
         SELECT
             pid,
+            MAX(current_name) AS name,
+            MAX(current_start) AS started_at,
             json_agg(
                 json_build_object(
                     'timestamp', collected_at,

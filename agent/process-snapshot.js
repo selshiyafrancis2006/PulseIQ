@@ -91,6 +91,42 @@ const listOf = (result) =>
             ? result.list
             : [];
 
+// Drops what the agent starts itself to collect data (ps, PowerShell and their
+// children). They are new on every read and would fill the event list.
+function withoutHelpers(result, selfPid, agentStartedAt) {
+    const list = listOf(result);
+    const children = new Map();
+
+    for (const entry of list.filter(isValidEntry)) {
+        const siblings = children.get(entry.parentPid) || [];
+
+        siblings.push(entry);
+        children.set(entry.parentPid, siblings);
+    }
+
+    const helpers = new Set();
+    const parents = [selfPid];
+
+    while (parents.length > 0) {
+        for (const child of children.get(parents.pop()) || []) {
+            if (child.pid === selfPid || helpers.has(child.pid)) continue;
+
+            // Windows keeps the parent PID of a parent that has exited, so a
+            // process older than the agent is not one of its helpers.
+            const startedAt = toStartedAt(child.started);
+
+            if (startedAt && Date.parse(startedAt) < agentStartedAt - START_TOLERANCE_MS) {
+                continue;
+            }
+
+            helpers.add(child.pid);
+            parents.push(child.pid);
+        }
+    }
+
+    return list.filter((entry) => !helpers.has(entry?.pid));
+}
+
 // Keeps the first start time seen for a process while later reads stay within
 // the tolerance, so the same process keeps the same identity.
 function createStartTimeStabilizer(toleranceMs = START_TOLERANCE_MS) {
@@ -399,7 +435,9 @@ function createProcessReporter({
     includeCommand = false,
     cpuCores = null,
     platform = process.platform,
-    readThreads = null
+    readThreads = null,
+    selfPid = process.pid,
+    agentStartedAt = Date.now() - process.uptime() * 1000
 }) {
     // Linux and Windows already report CPU as a share of all cores; the others
     // (macOS, BSD) report it per core.
@@ -421,7 +459,9 @@ function createProcessReporter({
         running = true;
 
         try {
-            const processResult = stabilizeStartTimes(await listProcesses());
+            const processResult = stabilizeStartTimes(
+                withoutHelpers(await listProcesses(), selfPid, agentStartedAt)
+            );
             const snapshot = buildSnapshot(processResult, {
                 cpuDivisor,
                 includeCommand,

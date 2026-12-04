@@ -752,6 +752,55 @@ describe('GET /api/hosts/:id/processes/history', () => {
         });
     });
 
+    test('separates two processes that used the same PID', async () => {
+        const host = await registerHost(owner, 'history-reuse-host');
+
+        await pool.query(
+            `INSERT INTO host_process_samples
+                (host_id, collected_at, pid, name, cpu, memory_mb, started_at)
+             VALUES
+                ($1, NOW() - INTERVAL '20 minutes', 505, 'old', 90, 900, '2026-12-01T00:00:00Z'),
+                ($1, NOW() - INTERVAL '2 minutes', 505, 'new', 5, 50, '2026-12-02T00:00:00Z'),
+                ($1, NOW() - INTERVAL '1 minute', 505, 'new', 6, 60, '2026-12-02T00:00:01Z')`,
+            [host.id]
+        );
+
+        const res = await readProcessHistory(
+            host.id,
+            '?pid=505&started_at=2026-12-02T00:00:00.000Z'
+        );
+
+        expect(res.body.samples.map((sample) => sample.cpu)).toEqual([5, 6]);
+
+        const sparklines = await readProcessSparklines(host.id);
+
+        expect(sparklines.body.sparklines).toHaveLength(1);
+        expect(sparklines.body.sparklines[0].samples.map((sample) => sample.cpu))
+            .toEqual([5, 6]);
+
+        const invalid = await readProcessHistory(host.id, '?pid=505&started_at=nope');
+
+        expect(invalid.status).toBe(400);
+    });
+
+    test('keeps the newest points when there are too many', async () => {
+        const host = await registerHost(owner, 'history-limit-host');
+
+        await pool.query(
+            `INSERT INTO host_process_samples
+                (host_id, collected_at, pid, name, cpu, memory_mb)
+             SELECT $1, NOW() - (n * INTERVAL '100 milliseconds'), 606, 'busy', n, 1
+             FROM generate_series(1, 10005) AS n`,
+            [host.id]
+        );
+
+        const res = await readProcessHistory(host.id, '?pid=606');
+
+        expect(res.body.truncated).toBe(true);
+        expect(res.body.samples).toHaveLength(10000);
+        expect(res.body.samples.at(-1).cpu).toBe(1);
+    });
+
     test('combines hourly rollups and recent raw samples for 7d', async () => {
         const host = await registerHost(owner, 'history-seven-day-host');
 

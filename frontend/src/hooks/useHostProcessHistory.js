@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { apiFetch } from '../utils/apiFetch'
 import { API_BASE_URL } from '../config/api'
 
-export default function useHostProcessHistory(hostId, pid, range = '1h', enabled = true) {
+export default function useHostProcessHistory(
+  hostId,
+  pid,
+  range = '1h',
+  enabled = true,
+  startedAt = null
+) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -22,6 +28,8 @@ export default function useHostProcessHistory(hostId, pid, range = '1h', enabled
       range,
       pid: String(pid),
     })
+
+    if (startedAt) params.set('started_at', startedAt)
 
     setData(null)
     setError(null)
@@ -56,7 +64,7 @@ export default function useHostProcessHistory(hostId, pid, range = '1h', enabled
       active = false
       controller.abort()
     }
-  }, [hostId, pid, range, enabled])
+  }, [hostId, pid, range, enabled, startedAt])
 
   return { data, error, loading }
 }

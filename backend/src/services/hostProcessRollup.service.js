@@ -2,6 +2,12 @@ const pool = require('../config/db');
 
 const RAW_RETENTION_HOURS = 26;
 const ROLLUP_RETENTION_DAYS = 90;
+// Start and exit events. The page shows up to 7 days, so never keep less.
+const configuredEventDays = Number(process.env.PROCESS_EVENT_RETENTION_DAYS);
+const EVENT_RETENTION_DAYS =
+    Number.isInteger(configuredEventDays) && configuredEventDays >= 7
+        ? configuredEventDays
+        : 30;
 
 async function rollupAndCleanupHostProcesses() {
     const client = await pool.connect();
@@ -82,9 +88,16 @@ async function rollupAndCleanupHostProcesses() {
             [ROLLUP_RETENTION_DAYS]
         );
 
+        const eventsDeleted = await client.query(
+            `DELETE FROM host_process_events
+             WHERE occurred_at < NOW() - ($1::int * INTERVAL '1 day')`,
+            [EVENT_RETENTION_DAYS]
+        );
+
         await client.query('COMMIT');
 
         return {
+            eventsDeleted: eventsDeleted.rowCount,
             rolledUpRows: rollupResult.rowCount,
             rawDeleted: rawDeleted.rowCount,
             rollupsDeleted: rollupsDeleted.rowCount
@@ -105,5 +118,6 @@ async function rollupAndCleanupHostProcesses() {
 module.exports = {
     rollupAndCleanupHostProcesses,
     RAW_RETENTION_HOURS,
-    ROLLUP_RETENTION_DAYS
+    ROLLUP_RETENTION_DAYS,
+    EVENT_RETENTION_DAYS
 };

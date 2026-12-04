@@ -193,6 +193,10 @@ cron.schedule('10 * * * *', async () => {
             result.rawDeleted + ' raw samples removed, ' +
             result.rollupsDeleted + ' hourly rows removed'
         );
+
+        if (result.eventsDeleted > 0) {
+            console.log(`Process event retention: ${result.eventsDeleted} events removed`);
+        }
     } catch (err) {
         console.error('Process history rollup error:', err);
     }

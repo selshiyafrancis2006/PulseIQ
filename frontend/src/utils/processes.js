@@ -20,6 +20,18 @@ export function getProcessState(process) {
   return STATE_META[process?.status] ? process.status : 'unknown'
 }
 
+// A PID is reused after a process exits. Two records describe different
+// processes when both have a start time and the times are not close.
+export function isSameInstance(first, second) {
+  if (!first?.started_at || !second?.started_at) return true
+
+  return Math.abs(new Date(first.started_at) - new Date(second.started_at)) <= 2000
+}
+
+export function getProcessKey(process) {
+  return `${process.pid}:${process.started_at ?? ''}`
+}
+
 // ----- sorting -----
 
 // `pid` applies to the process list, `count` to the grouped list

@@ -1,6 +1,12 @@
 import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { STATE_META, ariaSortFor, getProcessState } from '../../utils/processes'
+import {
+  STATE_META,
+  ariaSortFor,
+  getProcessKey,
+  getProcessState,
+  isSameInstance,
+} from '../../utils/processes'
 import useHostProcessHistory from '../../hooks/useHostProcessHistory'
 import useHostProcessSparklines from '../../hooks/useHostProcessSparklines'
 
@@ -252,7 +258,7 @@ function ProcessHistory({ data, loading, error, range, onRangeChange }) {
 function ProcessRow({ process, maxMemory, highlight, expanded, onToggle, indent, pidLabel, hostId, sparkline }) {
   const [historyRange, setHistoryRange] = useState('1h')
   const { data: historyData, error: historyError, loading: historyLoading } =
-    useHostProcessHistory(hostId, process.pid, historyRange, expanded)
+    useHostProcessHistory(hostId, process.pid, historyRange, expanded, process.started_at)
   const state = getProcessState(process)
 
   return (
@@ -361,6 +367,13 @@ export default function ProcessTable({
   const { data: sparklineData } = useHostProcessSparklines(hostId, rows.length > 0)
   const sparklineByPid = new Map((sparklineData?.sparklines ?? []).map((item) => [String(item.pid), item]))
 
+  // Only a trend of this very process, not of an earlier one with its PID.
+  const sparklineFor = (process) => {
+    const item = sparklineByPid.get(String(process.pid))
+
+    return item && isSameInstance(process, item) ? item : undefined
+  }
+
   const toggle = (key) =>
     setExpanded((current) => {
       const next = new Set(current)
@@ -394,14 +407,14 @@ export default function ProcessTable({
         {!loading && !grouped &&
           rows.map((process) => (
             <ProcessRow
-              key={process.pid}
+              key={getProcessKey(process)}
               process={process}
               hostId={hostId}
-              sparkline={sparklineByPid.get(String(process.pid))}
+              sparkline={sparklineFor(process)}
               maxMemory={maxMemory}
               highlight={process.pid === highlightPid}
-              expanded={expanded.has(`pid:${process.pid}`)}
-              onToggle={() => toggle(`pid:${process.pid}`)}
+              expanded={expanded.has(`pid:${getProcessKey(process)}`)}
+              onToggle={() => toggle(`pid:${getProcessKey(process)}`)}
             />
           ))}
 
@@ -433,15 +446,15 @@ export default function ProcessTable({
                 {open &&
                   members.map((process) => (
                     <ProcessRow
-                      key={process.pid}
+                      key={getProcessKey(process)}
                       indent
                       pidLabel={`PID ${process.pid}`}
                       process={process}
               hostId={hostId}
-              sparkline={sparklineByPid.get(String(process.pid))}
+              sparkline={sparklineFor(process)}
               maxMemory={maxMemory}
-                      expanded={expanded.has(`pid:${process.pid}`)}
-                      onToggle={() => toggle(`pid:${process.pid}`)}
+                      expanded={expanded.has(`pid:${getProcessKey(process)}`)}
+                      onToggle={() => toggle(`pid:${getProcessKey(process)}`)}
                     />
                   ))}
 

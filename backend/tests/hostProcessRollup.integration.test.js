@@ -273,6 +273,26 @@ describe('host process hourly rollups', () => {
         expect(await rollupOf(91009)).toEqual([{ sample_count: 2, max_cpu: 90 }]);
     });
 
+    test('deletes process events past the retention period', async () => {
+        await pool.query(
+            `INSERT INTO host_process_events
+                (host_id, event_id, event_type, pid, name, occurred_at)
+             VALUES
+                ($1, gen_random_uuid(), 'PROCESS_STARTED', 1, 'old', NOW() - INTERVAL '31 days'),
+                ($1, gen_random_uuid(), 'PROCESS_STARTED', 2, 'recent', NOW() - INTERVAL '8 days')`,
+            [hostId]
+        );
+
+        const result = await rollupAndCleanupHostProcesses();
+        const left = await pool.query(
+            'SELECT name FROM host_process_events WHERE host_id = $1',
+            [hostId]
+        );
+
+        expect(result.eventsDeleted).toBe(1);
+        expect(left.rows).toEqual([{ name: 'recent' }]);
+    });
+
     test('deletes hourly rollups older than 90 days', async () => {
         const oldBucket = completedBucket(24 * 91);
         const oldSeen = new Date(oldBucket.getTime() + 5 * 60 * 1000);

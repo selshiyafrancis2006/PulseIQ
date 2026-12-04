@@ -581,3 +581,40 @@ test('a long outage is bounded and drained in batches the server accepts', async
     ));
     assert.equal(warnings.filter((message) => /queue is full/.test(message)).length, 1);
 });
+
+test('leaves out the processes the agent starts itself', async () => {
+    const sent = [];
+    let helperPid = 500;
+    const child = (pid, name, parentPid, started) =>
+        ({ ...proc(pid, name, 50, 1), parentPid, started });
+    const reporter = createProcessReporter({
+        // a new shell and ps on every read, as on Linux
+        listProcesses: async () => {
+            helperPid += 2;
+
+            return [
+                child(50, 'node', 1, '2026-12-04 08:00:00'),
+                child(helperPid, 'sh', 50, '2026-12-04 09:00:00'),
+                child(helperPid + 1, 'ps', helperPid, '2026-12-04 09:00:00'),
+                // older than the agent: its dead parent had the agent's PID
+                child(60, 'old-service', 50, '2026-12-01 08:00:00')
+            ];
+        },
+        send: async (payload) => {
+            sent.push(payload);
+        },
+        intervalMs: 30000,
+        selfPid: 50,
+        agentStartedAt: new Date(2026, 11, 4, 8, 0, 0).getTime()
+    });
+
+    await reporter.tick();
+    await reporter.tick();
+
+    assert.deepEqual(sent[1].process_events, []);
+    assert.equal(sent[1].total_count, 2);
+    assert.deepEqual(
+        sent[1].processes.map((entry) => entry.name).sort(),
+        ['node', 'old-service']
+    );
+});
