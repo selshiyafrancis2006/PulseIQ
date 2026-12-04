@@ -1,8 +1,40 @@
-﻿const { checkHttp } = require('./httpCheck.service');
+﻿const { isDeepStrictEqual } = require('node:util');
+const { checkHttp } = require('./httpCheck.service');
 
 const MAX_STEPS = 10;
 const MAX_TIMEOUT_MS = 30_000;
+const DEFAULT_STEP_TIMEOUT_MS = 10_000;
+// Hard limit for a whole run, whatever the individual step timeouts add up to.
+const MAX_RUN_MS = 60_000;
 const VARIABLE_PATTERN = /\{\{([A-Za-z][A-Za-z0-9_]*)\}\}/g;
+const WHOLE_VARIABLE_PATTERN = /^\{\{([A-Za-z][A-Za-z0-9_]*)\}\}$/;
+
+// Unknown fields are rejected so a typo such as `assertion` or
+// `statusCode` cannot silently disable a check.
+const STEP_FIELDS = new Set([
+    'name', 'method', 'url', 'headers', 'body',
+    'timeout_ms', 'assertions', 'extract'
+]);
+const ASSERTION_FIELDS = new Set(['status', 'body']);
+
+function unknownField(object, allowed) {
+    return Object.keys(object).find(key => !allowed.has(key));
+}
+
+function withDeadline(promise, ms) {
+    let timer;
+
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            const error = new Error('Step timed out');
+            error.code = 'API_TEST_TIMEOUT';
+            reject(error);
+        }, ms);
+    });
+
+    return Promise.race([Promise.resolve(promise), deadline])
+        .finally(() => clearTimeout(timer));
+}
 
 function getPath(value, path) {
     if (typeof path !== 'string' || !path.trim()) {
@@ -26,18 +58,35 @@ function getPath(value, path) {
     return { found: true, value: current };
 }
 
-function interpolate(value, variables) {
+function lookupVariable(variables, name) {
+    if (!Object.prototype.hasOwnProperty.call(variables, name)) {
+        throw new Error('A referenced variable is unavailable');
+    }
+
+    const replacement = variables[name];
+
+    if (replacement === null || replacement === undefined) {
+        throw new Error('A referenced variable is unavailable');
+    }
+
+    return replacement;
+}
+
+// With preserveType, a string that is exactly "{{name}}" is replaced by the
+// variable's own value (number, boolean, object...) instead of its text.
+// Used for expected values so `"id": "{{id}}"` compares 42 with 42.
+function interpolate(value, variables, { preserveType = false } = {}) {
     if (typeof value === 'string') {
+        if (preserveType) {
+            const whole = WHOLE_VARIABLE_PATTERN.exec(value);
+
+            if (whole) {
+                return lookupVariable(variables, whole[1]);
+            }
+        }
+
         return value.replace(VARIABLE_PATTERN, (match, name) => {
-            if (!Object.prototype.hasOwnProperty.call(variables, name)) {
-                throw new Error('A referenced variable is unavailable');
-            }
-
-            const replacement = variables[name];
-
-            if (replacement === null || replacement === undefined) {
-                throw new Error('A referenced variable is unavailable');
-            }
+            const replacement = lookupVariable(variables, name);
 
             return typeof replacement === 'object'
                 ? JSON.stringify(replacement)
@@ -46,14 +95,14 @@ function interpolate(value, variables) {
     }
 
     if (Array.isArray(value)) {
-        return value.map(item => interpolate(item, variables));
+        return value.map(item => interpolate(item, variables, { preserveType }));
     }
 
     if (value && typeof value === 'object') {
         return Object.fromEntries(
             Object.entries(value).map(([key, item]) => [
                 key,
-                interpolate(item, variables)
+                interpolate(item, variables, { preserveType })
             ])
         );
     }
@@ -73,6 +122,14 @@ function validateTest(apiTest) {
     for (const [index, step] of apiTest.steps.entries()) {
         if (!step || typeof step !== 'object' || Array.isArray(step)) {
             throw new Error(`Step ${index + 1} must be an object`);
+        }
+
+        const extraField = unknownField(step, STEP_FIELDS);
+
+        if (extraField !== undefined) {
+            throw new Error(
+                `Step ${index + 1} has an unknown field "${extraField.slice(0, 50)}"`
+            );
         }
 
         if (typeof step.url !== 'string' || !step.url.trim()) {
@@ -111,6 +168,16 @@ function validateTest(apiTest) {
                 Array.isArray(step.assertions))
         ) {
             throw new Error(`Step ${index + 1} assertions must be an object`);
+        }
+
+        if (step.assertions) {
+            const extraAssertion = unknownField(step.assertions, ASSERTION_FIELDS);
+
+            if (extraAssertion !== undefined) {
+                throw new Error(
+                    `Step ${index + 1} has an unknown assertion "${extraAssertion.slice(0, 50)}"`
+                );
+            }
         }
 
         if (
@@ -159,6 +226,7 @@ async function runApiTest(apiTest) {
     const variables = Object.create(null);
     const results = [];
     const startedAt = Date.now();
+    const runDeadline = startedAt + MAX_RUN_MS;
     let failedStep = null;
 
     for (const [index, step] of apiTest.steps.entries()) {
@@ -175,6 +243,21 @@ async function runApiTest(apiTest) {
         };
 
         try {
+            const runRemainingMs = runDeadline - Date.now();
+
+            if (runRemainingMs <= 0) {
+                const error = new Error('Run time limit exceeded');
+                error.code = 'API_TEST_RUN_LIMIT';
+                throw error;
+            }
+
+            const ownTimeoutMs = step.timeout_ms || DEFAULT_STEP_TIMEOUT_MS;
+            const runLimited = runRemainingMs < ownTimeoutMs;
+            const stepTimeoutMs = Math.max(
+                1,
+                Math.ceil(Math.min(ownTimeoutMs, runRemainingMs))
+            );
+
             const request = {
                 url: interpolate(step.url, variables),
                 method: step.method.toUpperCase(),
@@ -182,12 +265,27 @@ async function runApiTest(apiTest) {
                 body: step.body === undefined
                     ? undefined
                     : interpolate(step.body, variables),
-                timeout_ms: step.timeout_ms || 10_000
+                timeout_ms: stepTimeoutMs
             };
 
             // checkHttp validates and pins every outbound destination,
             // including redirects. Do not replace its production validator.
-            const response = await checkHttp(request);
+            let response;
+
+            try {
+                response = await withDeadline(checkHttp(request), stepTimeoutMs);
+            } catch (error) {
+                if (
+                    runLimited &&
+                    (error?.code === 'API_TEST_TIMEOUT' ||
+                        error?.code === 'ETIMEDOUT')
+                ) {
+                    error.code = 'API_TEST_RUN_LIMIT';
+                }
+
+                throw error;
+            }
+
             result.statusCode = response.statusCode;
 
             let responseBody = null;
@@ -213,18 +311,37 @@ async function runApiTest(apiTest) {
                 });
 
                 if (!passed) stepPassed = false;
+            } else {
+                // No explicit status expectation: a step only passes on 2xx,
+                // so a 500 with no assertions can no longer pass.
+                const passed =
+                    response.statusCode >= 200 && response.statusCode < 300;
+
+                result.assertions.push({
+                    type: 'status',
+                    implicit: true,
+                    passed
+                });
+
+                if (!passed) stepPassed = false;
             }
 
             if (step.assertions?.body !== undefined) {
-                for (const [path, expected] of Object.entries(
-                    step.assertions.body
-                )) {
+                // Expected values may reference variables; keep their type.
+                const expectedBody = interpolate(
+                    step.assertions.body,
+                    variables,
+                    { preserveType: true }
+                );
+
+                for (const [path, expected] of Object.entries(expectedBody)) {
                     const actual = parsedJson
                         ? getPath(responseBody, path)
                         : { found: false };
 
+                    // Deep equality: object key order does not matter.
                     const passed = actual.found &&
-                        JSON.stringify(actual.value) === JSON.stringify(expected);
+                        isDeepStrictEqual(actual.value, expected);
 
                     result.assertions.push({
                         type: 'body',
@@ -264,9 +381,20 @@ async function runApiTest(apiTest) {
             if (result.passed) {
                 Object.assign(variables, pendingVariables);
             }
-        } catch {
+        } catch (error) {
             // Do not persist raw errors: they can contain URLs or secrets.
-            result.error = 'Request or step processing failed';
+            // Only fixed, safe messages are stored.
+            if (error?.code === 'API_TEST_RUN_LIMIT') {
+                result.error = 'Run time limit exceeded';
+            } else if (
+                error?.code === 'API_TEST_TIMEOUT' ||
+                error?.code === 'ETIMEDOUT'
+            ) {
+                result.error = 'Step timed out';
+            } else {
+                result.error = 'Request or step processing failed';
+            }
+
             result.passed = false;
         }
 
@@ -287,6 +415,6 @@ async function runApiTest(apiTest) {
     };
 }
 
-module.exports = { runApiTest, validateTest };
+module.exports = { runApiTest, validateTest, MAX_RUN_MS };
 
 

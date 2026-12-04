@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import {
@@ -89,6 +89,16 @@ export default function ApiTests() {
   const [notice, setNotice] = useState('');
   const [isNew, setIsNew] = useState(false);
 
+  // loadTests must not change identity when the selection changes, or the
+  // mount effect below re-runs and snaps the form back to an existing test.
+  const selectedIdRef = useRef(null);
+  const isNewRef = useRef(false);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+    isNewRef.current = isNew;
+  }, [selectedId, isNew]);
+
   const request = useCallback(async (path, options) => {
     const response = await apiFetch(`${API}${path}`, options);
     const data = await readResponse(response);
@@ -108,7 +118,12 @@ export default function ApiTests() {
       const data = await request('');
       setTests(data);
 
-      const targetId = preferredId ?? selectedId;
+      // Refreshing while a new, unsaved test is open only updates the list.
+      if (preferredId === undefined && isNewRef.current) return;
+
+      const targetId = preferredId === undefined
+        ? selectedIdRef.current
+        : preferredId;
       const selected = data.find((test) => String(test.id) === String(targetId))
         ?? data[0]
         ?? null;
@@ -131,7 +146,7 @@ export default function ApiTests() {
     } finally {
       setLoading(false);
     }
-  }, [request, selectedId]);
+  }, [request]);
 
   const loadRuns = useCallback(async (id) => {
     if (!id) {
@@ -311,7 +326,7 @@ export default function ApiTests() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => loadTests(selectedId)}
+            onClick={() => loadTests()}
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-200 hover:bg-white/10 disabled:opacity-50"
           >

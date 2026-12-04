@@ -102,6 +102,44 @@ describe('API tests integration', () => {
         expect(missing.status).toBe(404);
     });
 
+    test('rejects unknown step and assertion fields on create and update', async () => {
+        const typo = await request(app)
+            .post('/api/api-tests')
+            .set(authHeader(owner.token))
+            .send({
+                name: 'Typo test',
+                steps: [{
+                    method: 'GET',
+                    url: 'https://example.com/health',
+                    assertion: { status: 200 }
+                }]
+            });
+
+        expect(typo.status).toBe(400);
+        expect(typo.body.error).toMatch(/unknown field/);
+
+        const created = await request(app)
+            .post('/api/api-tests')
+            .set(authHeader(owner.token))
+            .send({ name: 'Valid test', steps: validSteps() });
+
+        expect(created.status).toBe(201);
+
+        const badUpdate = await request(app)
+            .patch(`/api/api-tests/${created.body.id}`)
+            .set(authHeader(owner.token))
+            .send({
+                steps: [{
+                    method: 'GET',
+                    url: 'https://example.com/health',
+                    assertions: { statusCode: 200 }
+                }]
+            });
+
+        expect(badUpdate.status).toBe(400);
+        expect(badUpdate.body.error).toMatch(/unknown assertion/);
+    });
+
     test('rejects API test definitions larger than 100 KB', async () => {
         const oversizedSteps = [{
             name: 'Oversized payload',

@@ -10,6 +10,34 @@ const MAX_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const MAX_REDIRECTS = 3;
 
+// Headers that carry credentials. They must never follow a redirect to
+// a different origin (scheme, host or port).
+const SENSITIVE_HEADER_PATTERN =
+    /^(authorization|proxy-authorization|cookie|x-api-key)$|api[-_]?key|token|secret|password|passwd|credential|session/i;
+
+// Headers that describe a request body. They are removed whenever the
+// body is dropped (for example when a redirect switches the method to GET).
+const BODY_HEADER_NAMES = new Set([
+    'content-type',
+    'content-length',
+    'content-encoding',
+    'content-language',
+    'content-location',
+    'transfer-encoding'
+]);
+
+function omitHeaders(headers, shouldOmit) {
+    return Object.fromEntries(
+        Object.entries(headers || {}).filter(([name]) => !shouldOmit(name))
+    );
+}
+
+function createTimeoutError(timeoutMs) {
+    const error = new Error(`Request timed out after ${timeoutMs} ms`);
+    error.code = 'ETIMEDOUT';
+    return error;
+}
+
 function createPinnedAgent(url, validatedAddress, timings, tlsOptions = {}) {
 
     const lookup = (hostname, options, callback) => {
@@ -176,22 +204,12 @@ function inspectPeerCertificate(url, validatedAddress, timeoutMs) {
         }
     });
 }
-async function checkHttp(monitor, options = {}) {
+async function performCheck(monitor, options, limit) {
     const validateUrl =
         options.validateUrl || validateMonitorHttpUrl;
 
     const startedAt = Date.now();
-    const timeoutMs = Number(monitor.timeout_ms) || DEFAULT_TIMEOUT_MS;
-
-    if (
-        !Number.isInteger(timeoutMs) ||
-        timeoutMs < 1 ||
-        timeoutMs > MAX_TIMEOUT_MS
-    ) {
-        throw new Error(
-            `timeout_ms must be between 1 and ${MAX_TIMEOUT_MS}`
-        );
-    }
+    const { timeoutMs, signal } = limit;
 
     let currentUrl;
 
@@ -212,6 +230,11 @@ async function checkHttp(monitor, options = {}) {
         ttfbTimeMs: null,
         downloadTimeMs: null
     };
+
+    // Request state that can change across redirects.
+    let currentMethod = monitor.method || 'GET';
+    let currentHeaders = { ...(monitor.headers || {}) };
+    let currentBody = monitor.body ?? undefined;
 
     for (let redirectCount = 0; ; redirectCount += 1) {
         // Resolve and validate every destination, including redirects.
@@ -242,10 +265,13 @@ const agent = createPinnedAgent(
         try {
             response = await axios.request({
                 url: currentUrl.href,
-                method: monitor.method || 'GET',
-                headers: monitor.headers || {},
-                data: monitor.body ?? undefined,
+                method: currentMethod,
+                headers: currentHeaders,
+                data: currentBody,
                 timeout: timeoutMs,
+                // Total deadline across DNS, every redirect hop and the
+                // response download (axios `timeout` alone is per hop).
+                signal,
                 maxRedirects: 0,
                 maxContentLength: MAX_RESPONSE_BYTES,
                 maxBodyLength: MAX_RESPONSE_BYTES,
@@ -344,6 +370,37 @@ const agent = createPinnedAgent(
                 );
             }
 
+            const crossOrigin = nextUrl.origin !== currentUrl.origin;
+            const method = String(currentMethod).toUpperCase();
+
+            // 303 always becomes GET (except HEAD); 301/302 turn POST into
+            // GET, as browsers do. 307/308 keep the method and body.
+            const switchesToGet = statusCode === 303
+                ? method !== 'HEAD'
+                : (statusCode === 301 || statusCode === 302) &&
+                    method === 'POST';
+
+            if (switchesToGet) {
+                currentMethod = 'GET';
+                currentBody = undefined;
+                currentHeaders = omitHeaders(
+                    currentHeaders,
+                    name => BODY_HEADER_NAMES.has(name.toLowerCase())
+                );
+            } else if (crossOrigin && currentBody !== undefined) {
+                // Never send a request body to a different origin.
+                throw new Error(
+                    'Redirect would send the request body to another origin'
+                );
+            }
+
+            if (crossOrigin) {
+                currentHeaders = omitHeaders(
+                    currentHeaders,
+                    name => SENSITIVE_HEADER_PATTERN.test(name)
+                );
+            }
+
             currentUrl = nextUrl;
 
             // Keep certificate metadata tied to the final redirect destination.
@@ -363,6 +420,44 @@ const agent = createPinnedAgent(
             finalUrl: currentUrl.href,
             ...totalTimings
         };
+    }
+}
+
+async function checkHttp(monitor, options = {}) {
+    const timeoutMs = Number(monitor.timeout_ms) || DEFAULT_TIMEOUT_MS;
+
+    if (
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 1 ||
+        timeoutMs > MAX_TIMEOUT_MS
+    ) {
+        throw new Error(
+            `timeout_ms must be between 1 and ${MAX_TIMEOUT_MS}`
+        );
+    }
+
+    // timeout_ms is a hard limit for the whole check: DNS validation,
+    // every redirect hop and the body download together.
+    const controller = new AbortController();
+    let timer;
+
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            controller.abort();
+            reject(createTimeoutError(timeoutMs));
+        }, timeoutMs);
+    });
+
+    try {
+        return await Promise.race([
+            performCheck(monitor, options, {
+                timeoutMs,
+                signal: controller.signal
+            }),
+            deadline
+        ]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
