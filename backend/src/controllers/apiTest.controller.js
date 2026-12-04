@@ -1,15 +1,14 @@
 const db = require('../config/db');
-const { runApiTest, validateTest } = require('../services/apiTestRunner.service');
+const { validateTest } = require('../services/apiTestRunner.service');
 const {
-    decryptSecrets,
     mergeSecrets,
     findSecretConflict,
     findPlainSecretWarnings
 } = require('../services/apiTestSecrets.service');
-const { trimTestRuns } = require('../services/apiTestRetention.service');
+const { acquireRunLock, executeAndStore } = require('../services/apiTestExecution.service');
+const { RANGES, getTrend } = require('../services/apiTestTrends.service');
 
-// Advisory-lock namespaces (first key of pg_advisory_*lock).
-const RUN_LOCK_NAMESPACE = 7301;
+// Advisory-lock namespace (first key of pg_advisory_xact_lock).
 const CREATE_LOCK_NAMESPACE = 7302;
 
 const MAX_TESTS_PER_USER = (() => {
@@ -36,7 +35,54 @@ const validRunCursor = value =>
     Number.isSafeInteger(Number(value)) &&
     Number(value) > 0;
 
-const TEST_COLUMNS = 'id, name, steps, secrets, created_at, updated_at';
+const SCHEDULE_COLUMNS = [
+    'schedule_enabled', 'interval_seconds', 'notify_enabled', 'failure_threshold'
+];
+
+const TEST_COLUMNS = [
+    'id', 'name', 'steps', 'secrets', 'created_at', 'updated_at',
+    ...SCHEDULE_COLUMNS,
+    'next_run_at', 'is_failing', 'consecutive_failures'
+].join(', ');
+
+const SCHEDULE_DEFAULTS = {
+    schedule_enabled: false,
+    interval_seconds: 300,
+    notify_enabled: true,
+    failure_threshold: 1
+};
+
+const isIntegerBetween = (value, min, max) =>
+    Number.isInteger(value) && value >= min && value <= max;
+
+// Returns an error message for the schedule settings that were sent, or null.
+function validateSchedule(body) {
+    for (const key of ['schedule_enabled', 'notify_enabled']) {
+        if (body[key] !== undefined && typeof body[key] !== 'boolean') {
+            return `${key} must be true or false`;
+        }
+    }
+
+    if (
+        body.interval_seconds !== undefined &&
+        !isIntegerBetween(body.interval_seconds, 60, 86400)
+    ) {
+        return 'interval_seconds must be a whole number between 60 and 86400';
+    }
+
+    if (
+        body.failure_threshold !== undefined &&
+        !isIntegerBetween(body.failure_threshold, 1, 10)
+    ) {
+        return 'failure_threshold must be a whole number between 1 and 10';
+    }
+
+    return null;
+}
+
+const scheduleFrom = (body, current) => Object.fromEntries(
+    SCHEDULE_COLUMNS.map(key => [key, body[key] === undefined ? current[key] : body[key]])
+);
 
 // Secrets never leave the server: clients only see their names.
 function toPublic(row) {
@@ -162,7 +208,8 @@ async function getApiTest(req, res) {
 
 async function createApiTest(req, res) {
     const { name, steps, secrets } = req.body || {};
-    const validationError = validateDefinition(name, steps);
+    const validationError =
+        validateDefinition(name, steps) || validateSchedule(req.body || {});
 
     if (validationError) {
         return res.status(400).json({ error: validationError });
@@ -201,15 +248,21 @@ async function createApiTest(req, res) {
                 throw error;
             }
 
+            const schedule = scheduleFrom(req.body || {}, SCHEDULE_DEFAULTS);
+
             return client.query(
-                `INSERT INTO api_tests (user_id, name, steps, secrets)
-                 VALUES ($1, $2, $3::jsonb, $4::jsonb)
+                `INSERT INTO api_tests
+                    (user_id, name, steps, secrets, schedule_enabled,
+                     interval_seconds, notify_enabled, failure_threshold, next_run_at)
+                 VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $8,
+                         CASE WHEN $5 THEN NOW() END)
                  RETURNING ${TEST_COLUMNS}`,
                 [
                     req.user.id,
                     name.trim(),
                     JSON.stringify(steps),
-                    JSON.stringify(storedSecrets)
+                    JSON.stringify(storedSecrets),
+                    ...SCHEDULE_COLUMNS.map(key => schedule[key])
                 ]
             );
         });
@@ -227,10 +280,19 @@ async function updateApiTest(req, res) {
 
     const { name, steps, secrets } = req.body || {};
 
-    if (name === undefined && steps === undefined && secrets === undefined) {
+    if (
+        [name, steps, secrets, ...SCHEDULE_COLUMNS.map(key => req.body?.[key])]
+            .every(value => value === undefined)
+    ) {
         return res.status(400).json({
-            error: 'Provide a name, steps or secrets to update'
+            error: 'Provide a name, steps or secrets to update, or schedule settings'
         });
+    }
+
+    const scheduleError = validateSchedule(req.body);
+
+    if (scheduleError) {
+        return res.status(400).json({ error: scheduleError });
     }
 
     if (
@@ -286,11 +348,30 @@ async function updateApiTest(req, res) {
                 throw error;
             }
 
+            const schedule = scheduleFrom(req.body, existing);
+            // Turning the schedule on or changing the interval runs soon.
+            // Turning it off forgets the outage, so no stale alert follows.
+            const reschedule =
+                schedule.schedule_enabled !== existing.schedule_enabled ||
+                schedule.interval_seconds !== existing.interval_seconds;
+
             return client.query(
                 `UPDATE api_tests
                  SET name = $1,
                      steps = $2::jsonb,
                      secrets = $3::jsonb,
+                     schedule_enabled = $6,
+                     interval_seconds = $7,
+                     notify_enabled = $8,
+                     failure_threshold = $9,
+                     next_run_at = CASE
+                         WHEN NOT $6 THEN NULL
+                         WHEN $10 THEN NOW()
+                         ELSE next_run_at
+                     END,
+                     consecutive_failures = CASE WHEN $6 THEN consecutive_failures ELSE 0 END,
+                     is_failing = $6 AND is_failing,
+                     failure_notified = $6 AND failure_notified,
                      updated_at = NOW()
                  WHERE id = $4 AND user_id = $5
                  RETURNING ${TEST_COLUMNS}`,
@@ -299,7 +380,9 @@ async function updateApiTest(req, res) {
                     JSON.stringify(steps === undefined ? existing.steps : steps),
                     JSON.stringify(nextSecrets),
                     existing.id,
-                    req.user.id
+                    req.user.id,
+                    ...SCHEDULE_COLUMNS.map(key => schedule[key]),
+                    reschedule
                 ]
             );
         });
@@ -335,41 +418,6 @@ async function deleteApiTest(req, res) {
     }
 }
 
-// Only one run of a test may be in progress at a time, across all server
-// processes. A session-level advisory lock is held on its own connection and
-// is released automatically if the process dies.
-async function acquireRunLock(testId) {
-    const client = await db.connect();
-
-    try {
-        const result = await client.query(
-            'SELECT pg_try_advisory_lock($1, $2) AS locked',
-            [RUN_LOCK_NAMESPACE, testId]
-        );
-
-        if (!result.rows[0].locked) {
-            client.release();
-            return null;
-        }
-    } catch (error) {
-        client.release(true);
-        throw error;
-    }
-
-    return async function releaseRunLock() {
-        try {
-            await client.query(
-                'SELECT pg_advisory_unlock($1, $2)',
-                [RUN_LOCK_NAMESPACE, testId]
-            );
-            client.release();
-        } catch {
-            // Destroying the connection also drops the lock.
-            client.release(true);
-        }
-    };
-}
-
 async function executeApiTest(req, res) {
     if (!validId(req.params.id)) {
         return res.status(400).json({ error: 'Invalid API test ID' });
@@ -396,24 +444,15 @@ async function executeApiTest(req, res) {
             });
         }
 
-        let secretValues;
+        let outcome;
 
         try {
-            secretValues = decryptSecrets(testResult.rows[0].secrets, req.user.id);
-        } catch {
-            return res.status(500).json({
-                error: 'Secret variables could not be decrypted. Check the server encryption key.'
-            });
-        }
-
-        const startedAt = new Date();
-        let execution;
-
-        try {
-            execution = await runApiTest(testResult.rows[0], {
-                secrets: secretValues
-            });
+            outcome = await executeAndStore(testResult.rows[0], req.user.id, 'manual');
         } catch (error) {
+            if (error?.code === 'API_TEST_SECRETS_UNREADABLE') {
+                return res.status(500).json({ error: error.message });
+            }
+
             if (
                 error?.message?.startsWith('steps must') ||
                 error?.message?.startsWith('Step ')
@@ -421,39 +460,12 @@ async function executeApiTest(req, res) {
                 return res.status(400).json({ error: error.message });
             }
 
-            return res.status(500).json({ error: 'API test execution failed' });
-        }
-
-        const finishedAt = new Date();
-
-        const saved = await db.query(
-            `INSERT INTO api_test_runs
-                (api_test_id, user_id, status, results,
-                 started_at, finished_at, duration_ms)
-             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
-             RETURNING id, api_test_id, status, results,
-                       started_at, finished_at, duration_ms`,
-            [
-                testResult.rows[0].id,
-                req.user.id,
-                execution.status,
-                JSON.stringify(execution.results),
-                startedAt,
-                finishedAt,
-                execution.durationMs
-            ]
-        );
-
-        // Best effort: a failed trim must not fail a run that already ran.
-        try {
-            await trimTestRuns(testResult.rows[0].id, req.user.id);
-        } catch (error) {
-            console.error('API test run trim failed:', error.message);
+            throw error;
         }
 
         return res.status(200).json({
-            ...saved.rows[0],
-            failed_step: execution.failedStep
+            ...outcome.run,
+            failed_step: outcome.execution.failedStep
         });
     } catch {
         return res.status(500).json({ error: 'Failed to execute API test' });
@@ -505,7 +517,7 @@ async function listApiTestRuns(req, res) {
 
         const result = await db.query(
             `SELECT id, api_test_id, status, results,
-                    started_at, finished_at, duration_ms
+                    started_at, finished_at, duration_ms, trigger_type
              FROM api_test_runs
              WHERE api_test_id = $1
                AND user_id = $2
@@ -532,7 +544,35 @@ async function listApiTestRuns(req, res) {
     }
 }
 
+async function getApiTestTrend(req, res) {
+    if (!validId(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid API test ID' });
+    }
+
+    const range = req.query.range ?? '24h';
+
+    if (typeof range !== 'string' || !Object.hasOwn(RANGES, range)) {
+        return res.status(400).json({ error: 'range must be 24h, 7d or 30d' });
+    }
+
+    try {
+        const owner = await db.query(
+            'SELECT id FROM api_tests WHERE id = $1 AND user_id = $2',
+            [Number(req.params.id), req.user.id]
+        );
+
+        if (!owner.rows.length) {
+            return res.status(404).json({ error: 'API test not found' });
+        }
+
+        return res.json(await getTrend(owner.rows[0].id, range));
+    } catch {
+        return res.status(500).json({ error: 'Failed to fetch API test trend' });
+    }
+}
+
 module.exports = {
+    getApiTestTrend,
     listApiTests,
     getApiTest,
     createApiTest,

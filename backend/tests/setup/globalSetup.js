@@ -502,6 +502,12 @@ CREATE INDEX IF NOT EXISTS idx_api_test_runs_started
     ON api_test_runs (started_at);
         `);
 
+        // API test scheduling and statistics (same file production uses)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261214_api_test_scheduling.sql'),
+            'utf8'
+        ));
+
         await client.query(`
 ALTER TABLE notification_channels
     ADD COLUMN IF NOT EXISTS email TEXT;

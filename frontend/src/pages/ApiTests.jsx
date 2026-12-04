@@ -1,6 +1,9 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
+import StepEditor from '../components/apiTests/StepEditor';
+import ScheduleSettings from '../components/apiTests/ScheduleSettings';
+import TrendPanel from '../components/apiTests/TrendPanel';
 import {
   Activity,
   AlertTriangle,
@@ -27,6 +30,17 @@ const NEW_STEP = {
   timeout_ms: 10000,
   assertions: { status: 200 },
 };
+
+const DEFAULT_SCHEDULE = {
+  schedule_enabled: false,
+  interval_seconds: 300,
+  notify_enabled: true,
+  failure_threshold: 1,
+};
+
+const scheduleOf = (test) => Object.fromEntries(
+  Object.entries(DEFAULT_SCHEDULE).map(([key, fallback]) => [key, test[key] ?? fallback]),
+);
 
 function prettyJson(value) {
   return JSON.stringify(value ?? {}, null, 2);
@@ -62,20 +76,37 @@ const FAILURE_TITLES = {
   RESPONSE_TOO_LARGE: 'Response too large',
   SECRET_CONFLICT: 'Secret variable conflict',
   REQUEST_FAILED: 'Request failed',
+  CONFIGURATION: 'Test could not run',
 };
 
 const BODY_REASONS = {
   not_found: 'field not found in the response',
   mismatch: 'value does not match',
+  unexpected: 'present but should not be',
   response_not_json: 'the response was not JSON',
+};
+
+const CHECK_LABELS = {
+  body: 'Body',
+  body_contains: 'Body contains',
+  body_exists: 'Body field',
+  header: 'Header',
+  header_contains: 'Header contains',
+  header_exists: 'Header presence',
+  text_contains: 'Response text',
 };
 
 function assertionText(assertion) {
   if (assertion.type === 'status') {
     return `Status: expected ${assertion.expected}, got ${assertion.actual}`;
   }
-  if (assertion.type === 'body') {
-    return `Body "${assertion.path}"${assertion.passed ? ' matches' : `: ${BODY_REASONS[assertion.reason] ?? 'check failed'}`}`;
+  if (assertion.type === 'response_time') {
+    return `Response time: limit ${assertion.expected} ms, took ${assertion.actual} ms`;
+  }
+  if (CHECK_LABELS[assertion.type]) {
+    const target = assertion.path ?? assertion.name;
+    const label = `${CHECK_LABELS[assertion.type]}${target ? ` "${target}"` : ''}`;
+    return `${label}${assertion.passed ? ' matches' : `: ${BODY_REASONS[assertion.reason] ?? 'check failed'}`}`;
   }
   if (assertion.type === 'extract') {
     return `Extract "${assertion.path}"${assertion.passed ? '' : `: ${BODY_REASONS[assertion.reason] ?? 'check failed'}`}`;
@@ -229,10 +260,18 @@ export default function ApiTests() {
   const [warnings, setWarnings] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
+  const [baselineSchedule, setBaselineSchedule] = useState(DEFAULT_SCHEDULE);
+  const [editorMode, setEditorMode] = useState('form');
+  // Changes whenever the form editor must be rebuilt from the JSON text.
+  const [editorKey, setEditorKey] = useState(0);
+  const [formError, setFormError] = useState('');
 
   const dirty =
     name !== baseline.name ||
     stepsText !== baseline.stepsText ||
+    formError !== '' ||
+    JSON.stringify(schedule) !== JSON.stringify(baselineSchedule) ||
     Object.keys(secretChanges).length > 0 ||
     newSecret.name.trim() !== '' ||
     newSecret.value !== '';
@@ -253,6 +292,13 @@ export default function ApiTests() {
       window.confirm('You have unsaved changes that will be lost. Continue?');
   }
 
+  const resetEditor = useCallback((nextSchedule) => {
+    setSchedule(nextSchedule);
+    setBaselineSchedule(nextSchedule);
+    setFormError('');
+    setEditorKey((key) => key + 1);
+  }, []);
+
   const applyTest = useCallback((test) => {
     const text = prettyJson(test.steps);
     setSelectedId(test.id);
@@ -264,7 +310,8 @@ export default function ApiTests() {
     setNewSecret({ name: '', value: '' });
     setWarnings(test.warnings ?? []);
     setIsNew(false);
-  }, []);
+    resetEditor(scheduleOf(test));
+  }, [resetEditor]);
 
   const applyBlank = useCallback((asNew) => {
     const text = prettyJson([NEW_STEP]);
@@ -277,7 +324,8 @@ export default function ApiTests() {
     setNewSecret({ name: '', value: '' });
     setWarnings([]);
     setIsNew(asNew);
-  }, []);
+    resetEditor(DEFAULT_SCHEDULE);
+  }, [resetEditor]);
 
   // loadTests must not change identity when the selection changes, or the
   // mount effect below re-runs and snaps the form back to an existing test.
@@ -430,10 +478,7 @@ export default function ApiTests() {
       const steps = JSON.parse(stepsText);
       if (!Array.isArray(steps)) throw new Error('Steps must be a JSON array.');
       if (steps.length >= 10) throw new Error('A test can contain at most 10 steps.');
-      setStepsText(prettyJson([...steps, {
-        ...NEW_STEP,
-        url: 'https://example.com',
-      }]));
+      setStepsText(prettyJson([...steps, { ...NEW_STEP }]));
       setError('');
     } catch (err) {
       setError(`Cannot add a step: ${err.message}`);
@@ -444,6 +489,11 @@ export default function ApiTests() {
     event.preventDefault();
     setError('');
     setNotice('');
+
+    if (formError) {
+      setError(formError);
+      return;
+    }
 
     let steps;
     try {
@@ -477,6 +527,7 @@ export default function ApiTests() {
       const payload = {
         name: name.trim(),
         steps,
+        ...schedule,
         ...(Object.keys(pendingSecrets).length ? { secrets: pendingSecrets } : {}),
       };
       const saved = isNew
@@ -634,7 +685,13 @@ export default function ApiTests() {
                   </span>
                   <span className="mt-1 block text-xs text-gray-500">
                     {Array.isArray(test.steps) ? test.steps.length : 0} steps
+                    {test.schedule_enabled ? ' · Scheduled' : ''}
                   </span>
+                  {test.is_failing && (
+                    <span className="mt-1 block text-xs font-medium text-red-400">
+                      Failing
+                    </span>
+                  )}
                   <span className="mt-2 block text-xs text-gray-500">
                     Updated {formatDate(test.updated_at)}
                   </span>
@@ -665,7 +722,7 @@ export default function ApiTests() {
                   {isNew ? 'Create API test' : name || 'Test configuration'}
                 </h2>
                 <p className="mt-1 text-sm text-gray-400">
-                  Configure each request as a JSON step definition.
+                  Build each request with the form, or edit the JSON directly.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -694,29 +751,68 @@ export default function ApiTests() {
 
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <FieldLabel>Steps definition (JSON)</FieldLabel>
-                <button
-                  type="button"
-                  onClick={addStep}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
-                >
-                  <Plus size={14} />
-                  Add step
-                </button>
+                <FieldLabel>Steps</FieldLabel>
+                <div className="flex flex-wrap gap-2">
+                  {[['form', 'Form'], ['json', 'JSON (advanced)']].map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={editorMode === mode}
+                      onClick={() => {
+                        if (mode === editorMode) return;
+                        // Leaving the form drops what could not be converted.
+                        if (formError && !window.confirm(`${formError} Discard that change?`)) return;
+                        setFormError('');
+                        setEditorKey((key) => key + 1);
+                        setEditorMode(mode);
+                      }}
+                      className={`rounded-md border px-2.5 py-1.5 text-xs ${
+                        editorMode === mode
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                          : 'border-white/10 text-gray-300 hover:bg-white/5'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {editorMode === 'json' && (
+                    <button
+                      type="button"
+                      onClick={addStep}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+                    >
+                      <Plus size={14} />
+                      Add step
+                    </button>
+                  )}
+                </div>
               </div>
-              <textarea
-                value={stepsText}
-                onChange={(event) => setStepsText(event.target.value)}
-                spellCheck={false}
-                rows={18}
-                required
-                className="w-full resize-y rounded-lg border border-white/10 bg-[#090a0b] p-4 font-mono text-sm leading-6 text-emerald-100 outline-none focus:border-emerald-500"
-                aria-label="API test steps JSON"
-              />
+
+              {editorMode === 'form' ? (
+                <StepEditor
+                  key={editorKey}
+                  text={stepsText}
+                  onChange={(text, problem) => {
+                    if (text !== null) setStepsText(text);
+                    setFormError(problem);
+                  }}
+                />
+              ) : (
+                <textarea
+                  value={stepsText}
+                  onChange={(event) => setStepsText(event.target.value)}
+                  spellCheck={false}
+                  rows={18}
+                  required
+                  className="w-full resize-y rounded-lg border border-white/10 bg-[#090a0b] p-4 font-mono text-sm leading-6 text-emerald-100 outline-none focus:border-emerald-500"
+                  aria-label="API test steps JSON"
+                />
+              )}
+              {formError && (
+                <p role="alert" className="mt-2 text-xs text-red-300">{formError}</p>
+              )}
               <p className="mt-2 text-xs leading-5 text-gray-500">
-                Up to 10 steps. Supported fields include method, url, headers,
-                body, timeout_ms, assertions.status, assertions.body, and extract.
-                Use <code className="text-gray-300">{'{{variableName}}'}</code> to
+                Up to 10 steps. Use <code className="text-gray-300">{'{{variableName}}'}</code> to
                 reuse values extracted by earlier steps or secret variables.
               </p>
 
@@ -826,6 +922,8 @@ export default function ApiTests() {
               </div>
             </div>
 
+            <ScheduleSettings value={schedule} onChange={setSchedule} />
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
               <div className="flex gap-2">
                 {!isNew && (
@@ -910,6 +1008,14 @@ export default function ApiTests() {
             </section>
           )}
 
+          {selectedId && !isNew && (
+            <TrendPanel
+              testId={selectedId}
+              request={request}
+              refreshKey={runs[0]?.id ?? 0}
+            />
+          )}
+
           <section className="rounded-xl border border-white/10 bg-[#111315] p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -962,6 +1068,9 @@ export default function ApiTests() {
                       <tr key={run.id} className="text-gray-300">
                         <td className="px-3 py-3">
                           <StatusPill status={run.status} />
+                          {run.trigger_type === 'schedule' && (
+                            <span className="mt-1 block text-xs text-gray-500">Scheduled</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 text-xs text-gray-400">
                           {formatDate(run.started_at)}

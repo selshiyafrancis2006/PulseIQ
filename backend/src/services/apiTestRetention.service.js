@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { cleanupRunStats } = require('./apiTestTrends.service');
 
 const intFromEnv = (name, fallback) => {
     const value = Number(process.env[name]);
@@ -48,6 +49,8 @@ async function cleanupApiTestRuns() {
          WHERE r.id = ranked.id AND ranked.position > $1`,
         [MAX_RUNS_PER_TEST]
     );
+
+    await cleanupRunStats();
 
     return { expired: expired.rowCount, trimmed: trimmed.rowCount };
 }

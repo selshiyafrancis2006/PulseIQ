@@ -1,6 +1,10 @@
-﻿const { isDeepStrictEqual } = require('node:util');
-const { checkHttp } = require('./httpCheck.service');
+﻿const { checkHttp } = require('./httpCheck.service');
 const { classifyCheckError } = require('./checkError.service');
+const {
+    getPath,
+    validateAssertions,
+    evaluateAssertions
+} = require('./apiTestAssertions.service');
 
 const MAX_STEPS = 10;
 const MAX_TIMEOUT_MS = 30_000;
@@ -16,7 +20,6 @@ const STEP_FIELDS = new Set([
     'name', 'method', 'url', 'headers', 'body',
     'timeout_ms', 'assertions', 'extract'
 ]);
-const ASSERTION_FIELDS = new Set(['status', 'body']);
 const MAX_URL_LENGTH = 2048;
 
 // Fixed, safe descriptions. Raw error text can contain URLs, hostnames or
@@ -53,28 +56,6 @@ function withDeadline(promise, ms) {
 
     return Promise.race([Promise.resolve(promise), deadline])
         .finally(() => clearTimeout(timer));
-}
-
-function getPath(value, path) {
-    if (typeof path !== 'string' || !path.trim()) {
-        return { found: false };
-    }
-
-    let current = value;
-
-    for (const part of path.split('.')) {
-        if (
-            current === null ||
-            current === undefined ||
-            !Object.prototype.hasOwnProperty.call(Object(current), part)
-        ) {
-            return { found: false };
-        }
-
-        current = current[part];
-    }
-
-    return { found: true, value: current };
 }
 
 function lookupVariable(variables, name) {
@@ -276,31 +257,11 @@ function validateTest(apiTest) {
         }
 
         if (step.assertions) {
-            const extraAssertion = unknownField(step.assertions, ASSERTION_FIELDS);
+            const problem = validateAssertions(step.assertions);
 
-            if (extraAssertion !== undefined) {
-                throw new Error(
-                    `Step ${index + 1} has an unknown assertion "${extraAssertion.slice(0, 50)}"`
-                );
+            if (problem) {
+                throw new Error(`Step ${index + 1} ${problem}`);
             }
-        }
-
-        if (
-            step.assertions?.status !== undefined &&
-            (!Number.isInteger(step.assertions.status) ||
-                step.assertions.status < 100 ||
-                step.assertions.status > 599)
-        ) {
-            throw new Error(`Step ${index + 1} has an invalid expected status`);
-        }
-
-        if (
-            step.assertions?.body !== undefined &&
-            (!step.assertions.body ||
-                typeof step.assertions.body !== 'object' ||
-                Array.isArray(step.assertions.body))
-        ) {
-            throw new Error(`Step ${index + 1} body assertions must be an object`);
         }
 
         if (
@@ -424,73 +385,30 @@ async function runApiTest(apiTest, { secrets = {} } = {}) {
                 }
             }
 
-            let stepPassed = true;
-
-            if (step.assertions?.status !== undefined) {
-                const passed = response.statusCode === step.assertions.status;
-
-                result.assertions.push({
-                    type: 'status',
-                    passed,
-                    expected: step.assertions.status,
-                    actual: response.statusCode
-                });
-
-                if (!passed) stepPassed = false;
-            } else {
-                // No explicit status expectation: a step only passes on 2xx,
-                // so a 500 with no assertions can no longer pass.
-                const passed =
-                    response.statusCode >= 200 && response.statusCode < 300;
-
-                result.assertions.push({
-                    type: 'status',
-                    implicit: true,
-                    passed,
-                    expected: '2xx',
-                    actual: response.statusCode
-                });
-
-                if (!passed) stepPassed = false;
-            }
-
-            if (step.assertions?.body !== undefined) {
-                // Expected values may reference variables; keep their type.
-                const expectedBody = interpolate(
-                    step.assertions.body,
+            // Expected values may reference variables; keep their type for
+            // body values. Header and text expectations stay strings.
+            const { status, body, body_contains: bodyContains, ...rest } =
+                step.assertions || {};
+            const expected = {
+                ...interpolate(rest, variables),
+                status,
+                ...interpolate(
+                    { body, body_contains: bodyContains },
                     variables,
                     { preserveType: true }
-                );
+                )
+            };
 
-                for (const [path, expected] of Object.entries(expectedBody)) {
-                    const actual = parsedJson
-                        ? getPath(responseBody, path)
-                        : { found: false };
+            result.assertions.push(...evaluateAssertions(expected, {
+                statusCode: response.statusCode,
+                responseTimeMs: result.responseTimeMs,
+                headers: response.headers,
+                rawBody: typeof response.body === 'string' ? response.body : '',
+                body: responseBody,
+                parsedJson
+            }));
 
-                    // Deep equality: object key order does not matter.
-                    const passed = actual.found &&
-                        isDeepStrictEqual(actual.value, expected);
-
-                    // Body values can hold secrets, so only the reason is
-                    // recorded, never the expected or actual value.
-                    result.assertions.push({
-                        type: 'body',
-                        path,
-                        passed,
-                        ...(passed
-                            ? {}
-                            : {
-                                reason: !parsedJson
-                                    ? 'response_not_json'
-                                    : !actual.found
-                                        ? 'not_found'
-                                        : 'mismatch'
-                            })
-                    });
-
-                    if (!passed) stepPassed = false;
-                }
-            }
+            let stepPassed = result.assertions.every(item => item.passed);
 
             const pendingVariables = Object.create(null);
 

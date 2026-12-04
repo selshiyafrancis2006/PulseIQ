@@ -7,6 +7,7 @@ const router = express.Router();
 router.get('/', controller.listApiTests);
 router.post('/', controller.createApiTest);
 router.get('/:id/runs', controller.listApiTestRuns);
+router.get('/:id/trends', controller.getApiTestTrend);
 router.post('/:id/run', apiTestRunLimiter, controller.executeApiTest);
 router.get('/:id', controller.getApiTest);
 router.patch('/:id', controller.updateApiTest);

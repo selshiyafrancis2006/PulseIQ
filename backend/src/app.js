@@ -149,6 +149,9 @@ if (process.env.NODE_ENV !== 'test') {
             await import('./jobs/uptime.job.js');
             console.log('Uptime job registered');
 
+            await import('./jobs/apiTest.job.js');
+            console.log('API test scheduler registered');
+
             await import('./jobs/rollup.job.js');
             console.log('Rollup job registered');
 
