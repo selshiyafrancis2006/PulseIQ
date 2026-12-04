@@ -208,8 +208,18 @@ describe('checkHttp', () => {
             headers: { location: '/next' }
         });
 
+        const validateUrl = jest.fn(async input => ({
+            url: new URL(input),
+            hostname: 'example.com',
+            addresses: [{ address: '93.184.216.34' }],
+            dnsTimeMs: 1
+        }));
+
         await expect(
-            checkHttp({ url: 'https://example.com' })
+            checkHttp(
+                { url: 'https://example.com' },
+                { validateUrl }
+            )
         ).rejects.toThrow(
             'Too many redirects (maximum 3)'
         );
