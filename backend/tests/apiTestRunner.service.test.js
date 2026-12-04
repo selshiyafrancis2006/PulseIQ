@@ -3,7 +3,12 @@
 }));
 
 const { checkHttp } = require('../src/services/httpCheck.service');
-const { runApiTest, MAX_RUN_MS } = require('../src/services/apiTestRunner.service');
+const {
+    runApiTest,
+    validateTest,
+    describeFailure,
+    MAX_RUN_MS
+} = require('../src/services/apiTestRunner.service');
 
 describe('apiTestRunner', () => {
     beforeEach(() => {
@@ -122,7 +127,8 @@ describe('apiTestRunner', () => {
         expect(result.results[0].assertions).toContainEqual({
             type: 'extract',
             path: 'data.token',
-            passed: false
+            passed: false,
+            reason: 'not_found'
         });
         expect(checkHttp).toHaveBeenCalledTimes(1);
     });
@@ -395,7 +401,8 @@ describe('apiTestRunner', () => {
             });
 
             expect(result.status).toBe('failed');
-            expect(result.results[0].error).toBe('Request or step processing failed');
+            expect(result.results[0].error).toBe('Variable "missing" is not defined');
+            expect(result.results[0].errorType).toBe('MISSING_VARIABLE');
         });
 
         test('body comparison ignores object key order', async () => {
@@ -426,6 +433,192 @@ describe('apiTestRunner', () => {
             });
 
             expect(result.status).toBe('failed');
+        });
+    });
+    describe('Tier 2: useful and safe results', () => {
+        const step = extra => ({
+            method: 'GET',
+            url: 'https://example.com/health',
+            ...extra
+        });
+
+        const failureFor = async error => {
+            checkHttp.mockRejectedValueOnce(error);
+            const result = await runApiTest({ steps: [step()] });
+            return result.results[0];
+        };
+
+        test.each([
+            ['a DNS failure', Object.assign(new Error('Monitor hostname could not be resolved'), {}), 'DNS'],
+            ['a blocked address', new Error('Monitor URL resolves to a non-public IP address'), 'BLOCKED_ADDRESS'],
+            ['a blocked hostname', new Error('Monitor hostname is not allowed'), 'BLOCKED_ADDRESS'],
+            ['a refused connection', Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }), 'CONNECTION_REFUSED'],
+            ['a TLS failure', Object.assign(new Error('x'), { code: 'CERT_HAS_EXPIRED' }), 'TLS'],
+            ['too many redirects', new Error('Too many redirects (maximum 3)'), 'TOO_MANY_REDIRECTS'],
+            ['a timeout', Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), 'TIMEOUT'],
+            ['an unknown error', new Error('boom'), 'REQUEST_FAILED']
+        ])('classifies %s', async (_label, error, expectedType) => {
+            const result = await failureFor(error);
+
+            expect(result.passed).toBe(false);
+            expect(result.errorType).toBe(expectedType);
+            expect(typeof result.error).toBe('string');
+        });
+
+        test('never stores raw error text, which can contain secrets', async () => {
+            const result = await failureFor(
+                new Error('connect failed for https://user:hunter2@internal.example/path?token=abc')
+            );
+
+            expect(JSON.stringify(result)).not.toContain('hunter2');
+            expect(JSON.stringify(result)).not.toContain('token=abc');
+            expect(JSON.stringify(result)).not.toContain('internal.example');
+        });
+
+        test('a missing variable names the variable but nothing else', async () => {
+            const result = await runApiTest({
+                steps: [step({ url: 'https://example.com/{{userId}}' })]
+            });
+
+            expect(result.results[0].errorType).toBe('MISSING_VARIABLE');
+            expect(result.results[0].error).toBe('Variable "userId" is not defined');
+            expect(checkHttp).not.toHaveBeenCalled();
+        });
+
+        test('records expected and actual status and the response time', async () => {
+            checkHttp.mockResolvedValueOnce({
+                statusCode: 503,
+                responseTimeMs: 123.4,
+                body: ''
+            });
+
+            const result = await runApiTest({
+                steps: [step({ assertions: { status: 200 } })]
+            });
+
+            expect(result.results[0].responseTimeMs).toBe(123);
+            expect(result.results[0].assertions).toContainEqual({
+                type: 'status',
+                passed: false,
+                expected: 200,
+                actual: 503
+            });
+        });
+
+        test('the implicit status check reports 2xx as expected', async () => {
+            checkHttp.mockResolvedValueOnce({ statusCode: 500, body: '' });
+
+            const result = await runApiTest({ steps: [step()] });
+
+            expect(result.results[0].assertions[0]).toEqual({
+                type: 'status',
+                implicit: true,
+                passed: false,
+                expected: '2xx',
+                actual: 500
+            });
+        });
+
+        test('body assertion failures give a reason but never the values', async () => {
+            checkHttp.mockResolvedValueOnce({
+                statusCode: 200,
+                body: JSON.stringify({ token: 'actual-secret-value' })
+            });
+
+            const result = await runApiTest({
+                steps: [step({
+                    assertions: { body: { token: 'expected-secret-value', missing: 1 } }
+                })]
+            });
+
+            const text = JSON.stringify(result);
+
+            expect(text).not.toContain('actual-secret-value');
+            expect(text).not.toContain('expected-secret-value');
+            expect(result.results[0].assertions).toEqual(expect.arrayContaining([
+                { type: 'body', path: 'token', passed: false, reason: 'mismatch' },
+                { type: 'body', path: 'missing', passed: false, reason: 'not_found' }
+            ]));
+        });
+
+        test('shows the method and a URL without query string or credentials', async () => {
+            checkHttp.mockResolvedValueOnce({ statusCode: 200, body: '' });
+
+            const result = await runApiTest({
+                steps: [step({ method: 'post', url: 'https://example.com/a/b?api_key=abc#frag' })]
+            });
+
+            expect(result.results[0].method).toBe('POST');
+            expect(result.results[0].url).toBe('https://example.com/a/b');
+        });
+
+        describe('secret variables', () => {
+            test('are available as variables and never appear in the result', async () => {
+                checkHttp.mockResolvedValueOnce({ statusCode: 200, body: '' });
+
+                const result = await runApiTest(
+                    {
+                        steps: [step({
+                            url: 'https://example.com/{{API_TOKEN}}/items',
+                            headers: { Authorization: 'Bearer {{API_TOKEN}}' }
+                        })]
+                    },
+                    { secrets: { API_TOKEN: 'super-secret-token' } }
+                );
+
+                expect(result.status).toBe('passed');
+                expect(checkHttp.mock.calls[0][0].headers.Authorization)
+                    .toBe('Bearer super-secret-token');
+                expect(JSON.stringify(result)).not.toContain('super-secret-token');
+                expect(result.results[0].url).toBe('https://example.com/***/items');
+            });
+
+            test('cannot be overwritten by an extraction', async () => {
+                checkHttp.mockResolvedValueOnce({
+                    statusCode: 200,
+                    body: JSON.stringify({ token: 'from-response' })
+                });
+
+                const result = await runApiTest(
+                    { steps: [step({ extract: { API_TOKEN: 'token' } })] },
+                    { secrets: { API_TOKEN: 'kept-secret' } }
+                );
+
+                expect(result.status).toBe('failed');
+                expect(result.results[0].errorType).toBe('SECRET_CONFLICT');
+                expect(JSON.stringify(result)).not.toContain('kept-secret');
+            });
+        });
+
+        describe('URL validation', () => {
+            test.each([
+                ['not a url'],
+                ['ftp://example.com/file'],
+                ['https://user:pass@example.com/'],
+                ['javascript:alert(1)'],
+                ['https://example.com/' + 'a'.repeat(2100)]
+            ])('rejects %s', url => {
+                expect(() => validateTest({ steps: [step({ url })] }))
+                    .toThrow(/URL must be a valid http or https URL/);
+            });
+
+            test.each([
+                ['https://example.com/health'],
+                ['http://10.0.0.5:8080/x?y=1'],
+                ['https://{{host}}/users/{{id}}'],
+                ['{{baseUrl}}/users']
+            ])('accepts %s', url => {
+                expect(() => validateTest({ steps: [step({ url })] })).not.toThrow();
+            });
+        });
+
+        test('describeFailure only returns fixed messages', () => {
+            const failure = describeFailure(new Error('secret-looking text'));
+
+            expect(failure).toEqual({
+                type: 'REQUEST_FAILED',
+                message: 'Request or step processing failed'
+            });
         });
     });
 });

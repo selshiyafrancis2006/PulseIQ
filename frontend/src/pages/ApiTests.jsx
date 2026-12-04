@@ -3,10 +3,12 @@ import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Clock3,
   Code2,
   History,
+  KeyRound,
   LoaderCircle,
   Play,
   Plus,
@@ -39,6 +41,57 @@ function formatDate(value) {
 function duration(value) {
   if (value == null) return '—';
   return value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(2)} s`;
+}
+
+// The API sends durationMs; older stored runs may carry duration_ms.
+function stepDuration(result) {
+  return result.durationMs ?? result.duration_ms ?? null;
+}
+
+const FAILURE_TITLES = {
+  TIMEOUT: 'Timed out',
+  RUN_LIMIT: 'Run time limit reached',
+  DNS: 'DNS lookup failed',
+  BLOCKED_ADDRESS: 'Blocked address',
+  INVALID_URL: 'Invalid URL',
+  MISSING_VARIABLE: 'Missing variable',
+  CONNECTION_REFUSED: 'Connection refused',
+  TLS: 'Secure connection failed',
+  TOO_MANY_REDIRECTS: 'Too many redirects',
+  REDIRECT_BLOCKED: 'Redirect blocked',
+  RESPONSE_TOO_LARGE: 'Response too large',
+  SECRET_CONFLICT: 'Secret variable conflict',
+  REQUEST_FAILED: 'Request failed',
+};
+
+const BODY_REASONS = {
+  not_found: 'field not found in the response',
+  mismatch: 'value does not match',
+  response_not_json: 'the response was not JSON',
+};
+
+function assertionText(assertion) {
+  if (assertion.type === 'status') {
+    return `Status: expected ${assertion.expected}, got ${assertion.actual}`;
+  }
+  if (assertion.type === 'body') {
+    return `Body "${assertion.path}"${assertion.passed ? ' matches' : `: ${BODY_REASONS[assertion.reason] ?? 'check failed'}`}`;
+  }
+  if (assertion.type === 'extract') {
+    return `Extract "${assertion.path}"${assertion.passed ? '' : `: ${BODY_REASONS[assertion.reason] ?? 'check failed'}`}`;
+  }
+  return assertion.type;
+}
+
+// One line describing why a stored run failed (or nothing for a pass).
+function runSummary(run) {
+  if (run.status === 'passed' || !Array.isArray(run.results)) return '';
+  const failed = run.results.find((result) => !result.passed);
+  if (!failed) return '';
+  const label = `Step ${failed.step ?? '?'}`;
+  if (failed.error) return `${label}: ${failed.error}`;
+  const assertion = (failed.assertions ?? []).find((item) => !item.passed);
+  return assertion ? `${label}: ${assertionText(assertion)}` : `${label} failed`;
 }
 
 async function readResponse(response) {
@@ -75,6 +128,83 @@ function StatusPill({ status }) {
   );
 }
 
+function StepResult({ result, index }) {
+  const assertions = Array.isArray(result.assertions) ? result.assertions : [];
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-[#090a0b] p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {result.passed
+            ? <CheckCircle2 size={17} className="text-emerald-400" />
+            : <XCircle size={17} className="text-red-400" />}
+          <span className="text-sm font-semibold">
+            Step {result.step ?? index + 1}
+          </span>
+          {result.name && (
+            <span className="text-sm text-gray-400">{result.name}</span>
+          )}
+          {result.method && (
+            <span className="rounded bg-white/5 px-2 py-1 font-mono text-xs text-gray-300">
+              {result.method}
+            </span>
+          )}
+          {result.statusCode != null && (
+            <span className="rounded bg-white/5 px-2 py-1 font-mono text-xs text-gray-300">
+              HTTP {result.statusCode}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-3 text-xs text-gray-500">
+          {result.responseTimeMs != null && (
+            <span>Response {duration(result.responseTimeMs)}</span>
+          )}
+          <span>Step {duration(stepDuration(result))}</span>
+        </div>
+      </div>
+
+      {result.url && (
+        <p className="mb-3 break-all font-mono text-xs text-gray-400">
+          {result.url}
+        </p>
+      )}
+
+      {result.error && (
+        <div className="mb-3 flex items-start gap-2 rounded-md border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-medium">
+              {FAILURE_TITLES[result.errorType] ?? 'Step failed'}
+            </p>
+            <p className="text-red-300/80">{result.error}</p>
+          </div>
+        </div>
+      )}
+
+      {assertions.length > 0 && (
+        <ul className="space-y-1.5">
+          {assertions.map((assertion, assertionIndex) => (
+            <li
+              key={`${assertion.type}-${assertionIndex}`}
+              className={`flex items-center gap-2 text-xs ${
+                assertion.passed ? 'text-gray-300' : 'text-red-300'
+              }`}
+            >
+              {assertion.passed
+                ? <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
+                : <XCircle size={14} className="shrink-0 text-red-400" />}
+              <span>{assertionText(assertion)}</span>
+              {assertion.implicit && (
+                <span className="text-gray-500">(default check)</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ApiTests() {
   const [tests, setTests] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -88,6 +218,66 @@ export default function ApiTests() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isNew, setIsNew] = useState(false);
+  const [baseline, setBaseline] = useState({
+    name: '',
+    stepsText: prettyJson([NEW_STEP]),
+  });
+  const [secretNames, setSecretNames] = useState([]);
+  // name -> new value, or null when the secret is to be removed on save.
+  const [secretChanges, setSecretChanges] = useState({});
+  const [newSecret, setNewSecret] = useState({ name: '', value: '' });
+  const [warnings, setWarnings] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const dirty =
+    name !== baseline.name ||
+    stepsText !== baseline.stepsText ||
+    Object.keys(secretChanges).length > 0 ||
+    newSecret.name.trim() !== '' ||
+    newSecret.value !== '';
+
+  // Closing or reloading the tab with unsaved edits asks first.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  function confirmDiscard() {
+    return !dirty ||
+      window.confirm('You have unsaved changes that will be lost. Continue?');
+  }
+
+  const applyTest = useCallback((test) => {
+    const text = prettyJson(test.steps);
+    setSelectedId(test.id);
+    setName(test.name);
+    setStepsText(text);
+    setBaseline({ name: test.name, stepsText: text });
+    setSecretNames(test.secret_names ?? []);
+    setSecretChanges({});
+    setNewSecret({ name: '', value: '' });
+    setWarnings(test.warnings ?? []);
+    setIsNew(false);
+  }, []);
+
+  const applyBlank = useCallback((asNew) => {
+    const text = prettyJson([NEW_STEP]);
+    setSelectedId(null);
+    setName('');
+    setStepsText(text);
+    setBaseline({ name: '', stepsText: text });
+    setSecretNames([]);
+    setSecretChanges({});
+    setNewSecret({ name: '', value: '' });
+    setWarnings([]);
+    setIsNew(asNew);
+  }, []);
 
   // loadTests must not change identity when the selection changes, or the
   // mount effect below re-runs and snaps the form back to an existing test.
@@ -129,42 +319,54 @@ export default function ApiTests() {
         ?? null;
 
       if (selected) {
-        setSelectedId(selected.id);
-        setName(selected.name);
-        setStepsText(prettyJson(selected.steps));
-        setIsNew(false);
+        applyTest(selected);
       } else {
-        setSelectedId(null);
         setRuns([]);
         setSelectedRun(null);
-        setName('');
-        setStepsText(prettyJson([NEW_STEP]));
-        setIsNew(false);
+        applyBlank(false);
       }
     } catch (err) {
       setError(err.message || 'Unable to load API tests.');
     } finally {
       setLoading(false);
     }
-  }, [request]);
+  }, [request, applyTest, applyBlank]);
 
-  const loadRuns = useCallback(async (id) => {
+  const loadRuns = useCallback(async (id, cursor) => {
     if (!id) {
       setRuns([]);
       setSelectedRun(null);
+      setNextCursor(null);
       return;
     }
 
     try {
-      const data = await request(`/${id}/runs`);
-      setRuns(data);
-      setSelectedRun((current) =>
-        current ? data.find((run) => run.id === current.id) ?? current : null
-      );
+      const query = cursor ? `?before=${encodeURIComponent(cursor)}` : '';
+      const data = await request(`/${id}/runs${query}`);
+      const page = Array.isArray(data?.runs) ? data.runs : [];
+
+      setRuns((current) => (cursor ? [...current, ...page] : page));
+      setNextCursor(data?.next_cursor ?? null);
+
+      if (!cursor) {
+        setSelectedRun((current) =>
+          current ? page.find((run) => run.id === current.id) ?? current : null
+        );
+      }
     } catch (err) {
       setError(err.message || 'Unable to load run history.');
     }
   }, [request]);
+
+  async function loadMoreRuns() {
+    if (!selectedId || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      await loadRuns(selectedId, nextCursor);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     loadTests();
@@ -175,28 +377,52 @@ export default function ApiTests() {
     else {
       setRuns([]);
       setSelectedRun(null);
+      setNextCursor(null);
     }
   }, [selectedId, isNew, loadRuns]);
 
   function chooseTest(test) {
-    setSelectedId(test.id);
-    setName(test.name);
-    setStepsText(prettyJson(test.steps));
-    setIsNew(false);
+    if (!confirmDiscard()) return;
+    applyTest(test);
     setSelectedRun(null);
     setError('');
     setNotice('');
   }
 
   function startNewTest() {
-    setSelectedId(null);
-    setName('');
-    setStepsText(prettyJson([NEW_STEP]));
-    setIsNew(true);
+    if (!confirmDiscard()) return;
+    applyBlank(true);
     setRuns([]);
+    setNextCursor(null);
     setSelectedRun(null);
     setError('');
     setNotice('');
+  }
+
+  function queueSecret() {
+    const secretName = newSecret.name.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(secretName)) {
+      setError('Secret names start with a letter and may contain letters, digits and underscores.');
+      return;
+    }
+    if (!newSecret.value) {
+      setError('Enter a value for the secret variable.');
+      return;
+    }
+    setSecretChanges((current) => ({ ...current, [secretName]: newSecret.value }));
+    setNewSecret({ name: '', value: '' });
+    setError('');
+  }
+
+  function markSecretRemoved(secretName) {
+    setSecretChanges((current) => ({ ...current, [secretName]: null }));
+  }
+
+  function undoSecretChange(secretName) {
+    setSecretChanges((current) => {
+      const { [secretName]: _removed, ...rest } = current;
+      return rest;
+    });
   }
 
   function addStep() {
@@ -237,9 +463,22 @@ export default function ApiTests() {
       return;
     }
 
+    const pendingSecrets = { ...secretChanges };
+    if (newSecret.name.trim() || newSecret.value) {
+      if (!newSecret.name.trim() || !newSecret.value) {
+        setError('Enter both a name and a value for the new secret variable, or clear both fields.');
+        return;
+      }
+      pendingSecrets[newSecret.name.trim()] = newSecret.value;
+    }
+
     setSaving(true);
     try {
-      const payload = { name: name.trim(), steps };
+      const payload = {
+        name: name.trim(),
+        steps,
+        ...(Object.keys(pendingSecrets).length ? { secrets: pendingSecrets } : {}),
+      };
       const saved = isNew
         ? await request('', {
             method: 'POST',
@@ -266,6 +505,15 @@ export default function ApiTests() {
   async function runTest() {
     if (!selectedId || isNew) {
       setError('Save this test before running it.');
+      return;
+    }
+
+    if (
+      dirty &&
+      !window.confirm(
+        'You have unsaved changes. Running uses the last saved version of this test, not what is in the editor. Run anyway?'
+      )
+    ) {
       return;
     }
 
@@ -326,7 +574,9 @@ export default function ApiTests() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => loadTests()}
+            onClick={() => {
+              if (confirmDiscard()) loadTests();
+            }}
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-200 hover:bg-white/10 disabled:opacity-50"
           >
@@ -418,9 +668,16 @@ export default function ApiTests() {
                   Configure each request as a JSON step definition.
                 </p>
               </div>
-              <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-gray-400">
-                {isNew ? 'Unsaved' : `Test #${selectedId ?? '—'}`}
-              </span>
+              <div className="flex items-center gap-2">
+                {dirty && !isNew && (
+                  <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
+                    Unsaved changes
+                  </span>
+                )}
+                <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-gray-400">
+                  {isNew ? 'Unsaved' : `Test #${selectedId ?? '—'}`}
+                </span>
+              </div>
             </div>
 
             <div>
@@ -460,8 +717,113 @@ export default function ApiTests() {
                 Up to 10 steps. Supported fields include method, url, headers,
                 body, timeout_ms, assertions.status, assertions.body, and extract.
                 Use <code className="text-gray-300">{'{{variableName}}'}</code> to
-                reuse values extracted by earlier steps.
+                reuse values extracted by earlier steps or secret variables.
               </p>
+
+              {warnings.length > 0 && (
+                <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                  <ul className="space-y-1">
+                    {warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center gap-2">
+                <KeyRound size={15} className="text-emerald-400" />
+                <FieldLabel>Secret variables</FieldLabel>
+              </div>
+              <p className="mb-3 text-xs leading-5 text-gray-500">
+                Passwords and tokens are stored encrypted and never shown again.
+                Reference one in a step as{' '}
+                <code className="text-gray-300">{'{{NAME}}'}</code>, for example{' '}
+                <code className="text-gray-300">{'"Authorization": "Bearer {{API_TOKEN}}"'}</code>.
+              </p>
+
+              {(() => {
+                const pending = Object.keys(secretChanges).filter(
+                  (key) => !secretNames.includes(key)
+                );
+                const rows = [...secretNames, ...pending];
+
+                return rows.length > 0 && (
+                  <ul className="mb-3 space-y-2">
+                    {rows.map((secretName) => {
+                      const change = secretChanges[secretName];
+                      const removed = change === null;
+                      const changed = typeof change === 'string';
+                      return (
+                        <li
+                          key={secretName}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2"
+                        >
+                          <div className="flex flex-wrap items-center gap-3">
+                            <code className={`text-sm ${removed ? 'text-gray-500 line-through' : 'text-gray-200'}`}>
+                              {secretName}
+                            </code>
+                            <span className="font-mono text-xs text-gray-500">••••••••</span>
+                            {removed && <span className="text-xs text-red-300">Will be removed on save</span>}
+                            {changed && (
+                              <span className="text-xs text-amber-300">
+                                {secretNames.includes(secretName) ? 'Will be replaced on save' : 'Will be added on save'}
+                              </span>
+                            )}
+                          </div>
+                          {removed || changed ? (
+                            <button
+                              type="button"
+                              onClick={() => undoSecretChange(secretName)}
+                              className="text-xs text-gray-300 hover:text-white"
+                            >
+                              Undo
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => markSecretRemoved(secretName)}
+                              className="text-xs text-red-300 hover:text-red-200"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={newSecret.name}
+                  onChange={(event) => setNewSecret((current) => ({ ...current, name: event.target.value }))}
+                  maxLength={64}
+                  placeholder="NAME"
+                  aria-label="Secret variable name"
+                  className="w-40 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2 font-mono text-sm text-white outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="password"
+                  value={newSecret.value}
+                  onChange={(event) => setNewSecret((current) => ({ ...current, value: event.target.value }))}
+                  autoComplete="new-password"
+                  placeholder="Value (add, or replace an existing name)"
+                  aria-label="Secret variable value"
+                  className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="button"
+                  onClick={queueSecret}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 hover:bg-white/5"
+                >
+                  <Plus size={14} />
+                  Add secret
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
@@ -538,34 +900,11 @@ export default function ApiTests() {
 
               <div className="space-y-3">
                 {Array.isArray(selectedRun.results) && selectedRun.results.map((result, index) => (
-                  <div key={`${selectedRun.id}-${index}`} className="rounded-lg border border-white/10 bg-[#090a0b] p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        {result.passed
-                          ? <CheckCircle2 size={17} className="text-emerald-400" />
-                          : <XCircle size={17} className="text-red-400" />}
-                        <span className="text-sm font-semibold">
-                          Step {result.step ?? index + 1}
-                        </span>
-                        {result.method && (
-                          <span className="rounded bg-white/5 px-2 py-1 font-mono text-xs text-gray-300">
-                            {result.method}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-xs text-gray-500">
-                        {duration(result.duration_ms)}
-                      </span>
-                    </div>
-                    {result.url && (
-                      <p className="mb-3 break-all font-mono text-xs text-gray-400">
-                        {result.url}
-                      </p>
-                    )}
-                    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/30 p-3 text-xs leading-5 text-gray-300">
-                      {prettyJson(result)}
-                    </pre>
-                  </div>
+                  <StepResult
+                    key={`${selectedRun.id}-${index}`}
+                    result={result}
+                    index={index}
+                  />
                 ))}
               </div>
             </section>
@@ -608,12 +947,13 @@ export default function ApiTests() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
+                <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="border-b border-white/10 text-xs uppercase text-gray-500">
                     <tr>
                       <th className="px-3 py-3 font-medium">Result</th>
                       <th className="px-3 py-3 font-medium">Started</th>
                       <th className="px-3 py-3 font-medium">Duration</th>
+                      <th className="px-3 py-3 font-medium">Summary</th>
                       <th className="px-3 py-3 font-medium">Details</th>
                     </tr>
                   </thead>
@@ -629,6 +969,9 @@ export default function ApiTests() {
                         <td className="px-3 py-3 text-xs">
                           {duration(run.duration_ms)}
                         </td>
+                        <td className="max-w-[280px] px-3 py-3 text-xs text-gray-400">
+                          {runSummary(run) || '—'}
+                        </td>
                         <td className="px-3 py-3">
                           <button
                             type="button"
@@ -643,6 +986,19 @@ export default function ApiTests() {
                     ))}
                   </tbody>
                 </table>
+                {nextCursor && (
+                  <div className="pt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={loadMoreRuns}
+                      disabled={loadingMore}
+                      className="inline-flex items-center gap-2 rounded-md border border-white/10 px-3 py-2 text-xs text-gray-300 hover:bg-white/5 disabled:opacity-50"
+                    >
+                      {loadingMore && <LoaderCircle size={14} className="animate-spin" />}
+                      {loadingMore ? 'Loading…' : 'Load older runs'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>

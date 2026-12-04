@@ -1169,6 +1169,24 @@ CREATE INDEX IF NOT EXISTS idx_api_test_runs_test_started
 CREATE INDEX IF NOT EXISTS idx_api_test_runs_user_started
     ON api_test_runs (user_id, started_at DESC);
 
+-- Secret variables (encrypted) and run retention (migrations/20261213_api_test_secrets_and_history.sql)
+ALTER TABLE api_tests
+    ADD COLUMN IF NOT EXISTS secrets JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'api_tests_secrets_object'
+    ) THEN
+        ALTER TABLE api_tests
+            ADD CONSTRAINT api_tests_secrets_object
+            CHECK (jsonb_typeof(secrets) = 'object');
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_api_test_runs_started
+    ON api_test_runs (started_at);
+
 
 -- ===== Public status pages =====
 -- Previously only in migrations/20261027_public_status_pages.sql, so a fresh

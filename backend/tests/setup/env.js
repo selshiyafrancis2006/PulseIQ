@@ -46,3 +46,8 @@ if (!process.env.NOTIFICATION_ENCRYPTION_KEY) {
     process.env.NOTIFICATION_ENCRYPTION_KEY =
         require('crypto').randomBytes(32).toString('base64');
 }
+
+// Integration tests start many runs for one user; keep the per-user run
+// limit out of their way. The limiter has its own dedicated test.
+process.env.API_TEST_RUN_LIMIT_PER_MINUTE =
+    process.env.API_TEST_RUN_LIMIT_PER_MINUTE || '1000';

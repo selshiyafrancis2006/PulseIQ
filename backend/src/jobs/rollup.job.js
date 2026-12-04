@@ -28,6 +28,7 @@ const {
 const {
     rollupAndCleanupHostProcesses
 } = require('../services/hostProcessRollup.service');
+const { cleanupApiTestRuns } = require('../services/apiTestRetention.service');
 
 
 // Serialize both metric rollups so the hourly job cannot race the 5-minute job.
@@ -232,6 +233,15 @@ cron.schedule('0 3 * * *', async () => {
     } catch (err) {
         firstError = firstError || err;
         console.error('Historical retention cleanup error:', err);
+    }
+
+    // API test run history retention
+    try {
+        const summary = await cleanupApiTestRuns();
+        console.log('API test run retention complete:', summary);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('API test run retention error:', err);
     }
 
     // APM rollup retention

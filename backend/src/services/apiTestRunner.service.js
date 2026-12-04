@@ -1,5 +1,6 @@
 ﻿const { isDeepStrictEqual } = require('node:util');
 const { checkHttp } = require('./httpCheck.service');
+const { classifyCheckError } = require('./checkError.service');
 
 const MAX_STEPS = 10;
 const MAX_TIMEOUT_MS = 30_000;
@@ -16,6 +17,24 @@ const STEP_FIELDS = new Set([
     'timeout_ms', 'assertions', 'extract'
 ]);
 const ASSERTION_FIELDS = new Set(['status', 'body']);
+const MAX_URL_LENGTH = 2048;
+
+// Fixed, safe descriptions. Raw error text can contain URLs, hostnames or
+// credentials, so it is never stored; only these strings are.
+const FAILURE_MESSAGES = {
+    TIMEOUT: 'Step timed out',
+    RUN_LIMIT: 'Run time limit exceeded',
+    DNS: 'The hostname could not be resolved',
+    BLOCKED_ADDRESS: 'The URL points to a blocked or non-public address',
+    INVALID_URL: 'The URL is not valid',
+    CONNECTION_REFUSED: 'The target server refused the connection',
+    TLS: 'The secure connection failed',
+    TOO_MANY_REDIRECTS: 'The request exceeded the redirect limit',
+    REDIRECT_BLOCKED: 'A redirect was blocked to protect the request body',
+    RESPONSE_TOO_LARGE: 'The response exceeded the size limit',
+    SECRET_CONFLICT: 'An extraction would overwrite a secret variable',
+    REQUEST_FAILED: 'Request or step processing failed'
+};
 
 function unknownField(object, allowed) {
     return Object.keys(object).find(key => !allowed.has(key));
@@ -59,14 +78,16 @@ function getPath(value, path) {
 }
 
 function lookupVariable(variables, name) {
-    if (!Object.prototype.hasOwnProperty.call(variables, name)) {
-        throw new Error('A referenced variable is unavailable');
-    }
-
-    const replacement = variables[name];
+    const replacement = Object.prototype.hasOwnProperty.call(variables, name)
+        ? variables[name]
+        : undefined;
 
     if (replacement === null || replacement === undefined) {
-        throw new Error('A referenced variable is unavailable');
+        const error = new Error('A referenced variable is unavailable');
+        error.code = 'API_TEST_MISSING_VARIABLE';
+        // Variable names match [A-Za-z][A-Za-z0-9_]*, so they are safe to show.
+        error.variableName = name;
+        throw error;
     }
 
     return replacement;
@@ -110,6 +131,84 @@ function interpolate(value, variables, { preserveType = false } = {}) {
     return value;
 }
 
+// Turns any thrown error into a safe { type, message } pair.
+function describeFailure(error) {
+    const code = error?.code;
+    const text = String(error?.message || '');
+
+    if (code === 'API_TEST_MISSING_VARIABLE') {
+        return {
+            type: 'MISSING_VARIABLE',
+            message: `Variable "${error.variableName}" is not defined`
+        };
+    }
+
+    if (code === 'API_TEST_RUN_LIMIT') {
+        return { type: 'RUN_LIMIT', message: FAILURE_MESSAGES.RUN_LIMIT };
+    }
+
+    if (code === 'API_TEST_SECRET_CONFLICT') {
+        return { type: 'SECRET_CONFLICT', message: FAILURE_MESSAGES.SECRET_CONFLICT };
+    }
+
+    if (code === 'API_TEST_TIMEOUT') {
+        return { type: 'TIMEOUT', message: FAILURE_MESSAGES.TIMEOUT };
+    }
+
+    let type;
+
+    if (/non-public IP|hostname is not allowed|disallowed URL/i.test(text)) {
+        type = 'BLOCKED_ADDRESS';
+    } else if (/invalid monitor URL|invalid redirect URL/i.test(text)) {
+        type = 'INVALID_URL';
+    } else if (/redirect would send the request body/i.test(text)) {
+        type = 'REDIRECT_BLOCKED';
+    } else {
+        type = classifyCheckError(error).errorType;
+    }
+
+    return FAILURE_MESSAGES[type]
+        ? { type, message: FAILURE_MESSAGES[type] }
+        : { type: 'REQUEST_FAILED', message: FAILURE_MESSAGES.REQUEST_FAILED };
+}
+
+// Checks that a step URL is an http(s) URL without credentials. A variable
+// may stand in for any part, so placeholders are replaced before parsing; a
+// URL that starts with a variable ("{{baseUrl}}/users") is accepted as is.
+function isValidStepUrl(value) {
+    const trimmed = value.trim();
+
+    if (trimmed.length > MAX_URL_LENGTH) return false;
+    if (trimmed.startsWith('{{')) return true;
+
+    try {
+        const parsed = new URL(trimmed.replace(VARIABLE_PATTERN, 'x'));
+
+        return ['http:', 'https:'].includes(parsed.protocol) &&
+            !parsed.username &&
+            !parsed.password;
+    } catch {
+        return false;
+    }
+}
+
+// The URL as shown in results: no credentials, query string or fragment,
+// and any secret value masked.
+function displayUrl(value, secretValues) {
+    try {
+        const parsed = new URL(value);
+        let shown = `${parsed.origin}${parsed.pathname}`;
+
+        for (const secret of secretValues) {
+            if (secret) shown = shown.split(secret).join('***');
+        }
+
+        return shown.slice(0, 300);
+    } catch {
+        return null;
+    }
+}
+
 function validateTest(apiTest) {
     if (!apiTest || !Array.isArray(apiTest.steps)) {
         throw new Error('steps must be an array');
@@ -134,6 +233,12 @@ function validateTest(apiTest) {
 
         if (typeof step.url !== 'string' || !step.url.trim()) {
             throw new Error(`Step ${index + 1} requires a URL`);
+        }
+
+        if (!isValidStepUrl(step.url)) {
+            throw new Error(
+                `Step ${index + 1} URL must be a valid http or https URL`
+            );
         }
 
         if (
@@ -220,10 +325,19 @@ function validateTest(apiTest) {
     }
 }
 
-async function runApiTest(apiTest) {
+// options.secrets: { NAME: plainValue } decrypted by the caller. They act as
+// variables from the first step on, are never overwritten by extractions and
+// are masked in anything this function returns.
+async function runApiTest(apiTest, { secrets = {} } = {}) {
     validateTest(apiTest);
 
     const variables = Object.create(null);
+    const secretNames = new Set(Object.keys(secrets));
+    const secretValues = Object.values(secrets).filter(
+        value => typeof value === 'string' && value.length > 0
+    );
+
+    Object.assign(variables, secrets);
     const results = [];
     const startedAt = Date.now();
     const runDeadline = startedAt + MAX_RUN_MS;
@@ -236,7 +350,12 @@ async function runApiTest(apiTest) {
             name: typeof step.name === 'string'
                 ? step.name.slice(0, 100)
                 : `Step ${index + 1}`,
+            method: typeof step.method === 'string'
+                ? step.method.toUpperCase()
+                : null,
+            url: null,
             statusCode: null,
+            responseTimeMs: null,
             durationMs: 0,
             passed: false,
             assertions: []
@@ -268,6 +387,8 @@ async function runApiTest(apiTest) {
                 timeout_ms: stepTimeoutMs
             };
 
+            result.url = displayUrl(request.url, secretValues);
+
             // checkHttp validates and pins every outbound destination,
             // including redirects. Do not replace its production validator.
             let response;
@@ -287,6 +408,9 @@ async function runApiTest(apiTest) {
             }
 
             result.statusCode = response.statusCode;
+            result.responseTimeMs = Number.isFinite(response.responseTimeMs)
+                ? Math.round(response.responseTimeMs)
+                : null;
 
             let responseBody = null;
             let parsedJson = false;
@@ -307,7 +431,9 @@ async function runApiTest(apiTest) {
 
                 result.assertions.push({
                     type: 'status',
-                    passed
+                    passed,
+                    expected: step.assertions.status,
+                    actual: response.statusCode
                 });
 
                 if (!passed) stepPassed = false;
@@ -320,7 +446,9 @@ async function runApiTest(apiTest) {
                 result.assertions.push({
                     type: 'status',
                     implicit: true,
-                    passed
+                    passed,
+                    expected: '2xx',
+                    actual: response.statusCode
                 });
 
                 if (!passed) stepPassed = false;
@@ -343,10 +471,21 @@ async function runApiTest(apiTest) {
                     const passed = actual.found &&
                         isDeepStrictEqual(actual.value, expected);
 
+                    // Body values can hold secrets, so only the reason is
+                    // recorded, never the expected or actual value.
                     result.assertions.push({
                         type: 'body',
                         path,
-                        passed
+                        passed,
+                        ...(passed
+                            ? {}
+                            : {
+                                reason: !parsedJson
+                                    ? 'response_not_json'
+                                    : !actual.found
+                                        ? 'not_found'
+                                        : 'mismatch'
+                            })
                     });
 
                     if (!passed) stepPassed = false;
@@ -365,10 +504,17 @@ async function runApiTest(apiTest) {
                         result.assertions.push({
                             type: 'extract',
                             path,
-                            passed: false
+                            passed: false,
+                            reason: parsedJson ? 'not_found' : 'response_not_json'
                         });
                         stepPassed = false;
                         break;
+                    }
+
+                    if (secretNames.has(name)) {
+                        const conflict = new Error('Extraction conflicts with a secret');
+                        conflict.code = 'API_TEST_SECRET_CONFLICT';
+                        throw conflict;
                     }
 
                     // Stage values until every assertion and extraction passes.
@@ -384,17 +530,10 @@ async function runApiTest(apiTest) {
         } catch (error) {
             // Do not persist raw errors: they can contain URLs or secrets.
             // Only fixed, safe messages are stored.
-            if (error?.code === 'API_TEST_RUN_LIMIT') {
-                result.error = 'Run time limit exceeded';
-            } else if (
-                error?.code === 'API_TEST_TIMEOUT' ||
-                error?.code === 'ETIMEDOUT'
-            ) {
-                result.error = 'Step timed out';
-            } else {
-                result.error = 'Request or step processing failed';
-            }
+            const failure = describeFailure(error);
 
+            result.errorType = failure.type;
+            result.error = failure.message;
             result.passed = false;
         }
 
@@ -415,6 +554,6 @@ async function runApiTest(apiTest) {
     };
 }
 
-module.exports = { runApiTest, validateTest, MAX_RUN_MS };
+module.exports = { runApiTest, validateTest, describeFailure, MAX_RUN_MS };
 
 

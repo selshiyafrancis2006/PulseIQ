@@ -241,8 +241,9 @@ describe('API tests integration', () => {
             .set(authHeader(owner.token));
 
         expect(history.status).toBe(200);
-        expect(history.body).toHaveLength(1);
-        expect(history.body[0].status).toBe('passed');
+        expect(history.body.runs).toHaveLength(1);
+        expect(history.body.next_cursor).toBeNull();
+        expect(history.body.runs[0].status).toBe('passed');
         expect(JSON.stringify(history.body))
             .not.toContain('do-not-persist-this-token');
     });
@@ -290,8 +291,8 @@ describe('API tests integration', () => {
             .set(authHeader(owner.token));
 
         expect(history.status).toBe(200);
-        expect(history.body).toHaveLength(1);
-        expect(history.body[0].status).toBe('failed');
+        expect(history.body.runs).toHaveLength(1);
+        expect(history.body.runs[0].status).toBe('failed');
     });
 
     test('prevents another user from viewing, updating, deleting or running a test', async () => {

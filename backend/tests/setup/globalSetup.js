@@ -482,6 +482,26 @@ CREATE INDEX IF NOT EXISTS idx_api_test_runs_user_started
     ON api_test_runs (user_id, started_at DESC);
         `);
 
+        // API test secret variables and run retention (migrations/20261213_api_test_secrets_and_history.sql)
+        await client.query(`
+ALTER TABLE api_tests
+    ADD COLUMN IF NOT EXISTS secrets JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'api_tests_secrets_object'
+    ) THEN
+        ALTER TABLE api_tests
+            ADD CONSTRAINT api_tests_secrets_object
+            CHECK (jsonb_typeof(secrets) = 'object');
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_api_test_runs_started
+    ON api_test_runs (started_at);
+        `);
+
         await client.query(`
 ALTER TABLE notification_channels
     ADD COLUMN IF NOT EXISTS email TEXT;
