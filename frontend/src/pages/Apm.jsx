@@ -18,12 +18,6 @@ import {
   getApmRange
 } from '../utils/apm'
 
-function statusColor(status) {
-  if (status >= 500) return 'text-red-400'
-  if (status >= 400) return 'text-yellow-400'
-  return 'text-emerald-400'
-}
-
 export default function Apm() {
 
   const { hosts, selectedHostId, setSelectedHostId } = useHosts()

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import AlertRules from './AlertRules'
-import { getAlertRules, createAlertRule, updateAlertRule, deleteAlertRule, getProcessRules, createProcessRule, updateProcessRule, deleteProcessRule } from '../services/alert.service'
+import { getAlertRules, createAlertRule, updateAlertRule, deleteAlertRule, getProcessRules } from '../services/alert.service'
 
 vi.mock('../services/alert.service', () => ({
   getAlertRules: vi.fn(),

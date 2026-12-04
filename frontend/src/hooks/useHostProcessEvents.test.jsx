@@ -149,4 +149,22 @@ describe('useHostProcessEvents', () => {
 
     expect(apiFetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
+
+  test('reloads quietly when the refresh key changes', async () => {
+    respondWith()
+
+    const { result, rerender } = renderHook(
+      ({ refreshKey }) => useHostProcessEvents(1, '24h', 20, true, refreshKey),
+      { initialProps: { refreshKey: 'a' } }
+    )
+
+    await waitFor(() => expect(result.current.data).toEqual(eventsResponse))
+
+    rerender({ refreshKey: 'b' })
+
+    expect(result.current.data).toEqual(eventsResponse)
+    expect(result.current.loading).toBe(false)
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+  })
 })

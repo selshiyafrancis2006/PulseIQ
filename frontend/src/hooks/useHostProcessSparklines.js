@@ -1,14 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../utils/apiFetch'
 import { API_BASE_URL } from '../config/api'
 
-export default function useHostProcessSparklines(hostId, enabled = true) {
+// Per-process trends of one host over `range` (1h, 6h or 24h).
+//
+// `refreshKey` is anything that changes when new data is available (the
+// snapshot time). A change reloads quietly: the old trends stay on screen
+// until the new ones arrive. A different host or range starts from scratch.
+export default function useHostProcessSparklines(
+  hostId,
+  enabled = true,
+  range = '1h',
+  refreshKey = null
+) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
+  const scopeRef = useRef(null)
 
   useEffect(() => {
     if (hostId == null || !enabled) {
+      scopeRef.current = null
       setData(null)
       setError(null)
       setLoading(false)
@@ -17,15 +29,22 @@ export default function useHostProcessSparklines(hostId, enabled = true) {
 
     const controller = new AbortController()
     let active = true
+    const scope = `${hostId}:${range}`
+    const isNewScope = scopeRef.current !== scope
 
-    setData(null)
+    scopeRef.current = scope
+
+    if (isNewScope) {
+      setData(null)
+      setLoading(true)
+    }
+
     setError(null)
-    setLoading(true)
 
     async function loadSparklines() {
       try {
         const response = await apiFetch(
-          `${API_BASE_URL}/api/hosts/${hostId}/processes/sparklines`,
+          `${API_BASE_URL}/api/hosts/${hostId}/processes/sparklines?range=${encodeURIComponent(range)}`,
           { signal: controller.signal }
         )
 
@@ -46,7 +65,7 @@ export default function useHostProcessSparklines(hostId, enabled = true) {
       active = false
       controller.abort()
     }
-  }, [hostId, enabled])
+  }, [hostId, enabled, range, refreshKey])
 
   return { data, error, loading }
 }

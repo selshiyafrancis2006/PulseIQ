@@ -13,9 +13,9 @@ function formatEventTime(value) {
   return Number.isNaN(date.getTime()) ? 'Unknown time' : date.toLocaleString()
 }
 
-export default function ProcessActivityFeed({ hostId }) {
+export default function ProcessActivityFeed({ hostId, refreshKey = null }) {
   const [range, setRange] = useState('24h')
-  const { data, error, loading } = useHostProcessEvents(hostId, range, 20)
+  const { data, error, loading } = useHostProcessEvents(hostId, range, 20, true, refreshKey)
   const events = Array.isArray(data?.events) ? data.events : []
 
   return (

@@ -27,7 +27,7 @@ function SortHeader({ label, sortKey, sort, onSort }) {
           aria-hidden="true"
           className={active ? 'text-emerald-400' : 'text-gray-600'}
         >
-          {active ? (sort.direction === 'asc' ? 'Ã¢Â–Â²' : 'Ã¢Â–Â¼') : 'Ã¢Â†Â•'}
+          {active ? (sort.direction === 'asc' ? '\u25b2' : '\u25bc') : '\u2195'}
         </span>
       </button>
     </th>
@@ -107,7 +107,7 @@ function Detail({ label, value, wide = false }) {
   return (
     <div className={wide ? 'col-span-full' : ''}>
       <dt className="text-xs text-gray-500">{label}</dt>
-      <dd className="text-sm text-gray-200 break-all">{value ?? 'Ã¢Â€Â”'}</dd>
+      <dd className="text-sm text-gray-200 break-all">{value ?? '\u2014'}</dd>
     </div>
   )
 }
@@ -255,10 +255,17 @@ function ProcessHistory({ data, loading, error, range, onRangeChange }) {
     </section>
   )
 }
-function ProcessRow({ process, maxMemory, highlight, expanded, onToggle, indent, pidLabel, hostId, sparkline }) {
+function ProcessRow({ process, maxMemory, highlight, expanded, onToggle, indent, pidLabel, hostId, sparkline, refreshKey }) {
   const [historyRange, setHistoryRange] = useState('1h')
   const { data: historyData, error: historyError, loading: historyLoading } =
-    useHostProcessHistory(hostId, process.pid, historyRange, expanded, process.started_at)
+    useHostProcessHistory(
+      hostId,
+      process.pid,
+      historyRange,
+      expanded,
+      process.started_at,
+      refreshKey
+    )
   const state = getProcessState(process)
 
   return (
@@ -362,9 +369,16 @@ export default function ProcessTable({
   cpuLabel,
   highlightPid,
   hostId,
+  trendRange = '1h',
+  refreshKey = null,
 }) {
   const [expanded, setExpanded] = useState(() => new Set())
-  const { data: sparklineData } = useHostProcessSparklines(hostId, rows.length > 0)
+  const { data: sparklineData } = useHostProcessSparklines(
+    hostId,
+    rows.length > 0,
+    trendRange,
+    refreshKey
+  )
   const sparklineByPid = new Map((sparklineData?.sparklines ?? []).map((item) => [String(item.pid), item]))
 
   // Only a trend of this very process, not of an earlier one with its PID.
@@ -411,6 +425,7 @@ export default function ProcessTable({
               process={process}
               hostId={hostId}
               sparkline={sparklineFor(process)}
+              refreshKey={refreshKey}
               maxMemory={maxMemory}
               highlight={process.pid === highlightPid}
               expanded={expanded.has(`pid:${getProcessKey(process)}`)}
@@ -440,7 +455,7 @@ export default function ProcessTable({
                     text={`${group.memory ?? 0} MB`}
                     percent={((group.memory ?? 0) / maxMemory) * 100}
                   />
-                  <td className="p-4 text-gray-500">Ã¢Â€Â”</td>
+                  <td className="p-4 text-gray-500">{'\u2014'}</td>
                 </tr>
 
                 {open &&
@@ -452,6 +467,7 @@ export default function ProcessTable({
                       process={process}
               hostId={hostId}
               sparkline={sparklineFor(process)}
+              refreshKey={refreshKey}
               maxMemory={maxMemory}
                       expanded={expanded.has(`pid:${getProcessKey(process)}`)}
                       onToggle={() => toggle(`pid:${getProcessKey(process)}`)}

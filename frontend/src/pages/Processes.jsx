@@ -28,6 +28,12 @@ const CLOCK_INTERVAL_MS = 10000
 // Stable reference, so "no processes yet" doesn't change on every render
 const NO_PROCESSES = []
 
+const TREND_RANGES = [
+  { value: '1h', label: 'Last hour' },
+  { value: '6h', label: 'Last 6 hours' },
+  { value: '24h', label: 'Last 24 hours' },
+]
+
 const SORT_OPTIONS = [
   { key: 'cpu', label: 'Sort by CPU' },
   { key: 'memory', label: 'Sort by Memory' },
@@ -79,6 +85,7 @@ export default function Processes() {
   const { data, error, loading: fetching, live } = useHostProcesses(activeHostId)
 
   const [search, setSearch] = useState('')
+  const [trendRange, setTrendRange] = useState('1h')
   const [view, setView] = useState(loadView)
   const [, setClock] = useState(0)
 
@@ -303,7 +310,7 @@ export default function Processes() {
         />
       </div>
 
-      <ProcessActivityFeed hostId={activeHostId} />
+      <ProcessActivityFeed hostId={activeHostId} refreshKey={data?.collected_at ?? null} />
 
       {/* CONTROLS */}
       <div className="grid md:grid-cols-5 gap-4 mb-8">
@@ -389,6 +396,8 @@ export default function Processes() {
             cpuLabel={cpuCores ? 'CPU (% of host)' : 'CPU %'}
             highlightPid={highestCpuPid}
             hostId={activeHostId}
+            trendRange={trendRange}
+            refreshKey={data?.collected_at ?? null}
           />
         </div>
 
@@ -402,6 +411,22 @@ export default function Processes() {
                     totalKnown ? ` (host has ${totalCount} processes)` : ''
                   }`}
           </span>
+
+          <label className="flex items-center gap-2">
+            Trend range
+            <select
+              aria-label="Trend range"
+              value={trendRange}
+              onChange={(event) => setTrendRange(event.target.value)}
+              className="rounded border border-[#3a3a3a] bg-[#202020] px-2 py-1 text-gray-200"
+            >
+              {TREND_RANGES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <span>
             {live

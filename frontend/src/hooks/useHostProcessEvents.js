@@ -1,14 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../utils/apiFetch'
 import { API_BASE_URL } from '../config/api'
 
-export default function useHostProcessEvents(hostId, range = '24h', limit = 20, enabled = true) {
+// `refreshKey` changes when new data may be available; the list is then reloaded
+// quietly, without clearing what is shown.
+export default function useHostProcessEvents(
+  hostId,
+  range = '24h',
+  limit = 20,
+  enabled = true,
+  refreshKey = null
+) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
+  const scopeRef = useRef(null)
 
   useEffect(() => {
     if (hostId == null || !enabled) {
+      scopeRef.current = null
       setData(null)
       setError(null)
       setLoading(false)
@@ -19,9 +29,15 @@ export default function useHostProcessEvents(hostId, range = '24h', limit = 20, 
     let active = true
     const params = new URLSearchParams({ range, limit: String(limit) })
 
-    setData(null)
+    const scope = `${hostId}:${range}:${limit}`
+
+    if (scopeRef.current !== scope) {
+      setData(null)
+      setLoading(true)
+    }
+
+    scopeRef.current = scope
     setError(null)
-    setLoading(true)
 
     async function loadEvents() {
       try {
@@ -49,7 +65,7 @@ export default function useHostProcessEvents(hostId, range = '24h', limit = 20, 
       active = false
       controller.abort()
     }
-  }, [hostId, range, limit, enabled])
+  }, [hostId, range, limit, enabled, refreshKey])
 
   return { data, error, loading }
 }

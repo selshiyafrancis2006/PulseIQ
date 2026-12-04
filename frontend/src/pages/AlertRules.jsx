@@ -18,8 +18,7 @@ import {
   deleteAlertRule,
   getProcessRules,
   createProcessRule,
-  updateProcessRule,
-  deleteProcessRule
+  updateProcessRule
 } from '../services/alert.service';
 
 export default function AlertRules() {
@@ -41,35 +40,47 @@ export default function AlertRules() {
   const { hosts, error: hostsError } = useHosts();
 
   useEffect(() => {
+    let active = true;
+
+    async function fetchRules() {
+      const [alertResult, processResult] = await Promise.allSettled([
+        getAlertRules(),
+        getProcessRules()
+      ]);
+
+      if (!active) return;
+
+      applyRules(alertResult, processResult);
+    }
+
+    function applyRules(alertResult, processResult) {
+      if (alertResult.status === "fulfilled") {
+        setAlertRules(alertResult.value);
+        setPageError("");
+      } else {
+        console.error('Failed to fetch alert rules:', alertResult.reason);
+        setPageError(alertResult.reason?.message || 'Failed to load alert rules.');
+      }
+
+      if (processResult.status === "fulfilled") {
+        setProcessRules(processResult.value);
+        setProcessError("");
+      } else {
+        console.error('Failed to fetch watched process rules:', processResult.reason);
+        setProcessError(
+          processResult.reason?.message || 'Failed to load watched process rules.'
+        );
+      }
+
+      setLoading(false);
+      }
+
     fetchRules();
+
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const fetchRules = async () => {
-    const [alertResult, processResult] = await Promise.allSettled([
-      getAlertRules(),
-      getProcessRules()
-    ]);
-
-    if (alertResult.status === "fulfilled") {
-      setAlertRules(alertResult.value);
-      setPageError("");
-    } else {
-      console.error('Failed to fetch alert rules:', alertResult.reason);
-      setPageError(alertResult.reason?.message || 'Failed to load alert rules.');
-    }
-
-    if (processResult.status === "fulfilled") {
-      setProcessRules(processResult.value);
-      setProcessError("");
-    } else {
-      console.error('Failed to fetch watched process rules:', processResult.reason);
-      setProcessError(
-        processResult.reason?.message || 'Failed to load watched process rules.'
-      );
-    }
-
-    setLoading(false);
-  };
 
   const handleCreateRule = async (payload) => {
     const created = await createAlertRule(payload);
@@ -116,14 +127,6 @@ export default function AlertRules() {
     );
 
     setEditingProcessRuleId(null);
-    setProcessError("");
-  };
-
-  const handleDeleteProcessRule = async (id) => {
-    await deleteProcessRule(id);
-    setProcessRules((prev) =>
-      prev.filter((rule) => Number(rule.id) !== Number(id))
-    );
     setProcessError("");
   };
 

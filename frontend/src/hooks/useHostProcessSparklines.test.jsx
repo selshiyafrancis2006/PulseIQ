@@ -44,7 +44,7 @@ describe('useHostProcessSparklines', () => {
 
     expect(apiFetch).toHaveBeenCalledTimes(1)
     expect(apiFetch.mock.calls[0][0]).toMatch(
-      /\/api\/hosts\/1\/processes\/sparklines$/
+      /\/api\/hosts\/1\/processes\/sparklines\?range=1h$/
     )
     expect(result.current.data).toEqual(sparklinesResponse)
     expect(result.current.error).toBeNull()
@@ -67,7 +67,7 @@ describe('useHostProcessSparklines', () => {
     })
 
     expect(apiFetch.mock.calls[1][0]).toMatch(
-      /\/api\/hosts\/2\/processes\/sparklines$/
+      /\/api\/hosts\/2\/processes\/sparklines\?range=1h$/
     )
   })
 
@@ -114,5 +114,45 @@ describe('useHostProcessSparklines', () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
 
     expect(apiFetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  test('asks for the chosen range and starts over when it changes', async () => {
+    respondWith()
+
+    const { result, rerender } = renderHook(
+      ({ range }) => useHostProcessSparklines(1, true, range),
+      { initialProps: { range: '6h' } }
+    )
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    expect(apiFetch.mock.calls[0][0]).toMatch(/sparklines\?range=6h$/)
+
+    rerender({ range: '24h' })
+
+    expect(result.current.data).toBeNull()
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
+
+    expect(apiFetch.mock.calls[1][0]).toMatch(/sparklines\?range=24h$/)
+  })
+
+  test('reloads quietly when the refresh key changes', async () => {
+    respondWith()
+
+    const { result, rerender } = renderHook(
+      ({ refreshKey }) => useHostProcessSparklines(1, true, '1h', refreshKey),
+      { initialProps: { refreshKey: 'a' } }
+    )
+
+    await waitFor(() => expect(result.current.data).toEqual(sparklinesResponse))
+
+    rerender({ refreshKey: 'b' })
+
+    // the old trends stay until the new ones arrive
+    expect(result.current.data).toEqual(sparklinesResponse)
+    expect(result.current.loading).toBe(false)
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
   })
 })

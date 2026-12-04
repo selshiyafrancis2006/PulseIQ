@@ -76,12 +76,12 @@ describe('ProcessActivityFeed', () => {
 
   test('changes the requested event range', () => {
     render(<ProcessActivityFeed hostId={7} />)
-    expect(useHostProcessEvents).toHaveBeenLastCalledWith(7, '24h', 20)
+    expect(useHostProcessEvents).toHaveBeenLastCalledWith(7, '24h', 20, true, null)
 
     fireEvent.change(screen.getByLabelText('Process activity range'), {
       target: { value: '6h' },
     })
 
-    expect(useHostProcessEvents).toHaveBeenLastCalledWith(7, '6h', 20)
+    expect(useHostProcessEvents).toHaveBeenLastCalledWith(7, '6h', 20, true, null)
   })
 })

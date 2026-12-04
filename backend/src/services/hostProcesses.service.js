@@ -577,7 +577,21 @@ async function getHostProcessEvents(hostId, userId, range = '24h', limit = 100) 
 
     return { host_id: hostId, range, events: result.rows };
 }
-async function getHostProcessSparklines(hostId, userId) {
+// Each sparkline covers its whole range with at most 30 averaged points, so a
+// 6 hour trend really spans 6 hours however often the agent reports.
+const SPARKLINE_RANGES = {
+    '1h': { seconds: 3600, bucket: 120 },
+    '6h': { seconds: 21600, bucket: 720 },
+    '24h': { seconds: 86400, bucket: 2880 }
+};
+
+async function getHostProcessSparklines(hostId, userId, range = '1h') {
+    const settings = SPARKLINE_RANGES[range];
+
+    if (!settings) {
+        throw new Error('Invalid process sparkline range');
+    }
+
     const host = await pool.query(
         'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
         [hostId, userId]
@@ -599,17 +613,12 @@ async function getHostProcessSparklines(hostId, userId) {
                 FIRST_VALUE(started_at) OVER latest AS current_start
             FROM host_process_samples
             WHERE host_id = $1
-              AND collected_at >= NOW() - INTERVAL '1 hour'
+              AND collected_at >= NOW() - ($2::INTEGER * INTERVAL '1 second')
               AND collected_at <= NOW()
             WINDOW latest AS (PARTITION BY pid ORDER BY collected_at DESC)
         ),
-        ranked AS (
-            SELECT
-                *,
-                ROW_NUMBER() OVER (
-                    PARTITION BY pid
-                    ORDER BY collected_at DESC
-                ) AS sample_rank
+        matching AS (
+            SELECT *
             FROM recent
             WHERE CASE
                 WHEN current_start IS NULL
@@ -618,6 +627,19 @@ async function getHostProcessSparklines(hostId, userId) {
                     current_start - INTERVAL '2 seconds'
                     AND current_start + INTERVAL '2 seconds'
             END
+        ),
+        bucketed AS (
+            SELECT
+                pid,
+                current_name,
+                current_start,
+                to_timestamp(
+                    floor(extract(epoch FROM collected_at) / $3::INTEGER) * $3::INTEGER
+                ) AS bucket_start,
+                AVG(cpu)::DOUBLE PRECISION AS cpu,
+                AVG(memory_mb)::DOUBLE PRECISION AS memory_mb
+            FROM matching
+            GROUP BY pid, current_name, current_start, bucket_start
         )
         SELECT
             pid,
@@ -625,22 +647,21 @@ async function getHostProcessSparklines(hostId, userId) {
             MAX(current_start) AS started_at,
             json_agg(
                 json_build_object(
-                    'timestamp', collected_at,
+                    'timestamp', bucket_start,
                     'cpu', cpu,
                     'memory', memory_mb
                 )
-                ORDER BY collected_at ASC
+                ORDER BY bucket_start ASC
             ) AS samples
-        FROM ranked
-        WHERE sample_rank <= 12
+        FROM bucketed
         GROUP BY pid
         ORDER BY pid ASC`,
-        [hostId]
+        [hostId, settings.seconds, settings.bucket]
     );
 
     return {
         host_id: hostId,
-        range: '1h',
+        range,
         sparklines: result.rows
     };
 }

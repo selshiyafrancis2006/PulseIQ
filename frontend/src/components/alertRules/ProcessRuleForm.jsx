@@ -96,21 +96,28 @@ export default function ProcessRuleForm({
           {rule ? "Edit Watched Process Rule" : "Create Watched Process Rule"}
         </h2>
         <p className="text-sm text-gray-400 mt-1">
-          Alert when a process exceeds or falls below a resource threshold.
+          Alert when a process on a host crosses a CPU or memory threshold for several reports in a row.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="block text-sm text-gray-300">
-          Process name
-          <input
-            value={processName}
-            onChange={(event) => setProcessName(event.target.value)}
-            placeholder="e.g. chrome.exe, node"
-            maxLength={255}
-            className={`${inputClass} mt-2`}
-          />
-        </label>
+        <div>
+          <label className="block text-sm text-gray-300">
+            Process name
+            <input
+              value={processName}
+              onChange={(event) => setProcessName(event.target.value)}
+              placeholder="e.g. chrome.exe, node"
+              maxLength={255}
+              aria-describedby="process-name-hint"
+              className={`${inputClass} mt-2`}
+            />
+          </label>
+          <p id="process-name-hint" className="mt-1 text-xs text-gray-500">
+            Matches the full process name, ignoring upper and lower case. Enter
+            one name per rule.
+          </p>
+        </div>
 
         <label className="block text-sm text-gray-300">
           Resource metric
@@ -163,7 +170,9 @@ export default function ProcessRuleForm({
             className={`${inputClass} mt-2`}
           />
           <span className="block mt-1 text-xs text-gray-500">
-            At 5-second collection intervals, 2 samples represent about 10 seconds.
+            One sample is one process report from the host's agent, every 30
+            seconds by default (PROCESS_INTERVAL_MS). With the default, 2
+            samples is about 1 minute.
           </span>
         </label>
 

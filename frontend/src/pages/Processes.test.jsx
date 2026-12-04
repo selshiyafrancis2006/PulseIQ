@@ -588,7 +588,7 @@ describe('Processes page', () => {
 
       await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2))
       expect(apiFetch.mock.calls[1][0]).toMatch(
-        /\/api\/hosts\/1\/processes\/sparklines$/
+        /\/api\/hosts\/1\/processes\/sparklines\?range=1h$/
       )
     })
   })

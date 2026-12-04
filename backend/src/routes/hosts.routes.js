@@ -130,7 +130,15 @@ router.get('/:id/processes/sparklines', async (req, res) => {
             return res.status(404).json({ error: 'Host not found' });
         }
 
-        const result = await getHostProcessSparklines(id, req.user.id);
+        const range = req.query.range ?? '1h';
+
+        if (typeof range !== 'string' || !['1h', '6h', '24h'].includes(range)) {
+            return res.status(400).json({
+                error: 'Invalid range. Use 1h, 6h, or 24h'
+            });
+        }
+
+        const result = await getHostProcessSparklines(id, req.user.id, range);
 
         if (!result) {
             return res.status(404).json({ error: 'Host not found' });

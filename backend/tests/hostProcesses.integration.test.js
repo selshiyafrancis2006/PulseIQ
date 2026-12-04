@@ -45,9 +45,9 @@ const readProcessHistory = (id, query = '', user = owner) =>
     request(app)
         .get(`/api/hosts/${id}/processes/history${query}`)
         .set(authHeader(user.token));
-const readProcessSparklines = (id, user = owner) =>
+const readProcessSparklines = (id, user = owner, query = '') =>
     request(app)
-        .get(`/api/hosts/${id}/processes/sparklines`)
+        .get(`/api/hosts/${id}/processes/sparklines${query}`)
         .set(authHeader(user.token));
 beforeAll(async () => {
     await resetDb();
@@ -527,7 +527,7 @@ describe('GET /api/hosts/:id/processes', () => {
 });
 
 describe('GET /api/hosts/:id/processes/sparklines', () => {
-    test('returns at most 12 recent chronological samples per PID', async () => {
+    test('covers the whole hour with averaged, chronological points per PID', async () => {
         const host = await registerHost(owner, 'sparkline-host');
 
         await pool.query(
@@ -560,15 +560,43 @@ describe('GET /api/hosts/:id/processes/sparklines', () => {
 
         const worker = res.body.sparklines.find((item) => item.pid === '101' || item.pid === 101);
         expect(worker).toBeDefined();
-        expect(worker.samples).toHaveLength(12);
-        expect(worker.samples.map((sample) => sample.cpu)).toEqual(
-            Array.from({ length: 12 }, (_, index) => index + 4)
-        );
+        // 15 samples a minute apart, averaged into 2 minute points: the whole
+        // span is kept, not just the newest 12 samples.
+        expect(worker.samples.length).toBeGreaterThanOrEqual(8);
+        expect(worker.samples.length).toBeLessThanOrEqual(9);
+        expect(worker.samples[0].cpu).toBeLessThanOrEqual(2);
+        expect(worker.samples[worker.samples.length - 1].cpu).toBeGreaterThanOrEqual(14);
 
         const timestamps = worker.samples.map(
             (sample) => new Date(sample.timestamp).getTime()
         );
         expect(timestamps).toEqual([...timestamps].sort((a, b) => a - b));
+    });
+
+    test('reaches back across a longer range and rejects unknown ranges', async () => {
+        const host = await registerHost(owner, 'sparkline-range-host');
+
+        await pool.query(
+            `INSERT INTO host_process_samples
+                (host_id, collected_at, pid, name, cpu, memory_mb)
+             VALUES
+                ($1, NOW() - INTERVAL '5 hours', 303, 'batch', 10, 100),
+                ($1, NOW() - INTERVAL '10 minutes', 303, 'batch', 20, 110)`,
+            [host.id]
+        );
+
+        const hour = await readProcessSparklines(host.id);
+        expect(hour.body.sparklines[0].samples).toHaveLength(1);
+
+        const sixHours = await readProcessSparklines(host.id, owner, '?range=6h');
+
+        expect(sixHours.status).toBe(200);
+        expect(sixHours.body.range).toBe('6h');
+        expect(sixHours.body.sparklines[0].samples).toHaveLength(2);
+
+        const invalid = await readProcessSparklines(host.id, owner, '?range=7d');
+
+        expect(invalid.status).toBe(400);
     });
 
     test('returns an empty sparkline list when no recent samples exist', async () => {
@@ -760,8 +788,8 @@ describe('GET /api/hosts/:id/processes/history', () => {
                 (host_id, collected_at, pid, name, cpu, memory_mb, started_at)
              VALUES
                 ($1, NOW() - INTERVAL '20 minutes', 505, 'old', 90, 900, '2026-12-01T00:00:00Z'),
-                ($1, NOW() - INTERVAL '2 minutes', 505, 'new', 5, 50, '2026-12-02T00:00:00Z'),
-                ($1, NOW() - INTERVAL '1 minute', 505, 'new', 6, 60, '2026-12-02T00:00:01Z')`,
+                ($1, NOW() - INTERVAL '12 minutes', 505, 'new', 5, 50, '2026-12-02T00:00:00Z'),
+                ($1, NOW() - INTERVAL '6 minutes', 505, 'new', 6, 60, '2026-12-02T00:00:01Z')`,
             [host.id]
         );
 
