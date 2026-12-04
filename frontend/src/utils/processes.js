@@ -180,3 +180,80 @@ export function saveView(view) {
     // the choice is simply not remembered
   }
 }
+
+// ----- history chart -----
+
+// A gap is a stretch with no recorded data: the time between two points is more
+// than this many times the usual step between them.
+export const GAP_FACTOR = 2.5
+export const DEFAULT_SAMPLE_STEP_S = 30
+const HOURLY_STEP_S = 3600
+
+function medianStep(times) {
+  const deltas = []
+
+  for (let i = 1; i < times.length; i += 1) {
+    const delta = (times[i] - times[i - 1]) / 1000
+
+    if (delta > 0) deltas.push(delta)
+  }
+
+  if (deltas.length === 0) return DEFAULT_SAMPLE_STEP_S
+
+  deltas.sort((a, b) => a - b)
+
+  return deltas[Math.floor(deltas.length / 2)]
+}
+
+// Turns history samples into points placed by time and into unbroken runs.
+// A new run starts wherever data is missing, so the chart can leave that
+// stretch empty instead of joining the two sides with a straight line.
+//
+// `bucketSeconds` is the history response's `bucket_seconds` (0 = raw samples).
+// Hourly rollup points (7-day view) are one hour apart; the rest are
+// `bucketSeconds` apart, or as far apart as the agent reports when raw.
+export function buildHistorySeries(samples, field, bucketSeconds = 0) {
+  const points = (Array.isArray(samples) ? samples : [])
+    .map((sample) => {
+      const time = new Date(sample.timestamp).getTime()
+      const value = Number(sample[field])
+
+      return {
+        sample,
+        time,
+        value: Number.isFinite(value) ? value : 0,
+        hourly: sample.source === 'hourly',
+      }
+    })
+    .filter((point) => Number.isFinite(point.time))
+    .sort((a, b) => a.time - b.time)
+
+  if (points.length === 0) return { points, segments: [], start: 0, end: 0 }
+
+  const rawStep =
+    bucketSeconds > 0
+      ? bucketSeconds
+      : medianStep(points.filter((point) => !point.hourly).map((point) => point.time))
+  const stepOf = (point) => (point.hourly ? HOURLY_STEP_S : rawStep)
+
+  const segments = [[points[0]]]
+
+  for (let i = 1; i < points.length; i += 1) {
+    const previous = points[i - 1]
+    const point = points[i]
+    const step = Math.max(stepOf(previous), stepOf(point))
+
+    if ((point.time - previous.time) / 1000 > step * GAP_FACTOR) {
+      segments.push([point])
+    } else {
+      segments[segments.length - 1].push(point)
+    }
+  }
+
+  return {
+    points,
+    segments,
+    start: points[0].time,
+    end: points[points.length - 1].time,
+  }
+}

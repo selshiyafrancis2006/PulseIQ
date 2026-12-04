@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   STATE_META,
   ariaSortFor,
+  buildHistorySeries,
   getProcessKey,
   getProcessState,
   isSameInstance,
@@ -113,23 +114,27 @@ function Detail({ label, value, wide = false }) {
 }
 
 
-function HistoryChart({ samples, field, label, unit, stroke }) {
+function HistoryChart({ samples, field, label, unit, stroke, bucketSeconds = 0 }) {
   const width = 520
   const height = 110
   const padding = 8
-  const values = samples.map((sample) => {
-    const value = Number(sample[field])
-    return Number.isFinite(value) ? value : 0
-  })
+  const { points, segments, start, end } = buildHistorySeries(samples, field, bucketSeconds)
+
+  if (points.length === 0) return null
+
+  const values = points.map((point) => point.value)
   const max = Math.max(...values, 1)
   const min = Math.min(...values, 0)
   const spread = max - min || 1
+  const span = end - start
 
-  const points = values.map((value, index) => {
-    const x = padding + (index / Math.max(values.length - 1, 1)) * (width - padding * 2)
-    const y = height - padding - ((value - min) / spread) * (height - padding * 2)
-    return `${x},${y}`
-  }).join(' ')
+  // Placed by time, so a day with many points is not wider than a day with few
+  const xOf = (point) =>
+    span === 0
+      ? width / 2
+      : padding + ((point.time - start) / span) * (width - padding * 2)
+  const yOf = (point) =>
+    height - padding - ((point.value - min) / spread) * (height - padding * 2)
 
   const latest = values[values.length - 1]
 
@@ -156,32 +161,43 @@ function HistoryChart({ samples, field, label, unit, stroke }) {
           stroke="#3a3a3a"
           strokeWidth="1"
         />
-        <polyline
-          points={points}
-          fill="none"
-          stroke={stroke}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {values.map((value, index) => {
-          const sample = samples[index]
-          const x = padding + (index / Math.max(values.length - 1, 1)) * (width - padding * 2)
-          const y = height - padding - ((value - min) / spread) * (height - padding * 2)
-
-          return (
-            <circle key={`${sample.timestamp}-${index}`} cx={x} cy={y} r="2.5" fill={stroke}>
-              <title>
-                {new Date(sample.timestamp).toLocaleString()}: {value.toFixed(2)} {unit}
-              </title>
-            </circle>
-          )
-        })}
+        {segments
+          .filter((segment) => segment.length > 1)
+          .map((segment) => (
+            <polyline
+              key={segment[0].time}
+              data-testid="history-line"
+              points={segment.map((point) => `${xOf(point)},${yOf(point)}`).join(' ')}
+              fill="none"
+              stroke={stroke}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        {points.map((point, index) => (
+          <circle
+            key={`${point.sample.timestamp}-${index}`}
+            cx={xOf(point)}
+            cy={yOf(point)}
+            r="2.5"
+            fill={stroke}
+          >
+            <title>
+              {new Date(point.time).toLocaleString()}: {point.value.toFixed(2)} {unit}
+            </title>
+          </circle>
+        ))}
       </svg>
       <div className="flex justify-between text-[10px] text-gray-500">
-        <span>{new Date(samples[0].timestamp).toLocaleString()}</span>
-        <span>{new Date(samples[samples.length - 1].timestamp).toLocaleString()}</span>
+        <span>{new Date(start).toLocaleString()}</span>
+        <span>{new Date(end).toLocaleString()}</span>
       </div>
+      {segments.length > 1 && (
+        <p className="mt-1 text-[10px] text-gray-500">
+          Breaks in the line are periods with no recorded data.
+        </p>
+      )}
     </div>
   )
 }
@@ -242,6 +258,7 @@ function ProcessHistory({ data, loading, error, range, onRangeChange }) {
             label="CPU usage"
             unit="%"
             stroke="#34d399"
+            bucketSeconds={data?.bucket_seconds ?? 0}
           />
           <HistoryChart
             samples={samples}
@@ -249,6 +266,7 @@ function ProcessHistory({ data, loading, error, range, onRangeChange }) {
             label="Memory usage"
             unit="MB"
             stroke="#60a5fa"
+            bucketSeconds={data?.bucket_seconds ?? 0}
           />
         </div>
       )}

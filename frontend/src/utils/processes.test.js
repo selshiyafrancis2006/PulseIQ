@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  buildHistorySeries,
   DEFAULT_REPORT_INTERVAL_MS,
   DEFAULT_VIEW,
   VIEW_STORAGE_KEY,
@@ -143,5 +144,66 @@ describe('polling and the saved view', () => {
     localStorage.setItem(VIEW_STORAGE_KEY, 'not json')
     expect(loadView()).toEqual(DEFAULT_VIEW)
     localStorage.clear()
+  })
+})
+
+describe('buildHistorySeries', () => {
+  const at = (seconds, extra = {}) => ({
+    timestamp: new Date(Date.UTC(2026, 11, 3, 0, 0, 0) + seconds * 1000).toISOString(),
+    cpu: 1,
+    ...extra,
+  })
+
+  test('keeps one run when samples arrive at the usual pace', () => {
+    const series = buildHistorySeries([at(0), at(30), at(60), at(90)], 'cpu')
+
+    expect(series.segments).toHaveLength(1)
+    expect(series.segments[0]).toHaveLength(4)
+  })
+
+  test('starts a new run where data is missing', () => {
+    const series = buildHistorySeries(
+      [at(0), at(30), at(60), at(3600), at(3630)],
+      'cpu'
+    )
+
+    expect(series.segments.map((run) => run.length)).toEqual([3, 2])
+  })
+
+  test('puts points by time, not by their order', () => {
+    const series = buildHistorySeries([at(0), at(30), at(60), at(86400)], 'cpu', 300)
+    const [first, second, third, last] = series.points.map((point) => point.time)
+
+    expect(second - first).toBe(30000)
+    expect(third - second).toBe(30000)
+    expect(last - third).toBe(86340000)
+  })
+
+  test('judges hourly rollups against an hour, not the raw step', () => {
+    const hourly = (seconds) => at(seconds, { source: 'hourly' })
+    const series = buildHistorySeries(
+      [hourly(0), hourly(3600), hourly(7200), at(10800, { source: 'raw' }), at(11100, { source: 'raw' })],
+      'cpu',
+      300
+    )
+
+    expect(series.segments).toHaveLength(1)
+  })
+
+  test('sorts samples and ignores ones without a valid time', () => {
+    const series = buildHistorySeries(
+      [at(60), { timestamp: 'nope', cpu: 5 }, at(0)],
+      'cpu'
+    )
+
+    expect(series.points.map((point) => point.time)).toEqual([
+      Date.parse(at(0).timestamp),
+      Date.parse(at(60).timestamp),
+    ])
+  })
+
+  test('returns nothing for no samples', () => {
+    expect(buildHistorySeries([], 'cpu').segments).toEqual([])
+    expect(buildHistorySeries(undefined, 'cpu').points).toEqual([])
   })
 })

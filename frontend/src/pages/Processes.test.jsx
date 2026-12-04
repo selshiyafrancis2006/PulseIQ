@@ -655,6 +655,38 @@ describe('Processes page', () => {
       expect(screen.getByLabelText('Process history range')).toHaveValue('6h')
     })
 
+    test('breaks the history line where no data was recorded', async () => {
+      const withGap = [
+        { timestamp: '2026-12-03T08:00:00.000Z', cpu: 10, memory: 100 },
+        { timestamp: '2026-12-03T08:00:30.000Z', cpu: 11, memory: 101 },
+        { timestamp: '2026-12-03T10:00:00.000Z', cpu: 12, memory: 102 },
+        { timestamp: '2026-12-03T10:00:30.000Z', cpu: 13, memory: 103 },
+      ]
+
+      apiFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: vi.fn().mockResolvedValue(snapshot({
+            processes: [
+              { pid: 11, name: 'nginx', cpu: 5, memory: 120, status: 'running' },
+            ],
+          })),
+        })
+        .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue({ sparklines: [] }) })
+        .mockResolvedValueOnce(historyResponse(withGap))
+
+      render(<Processes />)
+      await openNginx()
+
+      await screen.findByRole('img', { name: 'CPU usage trend' })
+
+      // two runs for CPU and two for memory, not one line across the gap
+      expect(screen.getAllByTestId('history-line')).toHaveLength(4)
+      expect(
+        screen.getAllByText('Breaks in the line are periods with no recorded data.')
+      ).toHaveLength(2)
+    })
+
     test('shows an empty state when no history samples exist', async () => {
       apiFetch
         .mockResolvedValueOnce({
