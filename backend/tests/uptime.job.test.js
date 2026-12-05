@@ -281,6 +281,11 @@ describe('uptime scheduler', () => {
             expect.stringMatching(/WITH due AS/i),
             [1]
         );
+
+        // Resolve every remaining deferred check so its lease timer
+        // is cleared and its claim-release cleanup can finish.
+        pendingChecks.forEach((resolve) => resolve({}));
+        await new Promise((resolve) => setImmediate(resolve));
     });
 
     test('runs monitors with no previous check result when claimed', async () => {
