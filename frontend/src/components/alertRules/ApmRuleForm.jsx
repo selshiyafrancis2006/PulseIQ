@@ -15,14 +15,32 @@ const DEFAULTS = {
   window_minutes: "5",
   duration: "1",
   min_requests: "20",
+  severity: "warning",
+  is_active: true,
 };
+
+function formFromRule(rule) {
+  if (!rule) return DEFAULTS;
+
+  return Object.fromEntries(
+    Object.entries(DEFAULTS).map(([field, fallback]) => {
+      if (field === "is_active") return [field, rule.is_active ?? fallback];
+
+      const value = rule[field];
+      // An empty host, service or route means "all of them".
+      if (value === null) return [field, ""];
+
+      return [field, value === undefined ? fallback : String(value)];
+    })
+  );
+}
 
 const inputClass =
   "w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-lg px-3 py-2 " +
   "outline-none focus:border-emerald-400";
 
-export default function ApmRuleForm({ onCreated, onCancel }) {
-  const [form, setForm] = useState(DEFAULTS);
+export default function ApmRuleForm({ rule = null, onCreated, onSave, onCancel }) {
+  const [form, setForm] = useState(() => formFromRule(rule));
   const [hosts, setHosts] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -63,17 +81,30 @@ export default function ApmRuleForm({ onCreated, onCancel }) {
         window_minutes: Number(form.window_minutes),
         duration: Number(form.duration),
         min_requests: Number(form.min_requests),
+        severity: form.severity,
+        is_active: form.is_active,
       };
 
       if (!isDrop) payload.operator = form.operator;
+
+      if (rule) {
+        // Send empty fields as null so an edit can clear them.
+        await onSave({
+          ...payload,
+          host_id: form.host_id ? Number(form.host_id) : null,
+          service_name: form.service_name.trim() || null,
+          route: form.route.trim() || null,
+        });
+        return;
+      }
+
       if (form.host_id) payload.host_id = Number(form.host_id);
       if (form.service_name.trim()) payload.service_name = form.service_name.trim();
       if (form.route.trim()) payload.route = form.route.trim();
 
-      const rule = await createAlertRule(payload);
-      onCreated(rule);
+      onCreated(await createAlertRule(payload));
     } catch (err) {
-      setError(err.message || "Failed to create alert rule");
+      setError(err.message || "Failed to save alert rule");
     } finally {
       setSaving(false);
     }
@@ -82,10 +113,12 @@ export default function ApmRuleForm({ onCreated, onCancel }) {
   return (
     <form
       onSubmit={submit}
-      aria-label="New APM alert rule"
+      aria-label={rule ? "Edit APM alert rule" : "New APM alert rule"}
       className="bg-[#161616] border border-[#2a2a2a] rounded-xl p-5 mb-6"
     >
-      <h2 className="text-lg font-semibold mb-4">New APM alert rule</h2>
+      <h2 className="text-lg font-semibold mb-4">
+        {rule ? "Edit APM alert rule" : "New APM alert rule"}
+      </h2>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <label className="text-sm text-gray-400">
@@ -203,6 +236,30 @@ export default function ApmRuleForm({ onCreated, onCancel }) {
         </label>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-end gap-6">
+        <label className="text-sm text-gray-400">
+          Severity
+          <select
+            className={inputClass}
+            value={form.severity}
+            onChange={(e) => update("severity", e.target.value)}
+          >
+            <option value="warning">Warning</option>
+            <option value="critical">Critical</option>
+          </select>
+        </label>
+
+        <label className="flex items-center gap-3 pb-2 text-sm text-gray-300">
+          <input
+            type="checkbox"
+            checked={form.is_active}
+            onChange={(e) => update("is_active", e.target.checked)}
+            className="accent-emerald-500"
+          />
+          Enable this rule
+        </label>
+      </div>
+
       <p className="text-xs text-gray-500 mt-3">
         Rules are checked every minute. Windows with fewer requests than the
         minimum are skipped so quiet routes do not trigger alerts.
@@ -220,7 +277,7 @@ export default function ApmRuleForm({ onCreated, onCancel }) {
           disabled={saving}
           className="px-5 py-2 rounded-lg text-sm font-semibold bg-emerald-900 text-emerald-300 hover:bg-emerald-800 disabled:opacity-50"
         >
-          {saving ? "Creating..." : "Create rule"}
+          {saving ? "Saving..." : rule ? "Save changes" : "Create rule"}
         </button>
         <button
           type="button"

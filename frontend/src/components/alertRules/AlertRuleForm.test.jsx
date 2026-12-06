@@ -34,6 +34,7 @@ describe('AlertRuleForm', () => {
       operator: '>',
       threshold: 80,
       duration: 1,
+      severity: 'warning',
       is_active: true,
       host_id: null,
     });
@@ -79,6 +80,7 @@ describe('AlertRuleForm', () => {
       operator: '>',
       threshold: 85,
       duration: 3,
+      severity: 'warning',
       is_active: true,
       host_id: 2,
     });
@@ -203,6 +205,17 @@ describe('AlertRuleForm', () => {
     );
 
     expect(values).toEqual(['>', '<', '>=', '<=']);
+  });
+
+  it('does not offer APM metrics', () => {
+    render(<AlertRuleForm hosts={hosts} onSave={vi.fn()} onCancel={vi.fn()} />);
+
+    const values = Array.from(screen.getByLabelText('Metric').options).map(
+      (option) => option.value
+    );
+
+    expect(values).toContain('cpu_usage');
+    expect(values.filter((value) => value.startsWith('apm_'))).toEqual([]);
   });
 
   it('loads existing rule values when editing', () => {

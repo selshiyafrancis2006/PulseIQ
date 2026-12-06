@@ -1,90 +1,29 @@
-export default function AlertSummary({ alerts }) {
+export default function AlertSummary({ counts = {} }) {
+  const summary = {
+    total: counts.total ?? 0,
+    active: counts.active ?? 0,
+    warning: counts.warning ?? 0,
+    critical: counts.critical ?? 0,
+  };
 
-
-  const activeAlerts =
-    alerts.filter(
-      alert =>
-        alert.current_value > alert.threshold_value
-    ).length;
-
-
-  const warnings =
-    alerts.filter(
-      alert =>
-        (alert.severity || "").toLowerCase() === "warning"
-    ).length;
-
-
-  const critical =
-    alerts.filter(
-      alert =>
-        (alert.severity || "").toLowerCase() === "critical"
-    ).length;
-
-
+  const items = [
+    { label: 'Total Alerts', value: summary.total },
+    { label: 'Active Alerts', value: summary.active },
+    { label: 'Warnings', value: summary.warning },
+    { label: 'Critical', value: summary.critical },
+  ];
 
   return (
-
     <div className="grid grid-cols-4 gap-4 mb-6">
-
-
-      <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4">
-
-        <p className="text-gray-500 text-sm">
-          Total Alerts
-        </p>
-
-        <h2 className="text-2xl font-bold">
-          {alerts.length}
-        </h2>
-
-      </div>
-
-
-
-      <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4">
-
-        <p className="text-gray-500 text-sm">
-          Active Alerts
-        </p>
-
-        <h2 className="text-2xl font-bold">
-          {activeAlerts}
-        </h2>
-
-      </div>
-
-
-
-      <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4">
-
-        <p className="text-gray-500 text-sm">
-          Warnings
-        </p>
-
-        <h2 className="text-2xl font-bold">
-          {warnings}
-        </h2>
-
-      </div>
-
-
-
-      <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4">
-
-        <p className="text-gray-500 text-sm">
-          Critical
-        </p>
-
-        <h2 className="text-2xl font-bold">
-          {critical}
-        </h2>
-
-      </div>
-
-
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4"
+        >
+          <p className="text-gray-500 text-sm">{item.label}</p>
+          <h2 className="text-2xl font-bold">{item.value}</h2>
+        </div>
+      ))}
     </div>
-
   );
-
 }

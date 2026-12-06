@@ -1,0 +1,228 @@
+const { pool, resetDb, createUser, request, app, authHeader } = require('./helpers');
+
+async function registerHost(user, name) {
+    const response = await request(app)
+        .post('/api/hosts/register')
+        .set(authHeader(user.token))
+        .send({ name });
+
+    expect(response.status).toBe(201);
+
+    return response.body.id;
+}
+
+let tick = 0;
+
+// Inserts alerts newest-last so ids and timestamps both increase.
+async function addAlert(hostId, overrides = {}) {
+    tick += 1;
+
+    const alert = {
+        metric_name: 'cpu_usage',
+        severity: 'Warning',
+        value: 90,
+        threshold: 80,
+        resolved: false,
+        ...overrides
+    };
+
+    const result = await pool.query(
+        `INSERT INTO alerts
+            (metric_name, metric_value, average_value, severity, host_id,
+             timestamp, resolved_at)
+         VALUES ($1, $2, $3, $4, $5,
+                 NOW() - ($6::int * INTERVAL '1 minute'),
+                 CASE WHEN $7::boolean THEN NOW() ELSE NULL END)
+         RETURNING id`,
+        [
+            alert.metric_name,
+            alert.value,
+            alert.threshold,
+            alert.severity,
+            hostId,
+            1000 - tick,
+            alert.resolved
+        ]
+    );
+
+    return result.rows[0].id;
+}
+
+const history = (user, query = '') =>
+    request(app)
+        .get(`/api/alerts/history${query}`)
+        .set(authHeader(user.token));
+
+beforeEach(async () => {
+    tick = 0;
+    await resetDb();
+});
+
+afterAll(async () => {
+    await pool.end();
+});
+
+describe('GET /api/alerts/history', () => {
+    test('requires authentication', async () => {
+        const response = await request(app).get('/api/alerts/history');
+
+        expect(response.status).toBe(401);
+    });
+
+    test('returns a page with the total, so more than 20 alerts can be reached', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'web-1');
+
+        for (let i = 0; i < 45; i += 1) {
+            await addAlert(hostId);
+        }
+
+        const first = await history(user);
+
+        expect(first.status).toBe(200);
+        expect(first.body.alerts).toHaveLength(20);
+        expect(first.body.total).toBe(45);
+        expect(first.body).toMatchObject({ limit: 20, offset: 0 });
+
+        const third = await history(user, '?limit=20&offset=40');
+
+        expect(third.body.alerts).toHaveLength(5);
+
+        // Newest first, and pages do not overlap.
+        const ids = [
+            ...first.body.alerts,
+            ...(await history(user, '?offset=20')).body.alerts,
+            ...third.body.alerts
+        ].map((alert) => alert.id);
+
+        expect(new Set(ids).size).toBe(45);
+        expect(ids).toEqual([...ids].sort((a, b) => b - a));
+    });
+
+    test('includes the host name on every alert', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'db-primary');
+
+        await addAlert(hostId);
+
+        const response = await history(user);
+
+        expect(response.body.alerts[0]).toMatchObject({
+            host_id: hostId,
+            host_name: 'db-primary',
+            status: 'active'
+        });
+    });
+
+    test('filters by host, metric, status and severity, and combines filters', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+        const db = await registerHost(user, 'db');
+
+        await addAlert(web, { metric_name: 'cpu_usage', severity: 'Critical' });
+        await addAlert(web, { metric_name: 'cpu_usage', severity: 'Warning', resolved: true });
+        await addAlert(web, { metric_name: 'memory_usage', severity: 'Warning' });
+        await addAlert(db, { metric_name: 'cpu_usage', severity: 'Critical', resolved: true });
+
+        expect((await history(user, `?host_id=${db}`)).body.total).toBe(1);
+        expect((await history(user, '?metric=memory_usage')).body.total).toBe(1);
+        expect((await history(user, '?status=active')).body.total).toBe(2);
+        expect((await history(user, '?status=resolved')).body.total).toBe(2);
+        expect((await history(user, '?severity=critical')).body.total).toBe(2);
+
+        const combined = await history(
+            user,
+            `?host_id=${web}&metric=cpu_usage&status=active`
+        );
+
+        expect(combined.body.total).toBe(1);
+        expect(combined.body.alerts[0].severity).toBe('Critical');
+    });
+
+    test('summary counts ignore the status and severity filters but follow host and metric', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+        const db = await registerHost(user, 'db');
+
+        await addAlert(web, { severity: 'Critical' });
+        await addAlert(web, { severity: 'Warning', resolved: true });
+        await addAlert(db, { severity: 'Warning' });
+
+        const all = await history(user, '?status=resolved');
+
+        expect(all.body.total).toBe(1);
+        expect(all.body.counts).toEqual({ total: 3, active: 2, warning: 2, critical: 1 });
+
+        const onlyDb = await history(user, `?host_id=${db}`);
+
+        expect(onlyDb.body.counts).toEqual({ total: 1, active: 1, warning: 1, critical: 0 });
+    });
+
+    test('lists the hosts and metrics that have alerts, for the filter menus', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+        await registerHost(user, 'quiet-host');
+
+        await addAlert(web, { metric_name: 'disk_usage' });
+        await addAlert(web, { metric_name: 'cpu_usage' });
+
+        const { available } = (await history(user)).body;
+
+        expect(available.hosts).toEqual([{ id: web, name: 'web' }]);
+        expect(available.metrics).toEqual(['cpu_usage', 'disk_usage']);
+    });
+
+    test('never shows another user\'s alerts', async () => {
+        const mine = await createUser();
+        const theirs = await createUser();
+        const myHost = await registerHost(mine, 'mine');
+        const theirHost = await registerHost(theirs, 'theirs');
+
+        await addAlert(myHost);
+        await addAlert(theirHost);
+        await addAlert(theirHost);
+
+        const response = await history(mine);
+
+        expect(response.body.total).toBe(1);
+        expect(response.body.counts.total).toBe(1);
+        expect(response.body.available.hosts).toHaveLength(1);
+
+        const probe = await history(mine, `?host_id=${theirHost}`);
+
+        expect(probe.body.total).toBe(0);
+    });
+
+    test.each([
+        ['host_id=abc'],
+        ['host_id=0'],
+        ['host_id=1&host_id=2'],
+        ['status=open'],
+        ['severity=info,critical'],
+        ['limit=0'],
+        ['limit=101'],
+        ['offset=-1'],
+        ['limit=1.5'],
+        ['metric=']
+    ])('rejects invalid query %s', async (query) => {
+        const user = await createUser();
+        const response = await history(user, `?${query}`);
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+    });
+
+    test('the plain alert list still returns an array for the dashboard', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'web');
+
+        await addAlert(hostId);
+
+        const response = await request(app)
+            .get(`/api/alerts?host_id=${hostId}`)
+            .set(authHeader(user.token));
+
+        expect(Array.isArray(response.body)).toBe(true);
+        expect(response.body[0].host_name).toBe('web');
+    });
+});

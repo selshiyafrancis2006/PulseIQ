@@ -45,13 +45,7 @@ export default function AlertCard({
     PROCESS_LABELS[metricName] ||
     metricName.replace(/_/g, " ").toUpperCase();
 
-  const status = (isApmAlert || isProcessAlert)
-    ? alert.resolved_at
-      ? "Resolved"
-      : "Triggered"
-    : alert.current_value > alert.threshold_value
-      ? "Triggered"
-      : "Resolved";
+  const status = alert.resolved_at ? "Resolved" : "Triggered";
 
   return (
     <div

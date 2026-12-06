@@ -1,5 +1,8 @@
 const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
+const {
+    enqueueAlertNotification,
+    processAlertNotificationOutbox
+} = require('./alertNotificationOutbox.service');
 const { loadAnomalyConfig } = require('../config/anomalyConfig');
 const {
     routeKey,
@@ -270,22 +273,31 @@ function buildApmEvent(type, rule, host, measurement, severity) {
     };
 }
 
-function dispatch(userId, event) {
-    return notifyUser(userId, event).catch((error) => {
-        console.error('APM alert notification failed:', error.message);
-        return [];
-    });
-}
-
 // One rule on one host. Runs in its own transaction so a failure on one
 // pair cannot block the rest.
 async function evaluatePair(rule, host, endAt, includeService) {
     const client = await db.connect();
     let notification = null;
     let outcome = 'unchanged';
+    let committed = false;
 
     try {
         await client.query('BEGIN');
+
+        // The rule may have been disabled or deleted since the list was read.
+        // Holding this lock also makes such a change wait, so it sees (and
+        // resolves) any alert opened here.
+        const live = await client.query(
+            `SELECT id FROM alert_rules
+             WHERE id = $1 AND is_active = true
+             FOR SHARE`,
+            [rule.id]
+        );
+
+        if (live.rows.length === 0) {
+            await client.query('COMMIT');
+            return { outcome: 'unchanged' };
+        }
 
         await client.query(
             `INSERT INTO alert_rule_states
@@ -339,12 +351,14 @@ async function evaluatePair(rule, host, endAt, includeService) {
                 const count = state.consecutive_breaches + 1;
 
                 if (count >= Math.max(1, rule.duration || 1)) {
-                    const severity = getApmSeverity(
-                        rule.metric_name,
-                        rule.operator,
-                        Number(rule.threshold),
-                        measurement.value
-                    );
+                    const severity = rule.severity === 'critical'
+                        ? 'Critical'
+                        : getApmSeverity(
+                            rule.metric_name,
+                            rule.operator,
+                            Number(rule.threshold),
+                            measurement.value
+                        );
 
                     const alertResult = await client.query(
                         `INSERT INTO alerts
@@ -438,7 +452,16 @@ async function evaluatePair(rule, host, endAt, includeService) {
             );
         }
 
+        if (notification) {
+            await enqueueAlertNotification(client, {
+                userId: rule.user_id,
+                groupKey: `apm:${host.id}:rule:${rule.id}`,
+                event: notification
+            });
+        }
+
         await client.query('COMMIT');
+        committed = true;
     } catch (error) {
         try {
             await client.query('ROLLBACK');
@@ -451,10 +474,14 @@ async function evaluatePair(rule, host, endAt, includeService) {
         client.release();
     }
 
-    // State is saved first. At worst a crash drops one message; it never
-    // sends the same alert twice.
-    if (notification) {
-        await dispatch(rule.user_id, notification);
+    if (committed) {
+        const delivery = processAlertNotificationOutbox();
+
+        if (process.env.NODE_ENV === 'test') {
+            await delivery;
+        } else {
+            void delivery;
+        }
     }
 
     return { outcome };
@@ -476,7 +503,7 @@ async function evaluateApmRules(now = new Date()) {
         `SELECT
             ar.id, ar.user_id, ar.metric_name, ar.operator, ar.threshold,
             ar.duration, ar.service_name, ar.route, ar.window_minutes,
-            ar.min_requests,
+            ar.min_requests, ar.severity,
             h.id AS host_id, h.name AS host_name
          FROM alert_rules ar
          JOIN hosts h

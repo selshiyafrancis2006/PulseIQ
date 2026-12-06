@@ -568,7 +568,7 @@ describe('cross-user isolation', () => {
         expect(response.status).toBe(404);
     });
 
-    test('built-in metric rules cannot be deleted through this route', async () => {
+    test('built-in metric rules can be deleted by their owner', async () => {
         const user = await createUserWithHost();
         const builtIn = await pool.query(
             `SELECT id FROM alert_rules
@@ -580,7 +580,7 @@ describe('cross-user isolation', () => {
             .delete(`/api/alert-rules/${builtIn.rows[0].id}`)
             .set(authHeader(user.token));
 
-        expect(response.status).toBe(404);
+        expect(response.status).toBe(200);
     });
 });
 

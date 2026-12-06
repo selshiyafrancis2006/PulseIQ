@@ -41,9 +41,44 @@ describe('ApmRuleForm', () => {
       window_minutes: 5,
       duration: 1,
       min_requests: 20,
+      severity: 'warning',
+      is_active: true,
       host_id: 4,
       route: '/api/orders',
     })
+  })
+
+  it('creates a disabled rule when Enable is unticked', async () => {
+    createAlertRule.mockResolvedValue({ id: 9 })
+    render(<ApmRuleForm onCreated={() => {}} onCancel={() => {}} />)
+
+    fireEvent.click(screen.getByLabelText('Enable this rule'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+
+    await waitFor(() => expect(createAlertRule).toHaveBeenCalled())
+    expect(createAlertRule.mock.calls[0][0].is_active).toBe(false)
+  })
+
+  it('edits a rule and clears fields with null', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const rule = {
+      id: 7, metric_name: 'apm_error_rate', operator: '>', threshold: 5,
+      window_minutes: 10, duration: 3, min_requests: 20, host_id: null,
+      service_name: null, route: '/api/orders', severity: 'critical',
+      is_active: false,
+    }
+
+    render(<ApmRuleForm rule={rule} onSave={onSave} onCancel={() => {}} />)
+
+    fireEvent.change(screen.getByLabelText(/^Route/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+      metric_name: 'apm_error_rate', operator: '>', threshold: 5,
+      window_minutes: 10, duration: 3, min_requests: 20, host_id: null,
+      service_name: null, route: null, severity: 'critical', is_active: false,
+    }))
+    expect(createAlertRule).not.toHaveBeenCalled()
   })
 
   it('hides the condition for a throughput drop rule', async () => {

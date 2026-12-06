@@ -1,10 +1,12 @@
 const {
     fetchAlerts,
+    fetchAlertHistory,
     fetchRules,
     createRule,
     updateRule,
     deleteRule,
-    acknowledgeAlert
+    acknowledgeAlert,
+    RULE_SEVERITIES
 } = require('../services/alert.service');
 
 const { METRIC_NAMES, isPercentageMetric } = require('../config/metricRegistry');
@@ -19,7 +21,8 @@ const RULE_FIELDS = new Set([
     'threshold',
     'duration',
     'is_active',
-    'host_id'
+    'host_id',
+    'severity'
 ]);
 
 function validateRuleFields(body, { creating = false } = {}) {
@@ -92,6 +95,13 @@ function validateRuleFields(body, { creating = false } = {}) {
         return 'is_active must be a boolean';
     }
 
+    if (
+        Object.prototype.hasOwnProperty.call(body, 'severity') &&
+        !RULE_SEVERITIES.includes(body.severity)
+    ) {
+        return 'severity must be warning or critical';
+    }
+
     if (Object.prototype.hasOwnProperty.call(body, 'host_id')) {
         const hostId = body.host_id;
 
@@ -157,6 +167,62 @@ const getAlerts = async (req, res) => {
     }
 };
 
+const getAlertHistory = async (req, res) => {
+    try {
+        const query = req.query;
+
+        for (const key of ['host_id', 'metric', 'status', 'severity', 'limit', 'offset']) {
+            if (Array.isArray(query[key])) {
+                return res.status(400).json({ error: `${key} must be provided once` });
+            }
+        }
+
+        if (query.host_id !== undefined &&
+            (!/^[1-9]\d*$/.test(String(query.host_id)) ||
+             !Number.isSafeInteger(Number(query.host_id)))) {
+            return res.status(400).json({ error: 'A valid host_id is required' });
+        }
+
+        if (query.metric !== undefined &&
+            (typeof query.metric !== 'string' || query.metric.trim() === '')) {
+            return res.status(400).json({ error: 'A valid metric is required' });
+        }
+
+        if (query.status !== undefined &&
+            !['active', 'resolved'].includes(query.status)) {
+            return res.status(400).json({ error: 'status must be active or resolved' });
+        }
+
+        if (query.severity !== undefined &&
+            !['warning', 'critical'].includes(query.severity)) {
+            return res.status(400).json({ error: 'severity must be warning or critical' });
+        }
+
+        const limit = query.limit === undefined ? 20 : Number(query.limit);
+        const offset = query.offset === undefined ? 0 : Number(query.offset);
+
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
+            !Number.isInteger(offset) || offset < 0) {
+            return res.status(400).json({
+                error: 'limit must be from 1 to 100 and offset must be non-negative integers'
+            });
+        }
+
+        const result = await fetchAlertHistory(req.user.id, {
+            hostId: query.host_id === undefined ? null : Number(query.host_id),
+            metric: query.metric ?? null,
+            status: query.status ?? null,
+            severity: query.severity ?? null,
+            limit,
+            offset
+        });
+
+        return res.json(result);
+    } catch (err) {
+        console.error('Failed to fetch alert history:', err);
+        return res.status(500).json({ error: 'Failed to fetch alert history' });
+    }
+};
 const getRules = async (req, res) => {
     try {
         const rules = await fetchRules(req.user.id);
@@ -181,7 +247,8 @@ const postRule = async (req, res) => {
             threshold: req.body.threshold,
             duration: req.body.duration ?? 1,
             is_active: req.body.is_active ?? true,
-            host_id: req.body.host_id ?? null
+            host_id: req.body.host_id ?? null,
+            severity: req.body.severity ?? 'warning'
         };
 
         const created = await createRule(req.user.id, rule);
@@ -194,6 +261,13 @@ const postRule = async (req, res) => {
 
         return res.status(201).json(created);
     } catch (err) {
+        if (err.code === 'DUPLICATE_RULE') {
+            return res.status(409).json({
+                error: err.message,
+                existing_rule_id: err.existingRuleId
+            });
+        }
+
         console.error('Failed to create alert rule:', err);
         return res.status(500).json({ error: 'Failed to create alert rule' });
     }
@@ -227,12 +301,14 @@ const putRule = async (req, res) => {
         }
 
         const mergedRule = Object.fromEntries(
-            [...RULE_FIELDS].map(field => [
-                field,
-                Object.prototype.hasOwnProperty.call(req.body, field)
-                    ? req.body[field]
-                    : existingRule[field]
-            ])
+            [...RULE_FIELDS]
+                .map(field => [
+                    field,
+                    Object.prototype.hasOwnProperty.call(req.body, field)
+                        ? req.body[field]
+                        : existingRule[field]
+                ])
+                .filter(([, value]) => value !== undefined)
         );
 
         mergedRule.threshold = Number(mergedRule.threshold);
@@ -257,6 +333,13 @@ const putRule = async (req, res) => {
 
         return res.json(updated);
     } catch (err) {
+        if (err.code === 'DUPLICATE_RULE') {
+            return res.status(409).json({
+                error: err.message,
+                existing_rule_id: err.existingRuleId
+            });
+        }
+
         console.error('Failed to update alert rule:', err);
         return res.status(500).json({ error: 'Failed to update alert rule' });
     }
@@ -307,4 +390,4 @@ const postAcknowledgeAlert = async (req, res) => {
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }
 };
-module.exports = { getAlerts, getRules, postRule, putRule, deleteRuleController, postAcknowledgeAlert };
+module.exports = { getAlertHistory, getAlerts, getRules, postRule, putRule, deleteRuleController, postAcknowledgeAlert };

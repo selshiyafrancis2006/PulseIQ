@@ -1,16 +1,18 @@
 const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
 const {
     HOST_METRIC_ALERT,
     HOST_METRIC_RECOVERED,
     buildHostMetricEvent
 } = require('./hostMetricEvents');
+const {
+    enqueueAlertNotification
+} = require('./alertNotificationOutbox.service');
 
 // A maintenance window with no monitor (monitor_id IS NULL) covers everything
 // the user owns, so it also mutes metric notifications. The alert itself is
 // still saved, so history stays complete.
-async function isUserMuted(userId) {
-    const result = await db.query(
+async function isUserMuted(userId, client = db) {
+    const result = await client.query(
         `SELECT EXISTS (
              SELECT 1
              FROM maintenance_windows
@@ -44,29 +46,47 @@ function buildMetricEvent(change, hostName) {
     });
 }
 
-// All changes from one sample belong to the same host and the same user.
-// Never throws: a notification problem must not affect metric ingestion.
-async function notifyMetricChanges(changes) {
-    if (!Array.isArray(changes) || changes.length === 0) return;
+// Saves the notification for one alert change in the caller's transaction.
+//
+// A triggered alert that is muted by a maintenance window is saved as
+// suppressed. Its recovery is then suppressed too, so nobody receives a
+// "recovered" message for an alert they never heard about.
+//
+// Returns `{ queued, triggerNotified }`. `triggerNotified` is what to store
+// on the rule state for the next change.
+async function queueMetricChange(
+    client,
+    change,
+    { hostName, muted, triggerWasNotified }
+) {
+    let suppressedReason = null;
 
-    const { userId, hostId } = changes[0];
-
-    if (await isUserMuted(userId)) return;
-
-    const hostResult = await db.query(
-        'SELECT name FROM hosts WHERE id = $1',
-        [hostId]
-    );
-
-    const hostName = hostResult.rows[0]?.name ?? `Host ${hostId}`;
-
-    for (const change of changes) {
-        await notifyUser(userId, buildMetricEvent(change, hostName));
+    if (change.kind === 'recovered') {
+        if (!triggerWasNotified) {
+            suppressedReason = 'triggered alert was muted by a maintenance window';
+        } else if (muted) {
+            suppressedReason = 'muted by a maintenance window';
+        }
+    } else if (muted) {
+        suppressedReason = 'muted by a maintenance window';
     }
+
+    await enqueueAlertNotification(client, {
+        userId: change.userId,
+        groupKey: `host:${change.hostId}:rule:${change.ruleId}`,
+        event: buildMetricEvent(change, hostName),
+        suppressedReason
+    });
+
+    return {
+        queued: suppressedReason === null,
+        triggerNotified:
+            change.kind === 'recovered' ? true : suppressedReason === null
+    };
 }
 
 module.exports = {
-    notifyMetricChanges,
+    queueMetricChange,
     buildMetricEvent,
     isUserMuted
 };

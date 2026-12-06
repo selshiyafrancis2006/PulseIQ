@@ -4,6 +4,7 @@ const router = express.Router();
 const db = require('../config/db');
 
 const {
+    getAlertHistory,
     getAlerts,
     getRules,
     postRule,
@@ -99,6 +100,7 @@ router.delete('/process-rules/:id', async (req, res) => {
     }
 });
 
+router.get('/alerts/history', getAlertHistory);
 router.get('/alerts', getAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 
@@ -129,6 +131,15 @@ router.put('/alert-rules/:id', async (req, res, next) => {
             return putApmRule(req, res, next);
         }
 
+        // A host rule cannot turn into an APM rule: it would skip APM
+        // validation and keep host-only settings.
+        if (result.rows.length > 0 &&
+            APM_METRICS.includes(req.body?.metric_name)) {
+            return res.status(400).json({
+                error: 'A host rule cannot be changed into an APM rule. Create an APM rule instead.'
+            });
+        }
+
         return putRule(req, res, next);
     } catch (err) {
         console.error('Failed to dispatch alert rule update:', err);
@@ -144,7 +155,7 @@ router.delete('/alert-rules/:id', async (req, res, next) => {
         }
 
         const result = await db.query(
-            'SELECT metric_name, is_default FROM alert_rules WHERE id = $1 AND user_id = $2',
+            'SELECT metric_name FROM alert_rules WHERE id = $1 AND user_id = $2',
             [Number(req.params.id), req.user.id]
         );
 
@@ -154,10 +165,6 @@ router.delete('/alert-rules/:id', async (req, res, next) => {
 
         if (APM_METRICS.includes(result.rows[0].metric_name)) {
             return deleteApmRule(req, res, next);
-        }
-
-        if (result.rows[0].is_default === true) {
-            return res.status(404).json({ error: 'Alert rule not found' });
         }
 
         return deleteRuleController(req, res, next);

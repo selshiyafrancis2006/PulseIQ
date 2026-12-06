@@ -1,4 +1,4 @@
-export default function AlertSummary({ summary }) {
+﻿export default function AlertSummary({ summary }) {
 
   const items = [
     {

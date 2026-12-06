@@ -115,14 +115,18 @@ async function checkHostStatus() {
             latestEvent?.metric_name === 'host_offline' &&
             lastSeenMs > new Date(latestEvent.timestamp).getTime()
         ) {
+            // One statement, so the outage is closed exactly when the
+            // recovery event is recorded.
             const recovered = await db.query(`
+                WITH recovery AS (
                 INSERT INTO alerts (
                     metric_name,
                     metric_value,
                     average_value,
                     severity,
                     host_id,
-                    timestamp
+                    timestamp,
+                    resolved_at
                 )
                 SELECT
                     'host_recovered',
@@ -130,6 +134,7 @@ async function checkHostStatus() {
                     0,
                     'Info',
                     h.id,
+                    NOW(),
                     NOW()
                 FROM hosts h
                 WHERE h.id = $1
@@ -149,7 +154,16 @@ async function checkHostStatus() {
                                   (o.timestamp, o.id)
                         )
                   )
-                RETURNING id
+                RETURNING id, host_id
+                ), closed AS (
+                    UPDATE alerts
+                    SET resolved_at = NOW()
+                    FROM recovery
+                    WHERE alerts.host_id = recovery.host_id
+                      AND alerts.metric_name = 'host_offline'
+                      AND alerts.resolved_at IS NULL
+                )
+                SELECT id FROM recovery
             `, [
                 host.id,
                 latestEvent.timestamp,

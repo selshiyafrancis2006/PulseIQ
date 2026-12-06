@@ -4,6 +4,9 @@ import { OPERATORS } from "../../config/operators";
 
 const SUPPORTED_OPERATORS = [">", "<", ">=", "<="];
 
+// APM rules have their own form: they need a window and a minimum traffic level.
+const HOST_METRICS = Object.entries(METRICS).filter(([, value]) => !value.apm);
+
 const inputClass = `
   w-full bg-[#0f0f0f] border border-[#333]
   rounded-lg px-3 py-2 text-white outline-none
@@ -36,6 +39,9 @@ export default function AlertRuleForm({
   );
   const [isActive, setIsActive] = useState(
     rule?.is_active ?? true
+  );
+  const [severity, setSeverity] = useState(
+    rule?.severity || "warning"
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +91,7 @@ export default function AlertRuleForm({
       operator,
       threshold: numericThreshold,
       duration: numericDuration,
+      severity,
       is_active: isActive,
       host_id: scope === "host" ? Number(hostId) : null
     };
@@ -121,7 +128,7 @@ export default function AlertRuleForm({
             onChange={(event) => setMetricName(event.target.value)}
             className={`${inputClass} mt-2`}
           >
-            {Object.entries(METRICS).map(([key, value]) => (
+            {HOST_METRICS.map(([key, value]) => (
               <option key={key} value={key}>
                 {value.name}
               </option>
@@ -166,6 +173,21 @@ export default function AlertRuleForm({
             onChange={(event) => setDuration(event.target.value)}
             className={`${inputClass} mt-2`}
           />
+        </label>
+
+        <label className="block text-sm text-gray-300 md:col-span-2">
+          Severity
+          <select
+            value={severity}
+            onChange={(event) => setSeverity(event.target.value)}
+            className={`${inputClass} mt-2`}
+          >
+            <option value="warning">Warning</option>
+            <option value="critical">Critical</option>
+          </select>
+          <span className="block mt-1 text-xs text-gray-500">
+            A warning rule that watches for high usage still raises Critical at 90% or more.
+          </span>
         </label>
 
         <label className="block text-sm text-gray-300 md:col-span-2">

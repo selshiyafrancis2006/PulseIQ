@@ -625,7 +625,14 @@ async function sendSystemAlert(event) {
 }
 // Fan out to every active channel the user owns. Never throws:
 // a broken channel must not break monitor checking.
-async function notifyUser(userId, event, channelIdsOverride = null, bypassMonitorRouting = false) {
+async function notifyUser(
+    userId,
+    event,
+    channelIdsOverride = null,
+    bypassMonitorRouting = false,
+    options = {}
+) {
+    const { throwOnLookupError = false } = options ?? {};
     let channels;
 
     try {
@@ -676,6 +683,11 @@ async function notifyUser(userId, event, channelIdsOverride = null, bypassMonito
         channels = result.rows;
     } catch (error) {
         console.error('Failed to load notification channels:', error);
+
+        if (throwOnLookupError) {
+            throw error;
+        }
+
         return [];
     }
 

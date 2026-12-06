@@ -154,7 +154,9 @@ describe('AlertRules page', () => {
       .toHaveTextContent('90%')
 
     expect(screen.getByText('Average Threshold').parentElement)
-      .toHaveTextContent('72.5%')
+      .toHaveTextContent('80%')
+    expect(screen.getByText('Average Threshold').parentElement)
+      .toHaveTextContent('50 KB/s')
   })
 
   it('searches rules by metric name', async () => {
@@ -423,6 +425,7 @@ describe('AlertRules page', () => {
         operator: '>',
         threshold: 75,
         duration: 1,
+        severity: 'critical',
         is_active: true,
         host_id: null,
       })
@@ -479,6 +482,7 @@ describe('AlertRules page', () => {
         operator: '>',
         threshold: 80,
         duration: 1,
+        severity: 'warning',
         is_active: true,
         host_id: null,
       })
@@ -579,6 +583,8 @@ describe('AlertRules page', () => {
         min_requests: 20,
         service_name: 'checkout',
         route: '/api/orders',
+        severity: 'warning',
+        is_active: true,
       });
     });
 

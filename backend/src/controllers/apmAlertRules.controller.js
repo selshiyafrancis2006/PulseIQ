@@ -1,6 +1,12 @@
 const db = require('../config/db');
 const { APM_METRICS, OPERATORS, hasServiceColumn } =
     require('../services/apmAlerting.service');
+const {
+    DuplicateRuleError,
+    findDuplicateRule,
+    identityChanged,
+    lockUserRules
+} = require('../services/alertRuleDuplicates.service');
 
 const MAX_RULES_PER_USER = 100;
 
@@ -84,9 +90,16 @@ function validateApmRule(body) {
     const service = optionalText(input.service_name, 'service_name', errors);
     const route = optionalText(input.route, 'route', errors);
 
+    const severity = input.severity ?? 'warning';
+
+    if (!['warning', 'critical'].includes(severity)) {
+        errors.push('severity must be warning or critical');
+    }
+
     return {
         errors,
         value: {
+            severity,
             metric_name: input.metric_name,
             operator,
             threshold,
@@ -101,6 +114,9 @@ function validateApmRule(body) {
 }
 
 const postApmRule = async (req, res) => {
+    let client;
+    let inTransaction = false;
+
     try {
         const { errors, value } = validateApmRule(req.body);
 
@@ -108,15 +124,10 @@ const postApmRule = async (req, res) => {
             return res.status(400).json({ error: errors[0], errors });
         }
 
-        if (value.host_id !== null) {
-            const host = await db.query(
-                'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
-                [value.host_id, req.user.id]
-            );
+        const isActive = req.body.is_active ?? true;
 
-            if (host.rows.length === 0) {
-                return res.status(404).json({ error: 'Host not found' });
-            }
+        if (typeof isActive !== 'boolean') {
+            return res.status(400).json({ error: 'is_active must be a boolean' });
         }
 
         if (value.service_name && !(await hasServiceColumn())) {
@@ -126,7 +137,34 @@ const postApmRule = async (req, res) => {
             });
         }
 
-        const count = await db.query(
+        client = await db.connect();
+        await client.query('BEGIN');
+        inTransaction = true;
+
+        await lockUserRules(client, req.user.id);
+
+        if (value.host_id !== null) {
+            const host = await client.query(
+                'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
+                [value.host_id, req.user.id]
+            );
+
+            if (host.rows.length === 0) {
+                return res.status(404).json({ error: 'Host not found' });
+            }
+        }
+
+        const duplicateId = await findDuplicateRule(
+            client,
+            req.user.id,
+            value
+        );
+
+        if (duplicateId !== null) {
+            throw new DuplicateRuleError(duplicateId);
+        }
+
+        const count = await client.query(
             `SELECT COUNT(*)::int AS n
              FROM alert_rules
              WHERE user_id = $1 AND metric_name = ANY($2::text[])`,
@@ -139,12 +177,12 @@ const postApmRule = async (req, res) => {
             });
         }
 
-        const result = await db.query(
+        const result = await client.query(
             `INSERT INTO alert_rules
                 (user_id, metric_name, operator, threshold, duration,
                  host_id, service_name, route, window_minutes, min_requests,
-                 is_active)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true)
+                 is_active, severity)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              RETURNING *`,
             [
                 req.user.id,
@@ -156,18 +194,38 @@ const postApmRule = async (req, res) => {
                 value.service_name,
                 value.route,
                 value.window_minutes,
-                value.min_requests
+                value.min_requests,
+                isActive,
+                value.severity
             ]
         );
 
-        res.status(201).json(result.rows[0]);
+        await client.query('COMMIT');
+        inTransaction = false;
+
+        return res.status(201).json(result.rows[0]);
     } catch (err) {
+        if (err.code === 'DUPLICATE_RULE') {
+            return res.status(409).json({
+                error: err.message,
+                existing_rule_id: err.existingRuleId
+            });
+        }
+
         console.error('Failed to create APM alert rule:', err);
-        res.status(500).json({ error: 'Failed to create alert rule' });
+        return res.status(500).json({ error: 'Failed to create alert rule' });
+    } finally {
+        if (inTransaction && client) {
+            await client.query('ROLLBACK').catch(() => {});
+        }
+        if (client) client.release();
     }
 };
 
 const putApmRule = async (req, res) => {
+    let client;
+    let inTransaction = false;
+
     try {
         const id = Number(req.params.id);
 
@@ -175,31 +233,10 @@ const putApmRule = async (req, res) => {
             return res.status(400).json({ error: 'A valid rule id is required' });
         }
 
-        const existingResult = await db.query(
-            `SELECT *
-             FROM alert_rules
-             WHERE id = $1 AND user_id = $2
-               AND metric_name = ANY($3::text[])`,
-            [id, req.user.id, APM_METRICS]
-        );
-
-        const existing = existingResult.rows[0];
-
-        if (!existing) {
-            return res.status(404).json({ error: 'APM alert rule not found' });
-        }
-
         const allowedFields = [
-            'metric_name',
-            'operator',
-            'threshold',
-            'duration',
-            'window_minutes',
-            'min_requests',
-            'host_id',
-            'service_name',
-            'route',
-            'is_active'
+            'metric_name', 'operator', 'threshold', 'duration',
+            'window_minutes', 'min_requests', 'host_id',
+            'service_name', 'route', 'is_active', 'severity'
         ];
 
         const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -228,6 +265,27 @@ const putApmRule = async (req, res) => {
             });
         }
 
+        client = await db.connect();
+        await client.query('BEGIN');
+        inTransaction = true;
+
+        await lockUserRules(client, req.user.id);
+
+        const existingResult = await client.query(
+            `SELECT *
+             FROM alert_rules
+             WHERE id = $1 AND user_id = $2
+               AND metric_name = ANY($3::text[])
+             FOR UPDATE`,
+            [id, req.user.id, APM_METRICS]
+        );
+
+        const existing = existingResult.rows[0];
+
+        if (!existing) {
+            return res.status(404).json({ error: 'APM alert rule not found' });
+        }
+
         const merged = { ...existing, ...body };
         const { errors, value } = validateApmRule(merged);
 
@@ -236,7 +294,7 @@ const putApmRule = async (req, res) => {
         }
 
         if (value.host_id !== null) {
-            const host = await db.query(
+            const host = await client.query(
                 'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
                 [value.host_id, req.user.id]
             );
@@ -252,7 +310,20 @@ const putApmRule = async (req, res) => {
             });
         }
 
-        const result = await db.query(
+        if (identityChanged(existing, value)) {
+            const duplicateId = await findDuplicateRule(
+                client,
+                req.user.id,
+                value,
+                id
+            );
+
+            if (duplicateId !== null) {
+                throw new DuplicateRuleError(duplicateId);
+            }
+        }
+
+        const result = await client.query(
             `UPDATE alert_rules
              SET metric_name = $1,
                  operator = $2,
@@ -263,8 +334,9 @@ const putApmRule = async (req, res) => {
                  host_id = $7,
                  service_name = $8,
                  route = $9,
-                 is_active = $10
-             WHERE id = $11 AND user_id = $12
+                 is_active = $10,
+                 severity = $11
+             WHERE id = $12 AND user_id = $13
              RETURNING *`,
             [
                 value.metric_name,
@@ -279,6 +351,7 @@ const putApmRule = async (req, res) => {
                 Object.prototype.hasOwnProperty.call(body, 'is_active')
                     ? body.is_active
                     : existing.is_active,
+                value.severity,
                 id,
                 req.user.id
             ]
@@ -288,13 +361,27 @@ const putApmRule = async (req, res) => {
             return res.status(404).json({ error: 'APM alert rule not found' });
         }
 
+        await client.query('COMMIT');
+        inTransaction = false;
+
         return res.json(result.rows[0]);
     } catch (err) {
+        if (err.code === 'DUPLICATE_RULE') {
+            return res.status(409).json({
+                error: err.message,
+                existing_rule_id: err.existingRuleId
+            });
+        }
+
         console.error('Failed to update APM alert rule:', err);
         return res.status(500).json({ error: 'Failed to update alert rule' });
+    } finally {
+        if (inTransaction && client) {
+            await client.query('ROLLBACK').catch(() => {});
+        }
+        if (client) client.release();
     }
-};
-const deleteApmRule = async (req, res) => {
+};const deleteApmRule = async (req, res) => {
     try {
         const id = Number(req.params.id);
 

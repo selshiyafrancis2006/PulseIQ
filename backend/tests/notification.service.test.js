@@ -202,7 +202,7 @@ describe('notifyUser delivery', () => {
         ]);
     });
 
-    test('does not throw when loading channels from the database fails', async () => {
+    test('does not throw when loading channels from the database fails by default', async () => {
         db.query.mockRejectedValueOnce(new Error('Database unavailable'));
 
         const results = await notifyUser(7, event);
@@ -210,6 +210,16 @@ describe('notifyUser delivery', () => {
         expect(results).toEqual([]);
         expect(checkHttp).not.toHaveBeenCalled();
         expect(consoleError).toHaveBeenCalled();
+    });
+
+    test('can rethrow channel lookup errors for durable delivery', async () => {
+        db.query.mockRejectedValueOnce(new Error('Database unavailable'));
+
+        await expect(
+            notifyUser(7, event, null, false, { throwOnLookupError: true })
+        ).rejects.toThrow('Database unavailable');
+
+        expect(checkHttp).not.toHaveBeenCalled();
     });
 });
 

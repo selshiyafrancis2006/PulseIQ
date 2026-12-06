@@ -50,10 +50,9 @@ export default function AlertRuleCard({
   }
 
   const severity =
-    severityConfig[rule.severity] || severityConfig.info;
+    severityConfig[rule.severity] || severityConfig.warning;
 
   const metric = METRICS[rule.metric_name];
-  const isApmRule = Boolean(metric?.apm);
   const hasOperator = Boolean(rule.operator);
 
   return (
@@ -112,16 +111,14 @@ export default function AlertRuleCard({
           </p>
 
           <div className="flex flex-wrap justify-end gap-2">
-            {!isApmRule && (
-              <button
-                type="button"
-                onClick={onEdit}
-                disabled={busy}
-                className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
-              >
-                Edit
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onEdit}
+              disabled={busy}
+              className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
+            >
+              Edit
+            </button>
 
             <button
               type="button"

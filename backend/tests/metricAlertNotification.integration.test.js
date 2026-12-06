@@ -15,6 +15,9 @@ const {
 
 const { notifyUser } = require('../src/services/notification.service');
 const { evaluateAlerts } = require('../src/services/alert.service');
+const {
+    processAlertNotificationOutbox
+} = require('../src/services/alertNotificationOutbox.service');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -202,9 +205,19 @@ test('a failing notification does not break alert evaluation', async () => {
 
     expect(await countAlerts(hostId)).toBe(1);
 
-    // The state still moved on, so recovery is detected normally.
+    // Recovery is detected normally. Its message waits in the outbox behind
+    // the trigger message that has not been delivered yet, so the two can
+    // never arrive in the wrong order.
     await evaluateAlerts(cpu(hostId, 40));
-    await waitForCalls(2);
+    await sleep(200);
 
-    expect(notifyUser.mock.calls[1][1].type).toBe('HOST_METRIC_RECOVERED');
+    expect(notifyUser).toHaveBeenCalledTimes(1);
+
+    // Once the retry is due, the trigger goes out first, then the recovery.
+    await pool.query('UPDATE alert_notification_outbox SET next_attempt_at = NOW()');
+    await processAlertNotificationOutbox();
+
+    expect(notifyUser).toHaveBeenCalledTimes(3);
+    expect(notifyUser.mock.calls[1][1].type).toBe('HOST_METRIC_ALERT');
+    expect(notifyUser.mock.calls[2][1].type).toBe('HOST_METRIC_RECOVERED');
 });

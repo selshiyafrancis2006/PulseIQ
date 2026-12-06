@@ -163,6 +163,9 @@ if (process.env.NODE_ENV !== 'test') {
 
 await import('./jobs/tracing.job.js');
             console.log('Tracing retention job registered');
+
+            await import('./jobs/alertNotification.job.js');
+            console.log('Alert notification retry job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

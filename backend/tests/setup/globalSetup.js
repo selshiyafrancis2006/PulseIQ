@@ -1157,6 +1157,18 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
                 ON process_alert_rule_states (host_id, rule_id)
                 WHERE is_breaching = TRUE;
         `);
+
+        // Rule severity and alert resolution (migrations/20261215_alert_rule_correctness.sql)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261215_alert_rule_correctness.sql'),
+            'utf8'
+        ));
+
+        // Durable alert notifications and history indexes (migrations/20261215_alert_thresholds_tier2.sql)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261215_alert_thresholds_tier2.sql'),
+            'utf8'
+        ));
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

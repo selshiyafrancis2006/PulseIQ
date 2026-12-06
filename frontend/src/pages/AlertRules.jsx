@@ -10,6 +10,7 @@ import AlertFilters from "../components/alertRules/AlertFilters";
 import AlertSummary from "../components/alertRules/AlertSummary";
 import { sortAlertRules } from "../utils/alertSort";
 import useHosts from '../hooks/useHosts';
+import { METRICS } from '../config/metricNames';
 
 import {
   getAlertRules,
@@ -130,6 +131,11 @@ export default function AlertRules() {
     setProcessError("");
   };
 
+  const editingRule = alertRules.find(
+    (rule) => Number(rule.id) === Number(editingRuleId)
+  );
+  const isEditingApmRule = Boolean(METRICS[editingRule?.metric_name]?.apm);
+
   const filteredRules = sortAlertRules(
     alertRules.filter((rule) => {
       const matchesSearch = (rule.metric_name || "")
@@ -160,8 +166,7 @@ export default function AlertRules() {
     enabled: filteredRules.filter((rule) => rule.is_active).length,
     disabled: filteredRules.filter((rule) => !rule.is_active).length,
     critical: filteredRules.filter((rule) => rule.severity === "critical").length,
-    warning: filteredRules.filter((rule) => rule.severity === "warning").length,
-    info: filteredRules.filter((rule) => rule.severity === "info").length
+    warning: filteredRules.filter((rule) => rule.severity === "warning").length
   };
 
   return (
@@ -261,15 +266,22 @@ export default function AlertRules() {
 
       {editingRuleId !== null && (
         <div className="mb-6">
-          <AlertRuleForm
-            key={editingRuleId}
-            rule={alertRules.find(
-              (rule) => Number(rule.id) === Number(editingRuleId)
-            )}
-            hosts={hosts}
-            onSave={handleUpdateRule}
-            onCancel={() => setEditingRuleId(null)}
-          />
+          {isEditingApmRule ? (
+            <ApmRuleForm
+              key={editingRuleId}
+              rule={editingRule}
+              onSave={handleUpdateRule}
+              onCancel={() => setEditingRuleId(null)}
+            />
+          ) : (
+            <AlertRuleForm
+              key={editingRuleId}
+              rule={editingRule}
+              hosts={hosts}
+              onSave={handleUpdateRule}
+              onCancel={() => setEditingRuleId(null)}
+            />
+          )}
         </div>
       )}
 

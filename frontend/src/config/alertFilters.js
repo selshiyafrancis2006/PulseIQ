@@ -25,10 +25,6 @@ export const SEVERITY_FILTERS = [
   {
     value: "warning",
     label: "Warning"
-  },
-  {
-    value: "info",
-    label: "Info"
   }
 ];
 

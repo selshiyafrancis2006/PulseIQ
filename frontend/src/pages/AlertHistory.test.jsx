@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AlertHistory from './AlertHistory';
 
-const { apiFetch } = vi.hoisted(() => ({
+const { apiFetch, fetchAlertHistory } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
+  fetchAlertHistory: vi.fn(),
 }));
 
 vi.mock('../utils/apiFetch', () => ({
   apiFetch,
+}));
+
+vi.mock('../services/alertHistory.service', () => ({
+  fetchAlertHistory,
+  HISTORY_PAGE_SIZE: 20,
 }));
 
 const alerts = [
@@ -33,6 +39,7 @@ const alerts = [
     metric_name: 'disk_usage',
     current_value: 40,
     threshold_value: 90,
+    resolved_at: '2026-11-01T05:10:00.000Z',
     timestamp: '2026-11-01T05:02:00.000Z',
   },
   {
@@ -46,8 +53,27 @@ const alerts = [
 ];
 
 function mockAlertsResponse(data = alerts) {
-  apiFetch.mockResolvedValue({
-    json: vi.fn().mockResolvedValue(data),
+  fetchAlertHistory.mockImplementation(({ severity = '' } = {}) => {
+    const filteredAlerts = severity
+      ? data.filter(alert => alert.severity === severity)
+      : data;
+
+    return Promise.resolve({
+      alerts: filteredAlerts,
+      total: data.length,
+      counts: {
+        total: data.length,
+        active: data.filter(alert =>
+          !alert.resolved_at && alert.metric_name !== 'host_recovered'
+        ).length,
+        warning: data.filter(alert => alert.severity === 'warning').length,
+        critical: data.filter(alert => alert.severity === 'critical').length,
+      },
+      available: {
+        hosts: [],
+        metrics: [],
+      },
+    });
   });
 }
 
@@ -78,9 +104,13 @@ describe('AlertHistory page', () => {
     render(<AlertHistory />);
 
     await waitFor(() => {
-      expect(apiFetch).toHaveBeenCalledWith(
-        'http://localhost:5000/api/alerts'
-      );
+      expect(fetchAlertHistory).toHaveBeenCalledWith({
+        host: '',
+        metric: '',
+        status: '',
+        severity: '',
+        page: 0,
+      });
     });
   });
 
@@ -99,7 +129,7 @@ describe('AlertHistory page', () => {
     await screen.findByText('HOST OFFLINE');
 
     expect(screen.getByText('Total Alerts').parentElement).toHaveTextContent('4');
-    expect(screen.getByText('Active Alerts').parentElement).toHaveTextContent('2');
+    expect(screen.getByText('Active Alerts').parentElement).toHaveTextContent('3');
     expect(screen.getByText('Warnings').parentElement).toHaveTextContent('1');
     expect(screen.getByText('Critical', { selector: 'p' }).parentElement).toHaveTextContent('2');
   });
@@ -110,7 +140,7 @@ describe('AlertHistory page', () => {
     await screen.findByText('CPU USAGE');
 
     expect(screen.getAllByText('Triggered')).toHaveLength(2);
-    expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.getByText('Resolved', { selector: 'p' })).toBeInTheDocument();
   });
 
   test('shows the host-offline explanation for offline alerts', async () => {
@@ -128,6 +158,7 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'critical' }));
+    await waitFor(() => expect(screen.queryByText('MEMORY USAGE')).not.toBeInTheDocument());
 
     expect(screen.getByText('CPU USAGE')).toBeInTheDocument();
     expect(screen.getByText('HOST OFFLINE')).toBeInTheDocument();
@@ -140,6 +171,7 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'warning' }));
+    await waitFor(() => expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument());
 
     expect(screen.getByText('MEMORY USAGE')).toBeInTheDocument();
     expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument();
@@ -152,6 +184,7 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'info' }));
+    await waitFor(() => expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument());
 
     expect(screen.getByText('DISK USAGE')).toBeInTheDocument();
     expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument();
@@ -163,10 +196,12 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'critical' }));
+    await waitFor(() => expect(screen.queryByText('MEMORY USAGE')).not.toBeInTheDocument());
 
     expect(screen.queryByText('MEMORY USAGE')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    await waitFor(() => expect(screen.getByText('MEMORY USAGE')).toBeInTheDocument());
 
     expect(screen.getByText('CPU USAGE')).toBeInTheDocument();
     expect(screen.getByText('MEMORY USAGE')).toBeInTheDocument();
@@ -179,6 +214,7 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'warning' }));
+    await waitFor(() => expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument());
 
     expect(screen.getByText('MEMORY USAGE')).toBeInTheDocument();
     expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument();
@@ -194,7 +230,7 @@ describe('AlertHistory page', () => {
     render(<AlertHistory />);
 
     await waitFor(() => {
-      expect(apiFetch).toHaveBeenCalled();
+      expect(fetchAlertHistory).toHaveBeenCalled();
     });
 
     expect(screen.getByText('Total Alerts').parentElement).toHaveTextContent('0');
@@ -204,7 +240,7 @@ describe('AlertHistory page', () => {
   test('logs an API error without crashing the page', async () => {
     const error = new Error('Network unavailable');
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    apiFetch.mockRejectedValue(error);
+    fetchAlertHistory.mockRejectedValue(error);
 
     render(<AlertHistory />);
 
@@ -230,13 +266,13 @@ describe('AlertHistory page', () => {
       await Promise.resolve();
     });
 
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
 
-    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
   });
 
   test('stops polling after the page unmounts', async () => {
@@ -249,7 +285,7 @@ describe('AlertHistory page', () => {
       await Promise.resolve();
     });
 
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
 
     unmount();
 
@@ -257,7 +293,7 @@ describe('AlertHistory page', () => {
       await vi.advanceTimersByTimeAsync(20000);
     });
 
-    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
   });
   test('acknowledges an alert and updates its card', async () => {
     render(<AlertHistory />);
