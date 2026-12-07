@@ -14,7 +14,7 @@ const {
 
 const { notifyUser } = require('../src/services/notification.service');
 const { evaluateAlerts } = require('../src/services/alert.service');
-const { MAX_RULES_PER_USER } = require('../src/middleware/alertRuleLimit.middleware');
+const { MAX_RULES_PER_USER } = require('../src/services/alertRuleLimit.service');
 
 async function registerHost(user, name) {
     const response = await request(app)
@@ -214,6 +214,50 @@ describe('alert rule limit per user', () => {
 
         expect(removed.status).toBe(200);
         expect((await createRule(user)).status).toBe(201);
+    });
+
+    test('simultaneous creates cannot push a user past the limit', async () => {
+        const user = await createUser();
+        await fillToLimit(user.email);
+
+        const owner = await pool.query('SELECT id FROM users WHERE email = $1', [user.email]);
+        const userId = owner.rows[0].id;
+
+        // Leave room for exactly one more rule.
+        await pool.query(
+            `DELETE FROM alert_rules
+             WHERE id = (SELECT MIN(id) FROM alert_rules WHERE user_id = $1)`,
+            [userId]
+        );
+
+        // Different thresholds so none of them is rejected as a duplicate;
+        // host and APM rules share the one limit.
+        const responses = await Promise.all([
+            ...[61, 62, 63, 64].map(threshold =>
+                request(app)
+                    .post('/api/alert-rules')
+                    .set(authHeader(user.token))
+                    .send({ metric_name: 'cpu_usage', operator: '>', threshold })
+            ),
+            ...[1500, 1600, 1700, 1800].map(threshold =>
+                request(app)
+                    .post('/api/alert-rules')
+                    .set(authHeader(user.token))
+                    .send({ metric_name: 'apm_p95_ms', operator: '>', threshold })
+            )
+        ]);
+
+        const statuses = responses.map(response => response.status).sort();
+
+        expect(statuses.filter(status => status === 201)).toHaveLength(1);
+        expect(statuses.filter(status => status === 409)).toHaveLength(7);
+
+        const count = await pool.query(
+            'SELECT COUNT(*)::int AS count FROM alert_rules WHERE user_id = $1',
+            [userId]
+        );
+
+        expect(count.rows[0].count).toBe(MAX_RULES_PER_USER);
     });
 
     test('one user reaching the limit does not block another user', async () => {

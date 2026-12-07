@@ -42,10 +42,22 @@ export async function fetchAlertHistory({
       warning: 0,
       critical: 0,
       ...(data.counts || {})
-    },
-    available: {
-      hosts: data.available?.hosts || [],
-      metrics: data.available?.metrics || []
     }
+  }
+}
+
+// The hosts and metrics that have alerts, for the filter menus. Loaded once
+// per page visit; the list itself is what gets refreshed.
+export async function fetchAlertFilterOptions() {
+  const res = await apiFetch(`${API_BASE_URL}/api/alerts/history/filters`)
+  const data = await res.json().catch(() => null)
+
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not load the filter options.')
+  }
+
+  return {
+    hosts: Array.isArray(data?.hosts) ? data.hosts : [],
+    metrics: Array.isArray(data?.metrics) ? data.metrics : []
   }
 }

@@ -7,8 +7,7 @@ const {
     identityChanged,
     lockUserRules
 } = require('../services/alertRuleDuplicates.service');
-
-const MAX_RULES_PER_USER = 100;
+const { assertRuleLimit } = require('../services/alertRuleLimit.service');
 
 function isInt(value, min, max) {
     return Number.isInteger(value) && value >= min && value <= max;
@@ -164,18 +163,8 @@ const postApmRule = async (req, res) => {
             throw new DuplicateRuleError(duplicateId);
         }
 
-        const count = await client.query(
-            `SELECT COUNT(*)::int AS n
-             FROM alert_rules
-             WHERE user_id = $1 AND metric_name = ANY($2::text[])`,
-            [req.user.id, APM_METRICS]
-        );
-
-        if (count.rows[0].n >= MAX_RULES_PER_USER) {
-            return res.status(400).json({
-                error: `You can have at most ${MAX_RULES_PER_USER} APM rules`
-            });
-        }
+        // One limit for all of the user's rules, counted under the lock.
+        await assertRuleLimit(client, req.user.id);
 
         const result = await client.query(
             `INSERT INTO alert_rules
@@ -210,6 +199,10 @@ const postApmRule = async (req, res) => {
                 error: err.message,
                 existing_rule_id: err.existingRuleId
             });
+        }
+
+        if (err.code === 'RULE_LIMIT') {
+            return res.status(409).json({ error: err.message });
         }
 
         console.error('Failed to create APM alert rule:', err);

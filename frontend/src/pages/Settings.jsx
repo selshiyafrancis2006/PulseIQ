@@ -38,7 +38,7 @@ export default function Settings() {
         settings: [
           {
             id: 4,
-            title: "Alert Rules",
+            title: "Alert Thresholds",
             description: "Configure monitoring alerts",
           },
           {

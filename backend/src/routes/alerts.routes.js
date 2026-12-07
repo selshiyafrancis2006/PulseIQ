@@ -5,6 +5,7 @@ const db = require('../config/db');
 
 const {
     getAlertHistory,
+    getAlertHistoryFilters,
     getAlerts,
     getRules,
     postRule,
@@ -21,7 +22,6 @@ const {
 } = require('../controllers/apmAlertRules.controller');
 
 const { APM_METRICS } = require('../services/apmAlerting.service');
-const { enforceAlertRuleLimit } = require('../middleware/alertRuleLimit.middleware');
 const { createLimiter } = require('../middleware/publicRateLimit.middleware');
 
 // A preview replays up to three days of samples, and the form requests one
@@ -111,6 +111,7 @@ router.delete('/process-rules/:id', async (req, res) => {
 });
 
 router.get('/alerts/history', getAlertHistory);
+router.get('/alerts/history/filters', getAlertHistoryFilters);
 router.get('/alerts', getAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 
@@ -119,7 +120,7 @@ router.get('/alert-rules', getRules);
 // What a rule would have done over the last hours, without saving it.
 router.post('/alert-rules/preview', previewLimiter, postRulePreview);
 
-router.post('/alert-rules', enforceAlertRuleLimit, (req, res, next) => {
+router.post('/alert-rules', (req, res, next) => {
     if (APM_METRICS.includes(req.body?.metric_name)) {
         return postApmRule(req, res, next);
     }

@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AlertHistory from './AlertHistory';
 
-const { apiFetch, fetchAlertHistory } = vi.hoisted(() => ({
+const { apiFetch, fetchAlertHistory, fetchAlertFilterOptions } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   fetchAlertHistory: vi.fn(),
+  fetchAlertFilterOptions: vi.fn(),
 }));
 
 vi.mock('../utils/apiFetch', () => ({
@@ -13,6 +14,7 @@ vi.mock('../utils/apiFetch', () => ({
 
 vi.mock('../services/alertHistory.service', () => ({
   fetchAlertHistory,
+  fetchAlertFilterOptions,
   HISTORY_PAGE_SIZE: 20,
 }));
 
@@ -69,18 +71,23 @@ function mockAlertsResponse(data = alerts) {
         warning: data.filter(alert => alert.severity === 'warning').length,
         critical: data.filter(alert => alert.severity === 'critical').length,
       },
-      available: {
-        hosts: [],
-        metrics: [],
-      },
     });
   });
+}
+
+// The menus know every metric in the sample alerts, so nothing looks new.
+function mockFilterOptions(options = {
+  hosts: [],
+  metrics: ['cpu_usage', 'memory_usage', 'disk_usage', 'host_offline'],
+}) {
+  fetchAlertFilterOptions.mockResolvedValue(options);
 }
 
 describe('AlertHistory page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAlertsResponse();
+    mockFilterOptions();
   });
 
   afterEach(() => {
@@ -273,6 +280,48 @@ describe('AlertHistory page', () => {
     });
 
     expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
+  });
+
+  test('loads the filter options once, not with every refresh', async () => {
+    vi.useFakeTimers();
+
+    render(<AlertHistory />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchAlertFilterOptions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(4);
+    expect(fetchAlertFilterOptions).toHaveBeenCalledTimes(1);
+  });
+
+  test('refreshes the filter options when an alert shows a metric they lack', async () => {
+    mockFilterOptions({ hosts: [], metrics: ['cpu_usage'] });
+
+    render(<AlertHistory />);
+
+    await screen.findByText('CPU USAGE');
+
+    await waitFor(() => {
+      expect(fetchAlertFilterOptions).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  test('keeps showing alerts when the filter options fail to load', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchAlertFilterOptions.mockRejectedValue(new Error('options down'));
+
+    render(<AlertHistory />);
+
+    expect(await screen.findByText('CPU USAGE')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('stops polling after the page unmounts', async () => {

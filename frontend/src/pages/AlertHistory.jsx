@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../utils/apiFetch";
 import { API_BASE_URL } from "../config/api";
 import {
+  fetchAlertFilterOptions,
   fetchAlertHistory,
   HISTORY_PAGE_SIZE
 } from "../services/alertHistory.service";
@@ -12,6 +13,19 @@ import AlertPagination from "../components/alerts/AlertPagination";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "" };
 const EMPTY_COUNTS = { total: 0, active: 0, warning: 0, critical: 0 };
+
+// A new host or metric can raise its first alert while the page is open. When
+// the list shows one the filter menus do not know yet, they are refreshed.
+function hasUnknownOption(available, alerts) {
+  const hostIds = new Set(available.hosts.map((host) => host.id));
+  const metrics = new Set(available.metrics);
+
+  return alerts.some(
+    (alert) =>
+      (alert.host_id != null && !hostIds.has(alert.host_id)) ||
+      (alert.metric_name && !metrics.has(alert.metric_name))
+  );
+}
 
 export default function AlertHistory() {
   const [filters, setFilters] = useState(NO_FILTERS);
@@ -27,6 +41,32 @@ export default function AlertHistory() {
 
   // Only the newest request may update the page.
   const requestId = useRef(0);
+
+  // The filter menus are loaded once, not with every refresh of the list.
+  const availableRef = useRef(available);
+  const optionsLoading = useRef(false);
+
+  const loadOptions = useCallback(async () => {
+    if (optionsLoading.current) return;
+
+    optionsLoading.current = true;
+
+    try {
+      const options = await fetchAlertFilterOptions();
+
+      availableRef.current = options;
+      setAvailable(options);
+    } catch (err) {
+      // The menus keep what they had; the list still works without them.
+      console.error("Failed to fetch alert filter options", err);
+    } finally {
+      optionsLoading.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -46,8 +86,9 @@ export default function AlertHistory() {
       setAlerts(data.alerts);
       setTotal(data.total);
       setCounts(data.counts);
-      setAvailable(data.available);
       setError("");
+
+      if (hasUnknownOption(availableRef.current, data.alerts)) loadOptions();
     } catch (err) {
       if (id !== requestId.current) return;
 
@@ -57,7 +98,7 @@ export default function AlertHistory() {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [filters, page]);
+  }, [filters, page, loadOptions]);
 
   useEffect(() => {
     load();

@@ -18,6 +18,7 @@ const {
     identityChanged,
     lockUserRules
 } = require('./alertRuleDuplicates.service');
+const { assertRuleLimit } = require('./alertRuleLimit.service');
 
 const RULE_SEVERITIES = Object.freeze(['warning', 'critical']);
 
@@ -481,9 +482,7 @@ async function fetchAlertHistory(userId, filters = {}) {
     const [
         alertsResult,
         totalResult,
-        countsResult,
-        hostsResult,
-        metricsResult
+        countsResult
     ] = await Promise.all([
         pool.query(`
             SELECT a.*, h.name AS host_name
@@ -513,22 +512,6 @@ async function fetchAlertHistory(userId, filters = {}) {
             WHERE ${baseWhere}
         `, baseParams),
 
-        pool.query(`
-            SELECT DISTINCT h.id, h.name
-            FROM alerts a
-            JOIN hosts h ON h.id = a.host_id
-            WHERE h.user_id = $1
-            ORDER BY h.name ASC, h.id ASC
-        `, [userId]),
-
-        pool.query(`
-            SELECT DISTINCT a.metric_name
-            FROM alerts a
-            JOIN hosts h ON h.id = a.host_id
-            WHERE h.user_id = $1
-              AND a.metric_name IS NOT NULL
-            ORDER BY a.metric_name ASC
-        `, [userId])
     ]);
 
     return {
@@ -556,13 +539,38 @@ async function fetchAlertHistory(userId, filters = {}) {
         total: totalResult.rows[0].total,
         limit,
         offset,
-        counts: countsResult.rows[0],
-        available: {
-            hosts: hostsResult.rows,
-            metrics: metricsResult.rows.map(row => row.metric_name)
-        }
+        counts: countsResult.rows[0]
     };
 }
+
+// The hosts and metrics that have alerts, for the filter menus. They change
+// rarely, so the page asks once instead of with every refresh of the list.
+async function fetchAlertFilterOptions(userId) {
+    const [hostsResult, metricsResult] = await Promise.all([
+        pool.query(`
+            SELECT DISTINCT h.id, h.name
+            FROM alerts a
+            JOIN hosts h ON h.id = a.host_id
+            WHERE h.user_id = $1
+            ORDER BY h.name ASC, h.id ASC
+        `, [userId]),
+
+        pool.query(`
+            SELECT DISTINCT a.metric_name
+            FROM alerts a
+            JOIN hosts h ON h.id = a.host_id
+            WHERE h.user_id = $1
+              AND a.metric_name IS NOT NULL
+            ORDER BY a.metric_name ASC
+        `, [userId])
+    ]);
+
+    return {
+        hosts: hostsResult.rows,
+        metrics: metricsResult.rows.map(row => row.metric_name)
+    };
+}
+
 async function acknowledgeAlert(alertId, userId) {
     const result = await pool.query(`
         UPDATE alerts a
@@ -701,6 +709,9 @@ async function createRule(userId, rule) {
         if (duplicateId !== null) {
             throw new DuplicateRuleError(duplicateId);
         }
+
+        // Counted under the same lock as the duplicate check.
+        await assertRuleLimit(client, userId);
 
         const routing = rule.notification_routing ?? 'ALL';
         const channelIds = routing === 'SELECTED'
@@ -901,6 +912,7 @@ module.exports = {
     evaluateAlerts,
     fetchAlerts,
     fetchAlertHistory,
+    fetchAlertFilterOptions,
     acknowledgeAlert,
     fetchRules,
     createRule,

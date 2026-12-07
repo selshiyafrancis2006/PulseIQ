@@ -166,10 +166,16 @@ describe('GET /api/alerts/history', () => {
         await addAlert(web, { metric_name: 'disk_usage' });
         await addAlert(web, { metric_name: 'cpu_usage' });
 
-        const { available } = (await history(user)).body;
+        const response = await request(app)
+            .get('/api/alerts/history/filters')
+            .set(authHeader(user.token));
 
-        expect(available.hosts).toEqual([{ id: web, name: 'web' }]);
-        expect(available.metrics).toEqual(['cpu_usage', 'disk_usage']);
+        expect(response.status).toBe(200);
+        expect(response.body.hosts).toEqual([{ id: web, name: 'web' }]);
+        expect(response.body.metrics).toEqual(['cpu_usage', 'disk_usage']);
+
+        // The polled list no longer carries them.
+        expect((await history(user)).body).not.toHaveProperty('available');
     });
 
     test('never shows another user\'s alerts', async () => {
@@ -186,7 +192,12 @@ describe('GET /api/alerts/history', () => {
 
         expect(response.body.total).toBe(1);
         expect(response.body.counts.total).toBe(1);
-        expect(response.body.available.hosts).toHaveLength(1);
+
+        const filters = await request(app)
+            .get('/api/alerts/history/filters')
+            .set(authHeader(mine.token));
+
+        expect(filters.body.hosts).toHaveLength(1);
 
         const probe = await history(mine, `?host_id=${theirHost}`);
 

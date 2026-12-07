@@ -121,7 +121,7 @@ trace. Control characters in `method` or `route` are rejected.
 
 ## 3. Alerts
 
-APM alerts use the same pipeline as host metric alerts: rules in **Alert Rules**,
+APM alerts use the same pipeline as host metric alerts: rules in **Alert Thresholds**,
 history in **Alerts**, breach and recovery tracked per host.
 
 | Rule | Meaning | Default |

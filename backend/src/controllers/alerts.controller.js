@@ -1,6 +1,7 @@
 const {
     fetchAlerts,
     fetchAlertHistory,
+    fetchAlertFilterOptions,
     fetchRules,
     createRule,
     updateRule,
@@ -387,6 +388,15 @@ const getAlertHistory = async (req, res) => {
         return res.status(500).json({ error: 'Failed to fetch alert history' });
     }
 };
+const getAlertHistoryFilters = async (req, res) => {
+    try {
+        return res.json(await fetchAlertFilterOptions(req.user.id));
+    } catch (err) {
+        console.error('Failed to fetch alert history filters:', err);
+        return res.status(500).json({ error: 'Failed to fetch alert history filters' });
+    }
+};
+
 const getRules = async (req, res) => {
     try {
         const rules = await fetchRules(req.user.id);
@@ -450,6 +460,10 @@ const postRule = async (req, res) => {
 
         if (err.code === 'INVALID_RULE') {
             return res.status(400).json({ error: err.message });
+        }
+
+        if (err.code === 'RULE_LIMIT') {
+            return res.status(409).json({ error: err.message });
         }
 
         console.error('Failed to create alert rule:', err);
@@ -663,4 +677,4 @@ const postAcknowledgeAlert = async (req, res) => {
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }
 };
-module.exports = { getAlertHistory, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };
+module.exports = { getAlertHistory, getAlertHistoryFilters, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };

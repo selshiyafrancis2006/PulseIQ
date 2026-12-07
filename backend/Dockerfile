@@ -12,6 +12,8 @@ COPY backend/ ./
 
 COPY shared/ /shared/
 
+COPY docs/ /docs/
+
 # Provide repository paths expected by backend integration tests
 COPY agent/ /agent/
 RUN ln -s /app /backend
