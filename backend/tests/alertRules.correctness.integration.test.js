@@ -95,7 +95,7 @@ test('a rule keeps the severity chosen for it', async () => {
     const { user, hostId, ruleId } = await setup({ severity: 'critical', threshold: 50 });
 
     await cpu(hostId, 60);
-    expect((await alertsFor(hostId))[0].severity).toBe('Critical');
+    expect((await alertsFor(hostId))[0].severity).toBe('critical');
 
     const updated = await putRule(user, ruleId, { severity: 'warning' });
     expect(updated.body.severity).toBe('warning');
@@ -107,7 +107,7 @@ test('a low-value rule is not Critical just because the value is high', async ()
 
     await cpu(hostId, 92);
 
-    expect((await alertsFor(hostId))[0].severity).toBe('Warning');
+    expect((await alertsFor(hostId))[0].severity).toBe('warning');
 });
 
 test('an old replayed sample neither raises nor resolves an alert', async () => {

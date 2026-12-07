@@ -63,13 +63,13 @@ describe('17. warning and critical thresholds', () => {
         await evaluateAlerts({ host_id: hostId, cpu_usage: 85 });
         let alerts = await alertsFor(hostId);
         expect(alerts).toHaveLength(1);
-        expect(alerts[0].severity).toBe('Warning');
+        expect(alerts[0].severity).toBe('warning');
         expect(alerts[0].average_value).toBe(80);
 
         await evaluateAlerts({ host_id: hostId, cpu_usage: 97 });
         alerts = await alertsFor(hostId);
         expect(alerts).toHaveLength(1);
-        expect(alerts[0].severity).toBe('Critical');
+        expect(alerts[0].severity).toBe('critical');
         expect(alerts[0].metric_value).toBe(97);
         expect(alerts[0].average_value).toBe(95);
 
@@ -82,7 +82,7 @@ describe('17. warning and critical thresholds', () => {
         await api(user).post('alert-rules', cpuRule());
         await evaluateAlerts({ host_id: hostId, cpu_usage: 99 });
 
-        expect((await alertsFor(hostId))[0].severity).toBe('Warning');
+        expect((await alertsFor(hostId))[0].severity).toBe('warning');
     });
 
     test('default CPU and memory rules carry the old 90% as a critical threshold', async () => {

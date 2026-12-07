@@ -1,14 +1,20 @@
 const {
-    fetchAlerts,
-    fetchAlertHistory,
-    fetchAlertFilterOptions,
     fetchRules,
     createRule,
     updateRule,
     deleteRule,
-    acknowledgeAlert,
     RULE_SEVERITIES
 } = require('../services/alert.service');
+
+const {
+    decodeCursor,
+    fetchAlerts,
+    fetchAlertHistory,
+    fetchAlertHistoryVersion,
+    fetchAlertFilterOptions,
+    fetchAlertEvents,
+    acknowledgeAlert
+} = require('../services/alertHistory.service');
 
 const { previewRule } = require('../services/alertRulePreview.service');
 
@@ -336,7 +342,7 @@ const getAlertHistory = async (req, res) => {
     try {
         const query = req.query;
 
-        for (const key of ['host_id', 'metric', 'status', 'severity', 'limit', 'offset']) {
+        for (const key of ['host_id', 'metric', 'status', 'severity', 'limit', 'cursor', 'offset']) {
             if (Array.isArray(query[key])) {
                 return res.status(400).json({ error: `${key} must be provided once` });
             }
@@ -364,13 +370,21 @@ const getAlertHistory = async (req, res) => {
         }
 
         const limit = query.limit === undefined ? 20 : Number(query.limit);
-        const offset = query.offset === undefined ? 0 : Number(query.offset);
 
-        if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
-            !Number.isInteger(offset) || offset < 0) {
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+            return res.status(400).json({ error: 'limit must be from 1 to 100' });
+        }
+
+        if (query.offset !== undefined) {
             return res.status(400).json({
-                error: 'limit must be from 1 to 100 and offset must be non-negative integers'
+                error: 'offset is not supported; pass the next_cursor of the previous page as cursor'
             });
+        }
+
+        const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor);
+
+        if (query.cursor !== undefined && !cursor) {
+            return res.status(400).json({ error: 'A valid cursor is required' });
         }
 
         const result = await fetchAlertHistory(req.user.id, {
@@ -379,11 +393,16 @@ const getAlertHistory = async (req, res) => {
             status: query.status ?? null,
             severity: query.severity ?? null,
             limit,
-            offset
+            cursor
         });
 
         return res.json(result);
     } catch (err) {
+        // A well-formed cursor can still name an impossible date.
+        if (req.query.cursor !== undefined && ['22007', '22008'].includes(err.code)) {
+            return res.status(400).json({ error: 'A valid cursor is required' });
+        }
+
         console.error('Failed to fetch alert history:', err);
         return res.status(500).json({ error: 'Failed to fetch alert history' });
     }
@@ -677,4 +696,34 @@ const postAcknowledgeAlert = async (req, res) => {
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }
 };
-module.exports = { getAlertHistory, getAlertHistoryFilters, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };
+const getAlertHistoryVersion = async (req, res) => {
+    try {
+        return res.json({ version: await fetchAlertHistoryVersion(req.user.id) });
+    } catch (err) {
+        console.error('Failed to fetch alert history version:', err);
+        return res.status(500).json({ error: 'Failed to fetch alert history version' });
+    }
+};
+
+const getAlertEvents = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^[1-9]\d*$/.test(String(id)) || Number(id) > 2147483647) {
+            return res.status(400).json({ error: 'A valid alert id is required' });
+        }
+
+        const events = await fetchAlertEvents(Number(id), req.user.id);
+
+        if (!events) {
+            return res.status(404).json({ error: 'Alert not found' });
+        }
+
+        return res.json({ events });
+    } catch (err) {
+        console.error('Failed to fetch alert events:', err);
+        return res.status(500).json({ error: 'Failed to fetch alert events' });
+    }
+};
+
+module.exports = { getAlertHistory, getAlertHistoryVersion, getAlertEvents, getAlertHistoryFilters, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };

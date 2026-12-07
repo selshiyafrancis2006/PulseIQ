@@ -40,4 +40,11 @@ describe('AlertCard history details', () => {
 
     expect(screen.getByText(/Acknowledged by ops@test\.dev/)).toBeInTheDocument();
   });
+  it('shows when a warning was escalated', () => {
+    render(
+      <AlertCard alert={{ ...offline, escalated_at: '2026-12-07T10:20:00Z' }} />
+    );
+
+    expect(screen.getByText(/escalated to critical/)).toBeInTheDocument();
+  });
 });

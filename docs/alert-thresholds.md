@@ -137,21 +137,70 @@ delivers the messages every minute:
 
 ## Alert History
 
-`GET /api/alerts/history` returns one page of alerts (`limit` 1 to 100,
-default 20, plus `offset`), filtered by `host_id`, `metric`, `status`
-(`active` or `resolved`) and `severity`. It also returns the matching `total`
-and `counts` for the summary cards. The counts follow the host and metric
-filters but ignore the status and severity filters, so the cards stay a
-summary of the whole selection. `total` equals `active` plus `resolved`, and
-also `critical` plus `warning`.
+`GET /api/alerts/history` returns one page of alerts, newest first (`limit` 1
+to 100, default 20), filtered by `host_id`, `metric`, `status` (`active` or
+`resolved`) and `severity` (`warning`, `critical` or `info`). It also returns
+the matching `total` and `counts` for the summary cards. The counts follow the
+host and metric filters but ignore the status and severity filters, so the
+cards stay a summary of the whole selection. `total` equals `active` plus
+`resolved`, and also `critical` plus `warning` plus `info`.
+
+Pages use a cursor on `(timestamp, id)`, not an offset. Pass the response's
+`next_cursor` as `cursor` to get the next page; it is `null` on the last one.
+Alerts raised in the meantime do not shift the page. `offset` is refused.
 
 `host_recovered` events are not listed or counted: the recovery shows on the
 `host_offline` alert through its `resolved_at`. Acknowledged alerts carry
-`acknowledged_by_email`.
+`acknowledged_by_email`, and escalated ones `escalated_at`.
+
+### Timeline
+
+`GET /api/alerts/:id/events` lists what happened to one alert, oldest first:
+`trigger`, `escalate`, `acknowledge` and `resolve`, each with its time and the
+severity at that moment. Database triggers write the `alert_events` table, so
+every kind of alert is covered. Alerts that existed before the table was added
+have no severity on their backfilled events, and no escalation event.
+
+### Refresh
+
+The page polls `GET /api/alerts/history/version` every 10 seconds. The version
+changes when any of your alerts gets a new timeline event, and only then does
+the page reload the list and counts. It also reloads once a minute, to pick up
+what has no event (retention, a renamed host). Nothing is requested while the
+tab is hidden.
+
+### Storage
+
+`alerts.severity` is stored lowercase and limited by a CHECK constraint. The
+API returns `Warning`, `Critical` and `Info`.
+
+Existing installations apply
+`backend/migrations/20261217_alert_history_tier2.sql`.
+
+### Query performance
+
+`EXPLAIN ANALYZE` of the list query on PostgreSQL 16 with 100,000 alerts on 51
+hosts (median of 5 warm runs; a local measurement, so compare the columns
+rather than the absolute times). The first user owns 10 hosts and about 20,000
+alerts; the quiet user owns one host with 5 old alerts.
+
+| Request               | Before (offset) | After (keyset) | Index used after                |
+|-----------------------|-----------------|----------------|---------------------------------|
+| First page            | 0.19 ms         | 0.60 ms        | `idx_alerts_host_time_id`       |
+| Page 200              | 8.98 ms         | 0.46 ms        | `idx_alerts_host_time_id`       |
+| `status=active`       | 2.43 ms         | 1.29 ms        | `idx_alerts_open`               |
+| `severity=critical`   | 1.44 ms         | 0.95 ms        | `idx_alerts_host_severity_time` |
+| Quiet user, first page | 34.53 ms       | 0.18 ms        | `idx_alerts_host_time_id`       |
+
+The first page of a busy user is slightly slower, because up to one page is
+read from each host before merging. In return the cost does not grow with the
+page number or with other users' history. `total` and the summary `counts`
+still read every matching alert, which is why the page reloads them only when
+something changed.
 
 The host and metric menus come from `GET /api/alerts/history/filters`. The page
 loads them once, and again only when the list shows a host or metric the menus
-do not know yet, so the 10-second refresh runs only the list queries.
+do not know yet, so refreshing the list never reloads them.
 
 ## Retention
 
@@ -182,9 +231,24 @@ default. All of them are listed in `backend/.env.example`.
 |----------------------------|---------------------------------------------------------|
 | Decision logic             | `backend/src/services/alertRuleEngine.js`               |
 | Live evaluation, rule CRUD | `backend/src/services/alert.service.js`                 |
+| History and acknowledge    | `backend/src/services/alertHistory.service.js`          |
 | Preview                    | `backend/src/services/alertRulePreview.service.js`      |
 | No data                    | `backend/src/services/alertNoData.service.js`           |
 | Duplicates and the lock    | `backend/src/services/alertRuleDuplicates.service.js`   |
 | Rule limit                 | `backend/src/services/alertRuleLimit.service.js`        |
 | Outbox and delivery        | `backend/src/services/alertNotificationOutbox.service.js` |
 | Retention                  | `backend/src/services/alertRetention.service.js`        |
+## Applying the Tier 2 migration
+
+Fresh installations receive the schema through backend/init.sql. Existing installations must apply the migration explicitly because PostgreSQL does not rerun initialization scripts for an existing data volume.
+
+Before deploying the Tier 2 backend to an existing installation:
+
+1. Take and verify a database backup.
+2. From the repository root, apply the migration:
+
+   `cmd /c "docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d pulseiq < backend\migrations\20261217_alert_history_tier2.sql"`
+
+3. Confirm the migration completed successfully before deploying the new backend code.
+
+The migration is designed to be safe to run more than once. Keep the backup until deployment verification is complete. Adjust the database name or Compose service if the deployment uses different values.

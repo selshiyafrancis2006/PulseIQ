@@ -91,6 +91,13 @@ export default function AlertCard({
         </span>
       </p>
 
+      {alert.escalated_at && (
+        <p className="mt-1 text-sm text-gray-400">
+          Opened as warning, escalated to critical{" · "}
+          {new Date(alert.escalated_at).toLocaleString()}
+        </p>
+      )}
+
       {isHostOffline ? (
         <div className="mt-4 bg-[#151515] p-4 rounded-lg">
           <p className="text-red-400 font-semibold">

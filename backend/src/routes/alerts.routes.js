@@ -6,6 +6,8 @@ const db = require('../config/db');
 const {
     getAlertHistory,
     getAlertHistoryFilters,
+    getAlertHistoryVersion,
+    getAlertEvents,
     getAlerts,
     getRules,
     postRule,
@@ -112,6 +114,8 @@ router.delete('/process-rules/:id', async (req, res) => {
 
 router.get('/alerts/history', getAlertHistory);
 router.get('/alerts/history/filters', getAlertHistoryFilters);
+router.get('/alerts/history/version', getAlertHistoryVersion);
+router.get('/alerts/:id/events', getAlertEvents);
 router.get('/alerts', getAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 

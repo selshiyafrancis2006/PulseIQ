@@ -2,20 +2,23 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AlertHistory from './AlertHistory';
 
-const { apiFetch, fetchAlertHistory, fetchAlertFilterOptions } = vi.hoisted(() => ({
-  apiFetch: vi.fn(),
+const {
+  acknowledgeAlert,
+  fetchAlertHistory,
+  fetchAlertHistoryVersion,
+  fetchAlertFilterOptions,
+} = vi.hoisted(() => ({
+  acknowledgeAlert: vi.fn(),
+  fetchAlertHistoryVersion: vi.fn(),
   fetchAlertHistory: vi.fn(),
   fetchAlertFilterOptions: vi.fn(),
-}));
-
-vi.mock('../utils/apiFetch', () => ({
-  apiFetch,
 }));
 
 vi.mock('../services/alertHistory.service', () => ({
   fetchAlertHistory,
   fetchAlertFilterOptions,
-  HISTORY_PAGE_SIZE: 20,
+  fetchAlertHistoryVersion,
+  acknowledgeAlert,
 }));
 
 const alerts = [
@@ -63,6 +66,8 @@ function mockAlertsResponse(data = alerts) {
     return Promise.resolve({
       alerts: filteredAlerts,
       total: data.length,
+      nextCursor: null,
+      version: 'v1',
       counts: {
         total: data.length,
         active: data.filter(alert =>
@@ -90,6 +95,7 @@ describe('AlertHistory page', () => {
     vi.clearAllMocks();
     mockAlertsResponse();
     mockFilterOptions();
+    fetchAlertHistoryVersion.mockResolvedValue('v1');
   });
 
   afterEach(() => {
@@ -118,7 +124,7 @@ describe('AlertHistory page', () => {
         metric: '',
         status: '',
         severity: '',
-        page: 0,
+        cursor: null,
       });
     });
   });
@@ -275,23 +281,93 @@ describe('AlertHistory page', () => {
     ).toBeInTheDocument();
   });
 
-  test('refreshes alerts every 10 seconds', async () => {
+  test('reloads the list only when the version changes', async () => {
     vi.useFakeTimers();
 
     render(<AlertHistory />);
 
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(10000);
     });
 
+    expect(fetchAlertHistoryVersion).toHaveBeenCalledTimes(1);
     expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
+
+    fetchAlertHistoryVersion.mockResolvedValue('v2');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
 
     expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
+  });
+
+  test('reloads the list once a minute even without a version change', async () => {
+    vi.useFakeTimers();
+
+    render(<AlertHistory />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
+  });
+
+  test('does not poll while the tab is hidden and reloads on return', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    visibility.mockReturnValue('visible');
+
+    render(<AlertHistory />);
+    await act(async () => {});
+
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120000);
+    });
+
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
+    expect(fetchAlertHistoryVersion).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
+  });
+
+  test('pages forward and back with cursors', async () => {
+    fetchAlertHistory.mockImplementation(({ cursor }) =>
+      Promise.resolve({
+        alerts: [alerts[cursor ? 1 : 0]],
+        total: 2,
+        nextCursor: cursor ? null : 'second',
+        version: 'v1',
+        counts: {},
+      })
+    );
+
+    render(<AlertHistory />);
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('MEMORY USAGE');
+
+    expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'second' })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('CPU USAGE');
+
+    expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: null })
+    );
   });
 
   test('loads the filter options once, not with every refresh', async () => {
@@ -307,10 +383,10 @@ describe('AlertHistory page', () => {
     expect(fetchAlertFilterOptions).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30000);
+      await vi.advanceTimersByTimeAsync(60000);
     });
 
-    expect(fetchAlertHistory).toHaveBeenCalledTimes(4);
+    expect(fetchAlertHistory).toHaveBeenCalledTimes(2);
     expect(fetchAlertFilterOptions).toHaveBeenCalledTimes(1);
   });
 
@@ -363,12 +439,9 @@ describe('AlertHistory page', () => {
 
     const acknowledgedAt = '2026-11-01T06:00:00.000Z';
 
-    apiFetch.mockResolvedValueOnce({
-      ok: true,
-      json: vi.fn().mockResolvedValue({
-        acknowledged_at: acknowledgedAt,
-        acknowledged_by: 42,
-      }),
+    acknowledgeAlert.mockResolvedValueOnce({
+      acknowledged_at: acknowledgedAt,
+      acknowledged_by: 42,
     });
 
     fireEvent.click(
@@ -379,10 +452,7 @@ describe('AlertHistory page', () => {
       expect(screen.getAllByText(/Acknowledged/)).toHaveLength(1);
     });
 
-    expect(apiFetch).toHaveBeenCalledWith(
-      'http://localhost:5000/api/alerts/1/acknowledge',
-      { method: 'POST' }
-    );
+    expect(acknowledgeAlert).toHaveBeenCalledWith(1);
 
     expect(
       screen.getAllByRole('button', { name: 'Acknowledge' })
@@ -396,7 +466,7 @@ describe('AlertHistory page', () => {
 
     await screen.findByText('HOST OFFLINE');
 
-    apiFetch.mockResolvedValueOnce({ ok: false });
+    acknowledgeAlert.mockRejectedValueOnce(new Error('nope'));
 
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Acknowledge' })[0]

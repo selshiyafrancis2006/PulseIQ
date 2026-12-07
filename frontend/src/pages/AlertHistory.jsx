@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch } from "../utils/apiFetch";
-import { API_BASE_URL } from "../config/api";
+import usePageVisible from "../hooks/usePageVisible";
 import {
+  acknowledgeAlert,
   fetchAlertFilterOptions,
   fetchAlertHistory,
-  HISTORY_PAGE_SIZE
+  fetchAlertHistoryVersion
 } from "../services/alertHistory.service";
 import AlertList from "../components/alerts/AlertList";
 import AlertSummary from "../components/alerts/AlertSummary";
@@ -12,6 +12,10 @@ import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "" };
+const POLL_MS = 10000;
+// A full reload at least this often covers what the version check cannot see,
+// such as alerts removed by retention or a renamed host.
+const FULL_REFRESH_MS = 60000;
 const EMPTY_COUNTS = { total: 0, active: 0, resolved: 0, warning: 0, critical: 0, info: 0 };
 
 // A new host or metric can raise its first alert while the page is open. When
@@ -29,7 +33,9 @@ function hasUnknownOption(available, alerts) {
 
 export default function AlertHistory() {
   const [filters, setFilters] = useState(NO_FILTERS);
-  const [page, setPage] = useState(0);
+  // One entry per page visited: the cursor that loads it (null = newest).
+  const [cursors, setCursors] = useState([null]);
+  const [nextCursor, setNextCursor] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState(EMPTY_COUNTS);
@@ -39,8 +45,15 @@ export default function AlertHistory() {
   const [acknowledgingIds, setAcknowledgingIds] = useState([]);
   const [acknowledgementErrors, setAcknowledgementErrors] = useState({});
 
+  const page = cursors.length - 1;
+  const cursor = cursors[page];
+  const visible = usePageVisible();
+
   // Only the newest request may update the page.
   const requestId = useRef(0);
+
+  // What the last full load saw, to decide when the next one is needed.
+  const loaded = useRef({ version: null, at: 0 });
 
   // The filter menus are loaded once, not with every refresh of the list.
   const availableRef = useRef(available);
@@ -72,18 +85,20 @@ export default function AlertHistory() {
     const id = ++requestId.current;
 
     try {
-      const data = await fetchAlertHistory({ ...filters, page });
+      const data = await fetchAlertHistory({ ...filters, cursor });
 
       if (id !== requestId.current) return;
 
-      // Filters can leave the current page past the end (alerts were
-      // cleaned up, or a refresh found fewer): go back to the last page.
-      if (data.alerts.length === 0 && data.total > 0 && page > 0) {
-        setPage(Math.ceil(data.total / HISTORY_PAGE_SIZE) - 1);
+      // The page can empty out (alerts were cleaned up, or no longer match a
+      // filter): go back one page.
+      if (data.alerts.length === 0 && cursor) {
+        setCursors((current) => current.slice(0, -1));
         return;
       }
 
+      loaded.current = { version: data.version, at: Date.now() };
       setAlerts(data.alerts);
+      setNextCursor(data.nextCursor);
       setTotal(data.total);
       setCounts(data.counts);
       setError("");
@@ -93,39 +108,78 @@ export default function AlertHistory() {
       if (id !== requestId.current) return;
 
       console.error("Failed to fetch alerts", err);
+      // Try a full load again on the next poll.
+      loaded.current = { version: null, at: 0 };
       // Keep what is on screen; just say the refresh failed.
       setError(err.message || "Could not load alerts.");
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [filters, page, loadOptions]);
+  }, [filters, cursor, loadOptions]);
 
+  // Nothing is requested while the tab is hidden. Coming back reloads at once.
   useEffect(() => {
+    if (!visible) return undefined;
+
+    let active = true;
+    let checking = false;
+
+    const poll = async () => {
+      if (checking) return;
+
+      checking = true;
+
+      try {
+        let changed = Date.now() - loaded.current.at >= FULL_REFRESH_MS;
+
+        if (!changed) {
+          try {
+            changed = (await fetchAlertHistoryVersion()) !== loaded.current.version;
+          } catch {
+            // The full load reports the problem.
+            changed = true;
+          }
+        }
+
+        if (active && changed) await load();
+      } finally {
+        checking = false;
+      }
+    };
+
     load();
 
-    const interval = setInterval(load, 10000);
+    const interval = setInterval(poll, POLL_MS);
 
     return () => {
+      active = false;
       clearInterval(interval);
       requestId.current += 1;
     };
-  }, [load]);
+  }, [load, visible]);
 
   const setFilter = (name, value) => {
     setLoading(true);
-    setPage(0);
+    setCursors([null]);
+    setNextCursor(null);
     setFilters((current) => ({ ...current, [name]: value }));
   };
 
   const clearFilters = () => {
     setLoading(true);
-    setPage(0);
+    setCursors([null]);
+    setNextCursor(null);
     setFilters(NO_FILTERS);
   };
 
-  const changePage = (next) => {
+  const showNextPage = () => {
     setLoading(true);
-    setPage(next);
+    setCursors((current) => [...current, nextCursor]);
+  };
+
+  const showPreviousPage = () => {
+    setLoading(true);
+    setCursors((current) => current.slice(0, -1));
   };
 
   const hasActiveFilters = Object.values(filters).some(Boolean);
@@ -141,16 +195,7 @@ export default function AlertHistory() {
     });
 
     try {
-      const res = await apiFetch(
-        `${API_BASE_URL}/api/alerts/${alertId}/acknowledge`,
-        { method: "POST" }
-      );
-
-      if (!res.ok) {
-        throw new Error("Failed to acknowledge alert");
-      }
-
-      const data = await res.json();
+      const data = await acknowledgeAlert(alertId);
 
       setAlerts((current) =>
         current.map((alert) =>
@@ -242,9 +287,10 @@ export default function AlertHistory() {
 
       <AlertPagination
         page={page}
-        pageSize={HISTORY_PAGE_SIZE}
+        hasNext={Boolean(nextCursor)}
         total={total}
-        onPage={changePage}
+        onPrevious={showPreviousPage}
+        onNext={showNextPage}
         disabled={loading}
       />
     </div>

@@ -82,21 +82,118 @@ describe('GET /api/alerts/history', () => {
         expect(first.status).toBe(200);
         expect(first.body.alerts).toHaveLength(20);
         expect(first.body.total).toBe(45);
-        expect(first.body).toMatchObject({ limit: 20, offset: 0 });
+        expect(first.body.limit).toBe(20);
 
-        const third = await history(user, '?limit=20&offset=40');
+        const second = await history(user, `?cursor=${first.body.next_cursor}`);
+        const third = await history(user, `?cursor=${second.body.next_cursor}`);
 
         expect(third.body.alerts).toHaveLength(5);
+        expect(third.body.next_cursor).toBeNull();
 
         // Newest first, and pages do not overlap.
         const ids = [
             ...first.body.alerts,
-            ...(await history(user, '?offset=20')).body.alerts,
+            ...second.body.alerts,
             ...third.body.alerts
         ].map((alert) => alert.id);
 
         expect(new Set(ids).size).toBe(45);
         expect(ids).toEqual([...ids].sort((a, b) => b - a));
+    });
+
+    test('a new alert does not shift the next page', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'web');
+        const ids = [];
+
+        for (let i = 0; i < 5; i += 1) {
+            ids.push(await addAlert(hostId));
+        }
+
+        const first = await history(user, '?limit=2');
+
+        await addAlert(hostId);
+
+        const second = await history(user, `?limit=2&cursor=${first.body.next_cursor}`);
+
+        expect(first.body.alerts.map((alert) => alert.id)).toEqual([ids[4], ids[3]]);
+        expect(second.body.alerts.map((alert) => alert.id)).toEqual([ids[2], ids[1]]);
+    });
+
+    test('alerts that share a timestamp are split across pages by id', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'web');
+
+        await pool.query(
+            `INSERT INTO alerts (metric_name, severity, host_id, timestamp)
+             SELECT 'cpu_usage', 'warning', $1, '2026-12-01 10:00:00.123456+00'
+             FROM generate_series(1, 5)`,
+            [hostId]
+        );
+
+        const seen = [];
+        let query = '?limit=2';
+
+        while (query) {
+            const { body } = await history(user, query);
+
+            seen.push(...body.alerts.map((alert) => alert.id));
+            query = body.next_cursor && `?limit=2&cursor=${body.next_cursor}`;
+        }
+
+        expect(seen).toHaveLength(5);
+        expect(new Set(seen).size).toBe(5);
+    });
+
+    test('stores severity lowercase and rejects unknown values', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'web');
+        const id = await addAlert(hostId, { severity: 'Critical' });
+
+        const stored = await pool.query('SELECT severity FROM alerts WHERE id = $1', [id]);
+
+        expect(stored.rows[0].severity).toBe('critical');
+        expect((await history(user)).body.alerts[0].severity).toBe('Critical');
+        await expect(addAlert(hostId, { severity: 'urgent' }))
+            .rejects.toThrow('alerts_severity_check');
+    });
+
+    test('keeps a timeline of trigger, escalation, acknowledgement and resolution', async () => {
+        const user = await createUser();
+        const other = await createUser();
+        const hostId = await registerHost(user, 'web');
+        const id = await addAlert(hostId);
+        const events = (who) => request(app)
+            .get(`/api/alerts/${id}/events`)
+            .set(authHeader(who.token));
+        const version = async () => (await request(app)
+            .get('/api/alerts/history/version')
+            .set(authHeader(user.token))).body.version;
+
+        const before = await version();
+
+        await pool.query(
+            "UPDATE alerts SET severity = 'Critical', metric_value = 97 WHERE id = $1",
+            [id]
+        );
+        await request(app)
+            .post(`/api/alerts/${id}/acknowledge`)
+            .set(authHeader(user.token));
+        await pool.query('UPDATE alerts SET resolved_at = NOW() WHERE id = $1', [id]);
+
+        const response = await events(user);
+
+        expect(response.body.events.map((event) => [event.type, event.severity])).toEqual([
+            ['trigger', 'Warning'],
+            ['escalate', 'Critical'],
+            ['acknowledge', 'Critical'],
+            ['resolve', 'Critical']
+        ]);
+        expect(response.body.events[0].value).toBe(90);
+        expect(response.body.events[2].user_email).toBe(user.email);
+        expect((await history(user)).body.alerts[0].escalated_at).not.toBeNull();
+        expect(await version()).not.toBe(before);
+        expect((await events(other)).status).toBe(404);
     });
 
     test('includes the host name on every alert', async () => {
@@ -255,7 +352,8 @@ describe('GET /api/alerts/history', () => {
         ['severity=info,critical'],
         ['limit=0'],
         ['limit=101'],
-        ['offset=-1'],
+        ['offset=20'],
+        ['cursor=nonsense'],
         ['limit=1.5'],
         ['metric=']
     ])('rejects invalid query %s', async (query) => {

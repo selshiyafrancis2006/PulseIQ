@@ -10,12 +10,13 @@ export async function fetchAlertHistory({
   metric = '',
   status = '',
   severity = '',
-  page = 0
+  cursor = null
 } = {}) {
   const params = new URLSearchParams()
 
   params.set('limit', String(HISTORY_PAGE_SIZE))
-  params.set('offset', String(page * HISTORY_PAGE_SIZE))
+
+  if (cursor) params.set('cursor', cursor)
 
   if (host) params.set('host_id', host)
   if (metric) params.set('metric', metric)
@@ -36,6 +37,8 @@ export async function fetchAlertHistory({
   return {
     alerts: data.alerts,
     total: Number(data.total) || 0,
+    nextCursor: data.next_cursor ?? null,
+    version: data.version ?? null,
     counts: {
       total: 0,
       active: 0,
@@ -61,4 +64,30 @@ export async function fetchAlertFilterOptions() {
     hosts: Array.isArray(data?.hosts) ? data.hosts : [],
     metrics: Array.isArray(data?.metrics) ? data.metrics : []
   }
+}
+
+// Changes whenever an alert is triggered, escalated, acknowledged or resolved.
+// Much cheaper than loading the list again.
+export async function fetchAlertHistoryVersion() {
+  const res = await apiFetch(`${API_BASE_URL}/api/alerts/history/version`)
+  const data = await res.json().catch(() => null)
+
+  if (!res.ok || !data?.version) {
+    throw new Error(data?.error || 'Could not check for new alerts.')
+  }
+
+  return data.version
+}
+
+export async function acknowledgeAlert(alertId) {
+  const res = await apiFetch(
+    `${API_BASE_URL}/api/alerts/${alertId}/acknowledge`,
+    { method: 'POST' }
+  )
+
+  if (!res.ok) {
+    throw new Error('Failed to acknowledge alert')
+  }
+
+  return res.json()
 }
