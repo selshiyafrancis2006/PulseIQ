@@ -10,6 +10,7 @@ import AlertFilters from "../components/alertRules/AlertFilters";
 import AlertSummary from "../components/alertRules/AlertSummary";
 import { sortAlertRules } from "../utils/alertSort";
 import useHosts from '../hooks/useHosts';
+import useNotificationChannels from '../hooks/useNotificationChannels';
 import { METRICS } from '../config/metricNames';
 
 import {
@@ -39,6 +40,7 @@ export default function AlertRules() {
   const [processError, setProcessError] = useState("");
 
   const { hosts, error: hostsError } = useHosts();
+  const { channels } = useNotificationChannels();
 
   useEffect(() => {
     let active = true;
@@ -235,6 +237,7 @@ export default function AlertRules() {
         <div className="mb-6">
           <AlertRuleForm
             hosts={hosts}
+            channels={channels}
             onSave={handleCreateRule}
             onCancel={() => setShowCreateForm(false)}
           />
@@ -278,6 +281,7 @@ export default function AlertRules() {
               key={editingRuleId}
               rule={editingRule}
               hosts={hosts}
+              channels={channels}
               onSave={handleUpdateRule}
               onCancel={() => setEditingRuleId(null)}
             />

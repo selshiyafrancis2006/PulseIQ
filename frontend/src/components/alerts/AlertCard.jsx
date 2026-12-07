@@ -46,6 +46,7 @@ export default function AlertCard({
     metricName.replace(/_/g, " ").toUpperCase();
 
   const status = alert.resolved_at ? "Resolved" : "Triggered";
+  const isNoData = alert.kind === "no_data";
 
   return (
     <div
@@ -89,6 +90,19 @@ export default function AlertCard({
           </p>
           <p className="text-gray-400 text-sm mt-1">
             No heartbeat received for more than 30 seconds.
+          </p>
+        </div>
+      ) : isNoData ? (
+        <div className="mt-4 bg-[#151515] p-4 rounded-lg">
+          <p className="text-amber-400 font-semibold">
+            No data received
+          </p>
+          <p className="text-gray-400 text-sm mt-1">
+            This metric sent nothing for {alert.current_value} minutes
+            (limit: {alert.threshold_value} minutes) while the host stayed online.
+          </p>
+          <p className="text-emerald-400 font-semibold text-sm mt-2">
+            {status}
           </p>
         </div>
       ) : (

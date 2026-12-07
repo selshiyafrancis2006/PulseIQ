@@ -246,7 +246,7 @@ describe('host metric notifications from the alert engine', () => {
             type: HOST_METRIC_ALERT,
             host: { id: hostId, name: hostName },
             metricName: 'cpu_usage',
-            severity: 'Critical'
+            severity: 'Warning'
         });
     });
 

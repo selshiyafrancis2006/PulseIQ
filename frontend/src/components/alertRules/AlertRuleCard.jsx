@@ -3,6 +3,28 @@ import { updateAlertRule } from "../../services/alert.service";
 import { severityConfig } from "../../config/alertSeverity";
 import { METRICS } from "../../config/metricNames";
 import { OPERATORS } from "../../config/operators";
+import ThresholdPreview from "./ThresholdPreview";
+
+function formatSeconds(seconds) {
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+// The fields that decide when a rule fires; the preview endpoint takes these.
+function previewFields(rule) {
+  return {
+    metric_name: rule.metric_name,
+    operator: rule.operator,
+    threshold: rule.threshold,
+    duration: rule.duration ?? 1,
+    severity: rule.severity || "warning",
+    host_id: rule.host_id ?? null,
+    critical_threshold: rule.critical_threshold ?? null,
+    recovery_threshold: rule.recovery_threshold ?? null,
+    duration_seconds: rule.duration_seconds ?? null
+  };
+}
 
 export default function AlertRuleCard({
   rule,
@@ -14,6 +36,7 @@ export default function AlertRuleCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
 
   async function toggleRule() {
     try {
@@ -110,6 +133,12 @@ export default function AlertRuleCard({
             </span>
           </p>
 
+          {rule.critical_threshold != null && (
+            <p className="text-sm text-red-300" data-testid="critical-level">
+              Critical at {rule.critical_threshold}{metric?.unit || ""}
+            </p>
+          )}
+
           <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
@@ -204,14 +233,66 @@ export default function AlertRuleCard({
 
             <div>
               <p className="text-xs text-gray-500 uppercase">Consecutive Samples</p>
-              <p className="mt-2 text-sm text-white">{rule.duration ?? 1}</p>
+              <p className="mt-2 text-sm text-white">
+                {rule.duration_seconds
+                  ? `For ${formatSeconds(rule.duration_seconds)}`
+                  : rule.duration ?? 1}
+              </p>
             </div>
+
+            {rule.recovery_threshold != null && (
+              <div>
+                <p className="text-xs text-gray-500 uppercase">Recovers at</p>
+                <p className="mt-2 text-sm text-white">
+                  {rule.recovery_threshold}{metric?.unit || ""}
+                </p>
+              </div>
+            )}
+
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Notifies</p>
+              <p className="mt-2 text-sm text-white">
+                {rule.notification_routing === "SELECTED"
+                  ? `${(rule.channel_ids || []).length} selected channel(s)`
+                  : "All channels"}
+                {rule.renotify_minutes
+                  ? `, repeats every ${rule.renotify_minutes} min`
+                  : ""}
+              </p>
+            </div>
+
+            {rule.no_data_minutes != null && (
+              <div>
+                <p className="text-xs text-gray-500 uppercase">No data</p>
+                <p className="mt-2 text-sm text-white">
+                  After {rule.no_data_minutes} min
+                </p>
+              </div>
+            )}
 
             <div>
               <p className="text-xs text-gray-500 uppercase">Rule ID</p>
               <p className="mt-2 text-sm text-white">#{rule.id}</p>
             </div>
           </div>
+
+          {!rule.apm && !String(rule.metric_name).startsWith("apm_") && (
+            <div className="mt-5">
+              <button
+                type="button"
+                onClick={() => setShowPreview((current) => !current)}
+                className="text-sm text-emerald-400 hover:text-emerald-300"
+              >
+                {showPreview ? "Hide preview" : "Preview last 24h"}
+              </button>
+
+              {showPreview && (
+                <div className="mt-3">
+                  <ThresholdPreview rule={previewFields(rule)} />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

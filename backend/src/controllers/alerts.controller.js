@@ -9,6 +9,8 @@ const {
     RULE_SEVERITIES
 } = require('../services/alert.service');
 
+const { previewRule } = require('../services/alertRulePreview.service');
+
 const { METRIC_NAMES, isPercentageMetric } = require('../config/metricRegistry');
 const VALID_METRICS = new Set(METRIC_NAMES);
 
@@ -22,8 +24,100 @@ const RULE_FIELDS = new Set([
     'duration',
     'is_active',
     'host_id',
-    'severity'
+    'severity',
+    'critical_threshold',
+    'recovery_threshold',
+    'duration_seconds',
+    'notification_routing',
+    'channel_ids',
+    'renotify_minutes',
+    'no_data_minutes'
 ]);
+
+const has = (object, key) =>
+    Object.prototype.hasOwnProperty.call(object, key);
+
+const isUpward = (operator) => operator === '>' || operator === '>=';
+
+// Checks a level (critical or recovery threshold): a finite number that is
+// non-negative, at most 100 on percentage metrics, or null to switch it off.
+function validateLevel(body, field, label) {
+    if (!has(body, field) || body[field] === null) return null;
+
+    const value = body[field];
+
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return `${field} must be a finite number or null`;
+    }
+
+    if (value < 0) {
+        return `${field} must be non-negative`;
+    }
+
+    if (
+        body.metric_name &&
+        isPercentageMetric(body.metric_name) &&
+        value > 100
+    ) {
+        return `${label} must not exceed 100 on a percentage metric`;
+    }
+
+    return null;
+}
+
+// Fields that depend on each other. Runs on a create body and on an edited
+// rule after its changes are merged, so it only checks what is present.
+function validateLevelOrder(rule) {
+    const hasOperator = typeof rule.operator === 'string';
+    const hasThreshold =
+        typeof rule.threshold === 'number' && Number.isFinite(rule.threshold);
+    const critical = rule.critical_threshold;
+    const recovery = rule.recovery_threshold;
+
+    if (hasOperator && hasThreshold) {
+        const upward = isUpward(rule.operator);
+
+        if (
+            typeof critical === 'number' &&
+            (upward ? critical <= rule.threshold : critical >= rule.threshold)
+        ) {
+            return upward
+                ? 'critical_threshold must be higher than the warning threshold'
+                : 'critical_threshold must be lower than the warning threshold';
+        }
+
+        if (
+            typeof recovery === 'number' &&
+            (upward ? recovery >= rule.threshold : recovery <= rule.threshold)
+        ) {
+            return upward
+                ? 'recovery_threshold must be lower than the warning threshold'
+                : 'recovery_threshold must be higher than the warning threshold';
+        }
+    }
+
+    if (typeof critical === 'number' && rule.severity === 'critical') {
+        return 'A rule with a critical_threshold must have severity warning';
+    }
+
+    if (
+        rule.notification_routing === 'SELECTED' &&
+        Array.isArray(rule.channel_ids) &&
+        rule.channel_ids.length === 0
+    ) {
+        return 'Select at least one notification channel';
+    }
+
+    if (
+        rule.notification_routing === 'ALL' &&
+        Array.isArray(rule.channel_ids) &&
+        rule.channel_ids.length > 0
+    ) {
+        return 'channel_ids can only be used with notification_routing SELECTED';
+    }
+
+    return null;
+}
 
 function validateRuleFields(body, { creating = false } = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -101,6 +195,76 @@ function validateRuleFields(body, { creating = false } = {}) {
     ) {
         return 'severity must be warning or critical';
     }
+
+    const criticalError = validateLevel(
+        body,
+        'critical_threshold',
+        'critical_threshold'
+    );
+
+    if (criticalError) return criticalError;
+
+    const recoveryError = validateLevel(
+        body,
+        'recovery_threshold',
+        'recovery_threshold'
+    );
+
+    if (recoveryError) return recoveryError;
+
+    if (has(body, 'duration_seconds') && body.duration_seconds !== null) {
+        if (
+            !Number.isInteger(body.duration_seconds) ||
+            body.duration_seconds < 1 ||
+            body.duration_seconds > 86400
+        ) {
+            return 'duration_seconds must be an integer from 1 to 86400';
+        }
+    }
+
+    if (has(body, 'renotify_minutes') && body.renotify_minutes !== null) {
+        if (
+            !Number.isInteger(body.renotify_minutes) ||
+            body.renotify_minutes < 5 ||
+            body.renotify_minutes > 10080
+        ) {
+            return 'renotify_minutes must be an integer from 5 to 10080';
+        }
+    }
+
+    if (has(body, 'no_data_minutes') && body.no_data_minutes !== null) {
+        if (
+            !Number.isInteger(body.no_data_minutes) ||
+            body.no_data_minutes < 1 ||
+            body.no_data_minutes > 1440
+        ) {
+            return 'no_data_minutes must be an integer from 1 to 1440';
+        }
+    }
+
+    if (
+        has(body, 'notification_routing') &&
+        !['ALL', 'SELECTED'].includes(body.notification_routing)
+    ) {
+        return 'notification_routing must be ALL or SELECTED';
+    }
+
+    if (has(body, 'channel_ids')) {
+        const ids = body.channel_ids;
+
+        if (
+            !Array.isArray(ids) ||
+            ids.length > 50 ||
+            ids.some(id => !Number.isSafeInteger(id) || id < 1) ||
+            new Set(ids).size !== ids.length
+        ) {
+            return 'channel_ids must be a list of up to 50 distinct positive integers';
+        }
+    }
+
+    const orderError = validateLevelOrder(body);
+
+    if (orderError) return orderError;
 
     if (Object.prototype.hasOwnProperty.call(body, 'host_id')) {
         const hostId = body.host_id;
@@ -241,6 +405,15 @@ const postRule = async (req, res) => {
             return res.status(400).json({ error: validationError });
         }
 
+        if (
+            (req.body.channel_ids?.length ?? 0) > 0 &&
+            req.body.notification_routing !== 'SELECTED'
+        ) {
+            return res.status(400).json({
+                error: 'channel_ids can only be used with notification_routing SELECTED'
+            });
+        }
+
         const rule = {
             metric_name: req.body.metric_name,
             operator: req.body.operator,
@@ -248,7 +421,14 @@ const postRule = async (req, res) => {
             duration: req.body.duration ?? 1,
             is_active: req.body.is_active ?? true,
             host_id: req.body.host_id ?? null,
-            severity: req.body.severity ?? 'warning'
+            severity: req.body.severity ?? 'warning',
+            critical_threshold: req.body.critical_threshold ?? null,
+            recovery_threshold: req.body.recovery_threshold ?? null,
+            duration_seconds: req.body.duration_seconds ?? null,
+            notification_routing: req.body.notification_routing ?? 'ALL',
+            channel_ids: req.body.channel_ids ?? [],
+            renotify_minutes: req.body.renotify_minutes ?? null,
+            no_data_minutes: req.body.no_data_minutes ?? null
         };
 
         const created = await createRule(req.user.id, rule);
@@ -268,6 +448,10 @@ const postRule = async (req, res) => {
             });
         }
 
+        if (err.code === 'INVALID_RULE') {
+            return res.status(400).json({ error: err.message });
+        }
+
         console.error('Failed to create alert rule:', err);
         return res.status(500).json({ error: 'Failed to create alert rule' });
     }
@@ -283,6 +467,15 @@ const putRule = async (req, res) => {
 
         if (validationError) {
             return res.status(400).json({ error: validationError });
+        }
+
+        // Adding a critical threshold turns the rule into a warning rule
+        // with a critical level, unless the request says otherwise.
+        if (
+            typeof req.body.critical_threshold === 'number' &&
+            !has(req.body, 'severity')
+        ) {
+            req.body = { ...req.body, severity: 'warning' };
         }
 
         if (Object.keys(req.body).length === 0) {
@@ -340,6 +533,10 @@ const putRule = async (req, res) => {
             });
         }
 
+        if (err.code === 'INVALID_RULE') {
+            return res.status(400).json({ error: err.message });
+        }
+
         console.error('Failed to update alert rule:', err);
         return res.status(500).json({ error: 'Failed to update alert rule' });
     }
@@ -367,6 +564,82 @@ const deleteRuleController = async (req, res) => {
     }
 };
 
+// Replays the last hours of samples through a rule that is not saved yet.
+const postRulePreview = async (req, res) => {
+    try {
+        const body = req.body;
+
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return res.status(400).json({ error: 'A valid rule object is required' });
+        }
+
+        const { hours, chart_host_id: chartHostId, ...ruleBody } = body;
+
+        // A preview has no use for routing, so those fields are not accepted.
+        const previewFields = [
+            'metric_name', 'operator', 'threshold', 'duration', 'host_id',
+            'severity', 'critical_threshold', 'recovery_threshold',
+            'duration_seconds'
+        ];
+
+        if (Object.keys(ruleBody).some(key => !previewFields.includes(key))) {
+            return res.status(400).json({ error: 'Unsupported alert rule field' });
+        }
+
+        const validationError = validateRuleFields(ruleBody, { creating: true });
+
+        if (validationError) {
+            return res.status(400).json({ error: validationError });
+        }
+
+        if (
+            hours !== undefined &&
+            (!Number.isInteger(hours) || hours < 1 || hours > 72)
+        ) {
+            return res.status(400).json({
+                error: 'hours must be a whole number from 1 to 72'
+            });
+        }
+
+        if (
+            chartHostId !== undefined &&
+            chartHostId !== null &&
+            (!Number.isSafeInteger(chartHostId) || chartHostId < 1)
+        ) {
+            return res.status(400).json({
+                error: 'chart_host_id must be a positive integer'
+            });
+        }
+
+        const result = await previewRule(req.user.id, {
+            rule: {
+                metric_name: ruleBody.metric_name,
+                operator: ruleBody.operator,
+                threshold: ruleBody.threshold,
+                duration: ruleBody.duration ?? 1,
+                host_id: ruleBody.host_id ?? null,
+                severity: ruleBody.severity ?? 'warning',
+                critical_threshold: ruleBody.critical_threshold ?? null,
+                recovery_threshold: ruleBody.recovery_threshold ?? null,
+                duration_seconds: ruleBody.duration_seconds ?? null
+            },
+            hours: hours ?? 24,
+            chartHostId: chartHostId ?? null
+        });
+
+        if (!result) {
+            return res.status(404).json({
+                error: 'Host not found or not owned by this user'
+            });
+        }
+
+        return res.json(result);
+    } catch (err) {
+        console.error('Failed to preview alert rule:', err);
+        return res.status(500).json({ error: 'Failed to preview alert rule' });
+    }
+};
+
 const postAcknowledgeAlert = async (req, res) => {
     try {
         const { id } = req.params;
@@ -390,4 +663,4 @@ const postAcknowledgeAlert = async (req, res) => {
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }
 };
-module.exports = { getAlertHistory, getAlerts, getRules, postRule, putRule, deleteRuleController, postAcknowledgeAlert };
+module.exports = { getAlertHistory, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };

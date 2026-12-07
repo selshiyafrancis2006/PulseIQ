@@ -115,7 +115,7 @@ test('a triggered alert sends one METRIC_ALERT notification', async () => {
         host: { id: hostId, name: hostName },
         metricName: 'cpu_usage',
         metricLabel: 'CPU usage',
-        severity: 'Critical',
+        severity: 'Warning',
         operator: '>',
         value: 95,
         threshold: 80,

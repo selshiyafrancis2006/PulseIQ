@@ -38,12 +38,12 @@ test('updates threshold and is_active together', async () => {
     const rule = cpuRule(await getRules(user));
 
     const response = await putRule(user, rule.id, {
-        threshold: 90,
+        threshold: 85,
         is_active: false
     });
 
     expect(response.status).toBe(200);
-    expect(response.body.threshold).toBe(90);
+    expect(response.body.threshold).toBe(85);
     expect(response.body.is_active).toBe(false);
 });
 

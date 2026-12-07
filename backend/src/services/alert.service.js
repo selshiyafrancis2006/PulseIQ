@@ -1,5 +1,9 @@
 const pool = require('../config/db');
-const { PERCENT_METRICS } = require('../config/metrics');
+const {
+    initialState,
+    step,
+    thresholdFor
+} = require('./alertRuleEngine');
 const {
     queueMetricChange,
     isUserMuted
@@ -30,8 +34,9 @@ function isStaleSample(metric, now = Date.now()) {
     return Number.isFinite(collected) && now - collected > MAX_SAMPLE_AGE_MS;
 }
 
-// A critical rule always raises Critical. A warning rule on an upward
-// condition still escalates when the value itself is very high.
+// Fallback label for a stored alert that has no severity of its own. New
+// alerts always carry the severity chosen by their rule's thresholds (see
+// alertRuleEngine.js); nothing is hardcoded per metric any more.
 function getAlertSeverity(metricName, value, operator = '>', ruleSeverity = 'warning') {
     if (ruleSeverity === 'critical') {
         return 'Critical';
@@ -40,12 +45,6 @@ function getAlertSeverity(metricName, value, operator = '>', ruleSeverity = 'war
     // A high reading is not worse when the rule watches for low values.
     if (operator === '<' || operator === '<=') {
         return 'Warning';
-    }
-
-    const percentageMetrics = new Set(PERCENT_METRICS);
-
-    if (percentageMetrics.has(metricName) && value >= 90) {
-        return 'Critical';
     }
 
     // APM: a quarter of requests failing, or p95 latency of 5s or more.
@@ -60,6 +59,18 @@ function getAlertSeverity(metricName, value, operator = '>', ruleSeverity = 'war
     return 'Warning';
 }
 
+// When the sample was collected, falling back to now. Duration is measured on
+// this clock, so a flushed queue of old samples cannot fake a long breach.
+function sampleTimeMs(metric, now = Date.now()) {
+    const parsed = new Date(metric.collected_at ?? metric.timestamp ?? NaN)
+        .getTime();
+
+    return Number.isFinite(parsed) ? parsed : now;
+}
+
+const toMs = (value) => (value == null ? null : new Date(value).getTime());
+const toDate = (ms) => (ms == null ? null : new Date(ms));
+const severityLabel = (level) => (level === 'critical' ? 'Critical' : 'Warning');
 
 async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
     let committed = false;
@@ -68,6 +79,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
         return;
     }
 
+    const atMs = sampleTimeMs(metric);
     let client;
 
     try {
@@ -75,7 +87,16 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
         await client.query('BEGIN');
 
         const rulesResult = await client.query(`
-            SELECT ar.*, h.name AS host_name
+            SELECT ar.*,
+                   h.name AS host_name,
+                   CASE
+                       WHEN ar.notification_routing = 'SELECTED' THEN COALESCE((
+                           SELECT array_agg(c.channel_id ORDER BY c.channel_id)
+                           FROM alert_rule_notification_channels c
+                           WHERE c.rule_id = ar.id
+                       ), ARRAY[]::int[])
+                       ELSE NULL
+                   END AS routed_channel_ids
             FROM alert_rules ar
             JOIN hosts h ON h.user_id = ar.user_id
             WHERE h.id = $1
@@ -92,24 +113,11 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                 continue;
             }
 
-            let conditionMet = false;
-
-            switch (rule.operator) {
-                case '>':
-                    conditionMet = value > rule.threshold;
-                    break;
-                case '<':
-                    conditionMet = value < rule.threshold;
-                    break;
-                case '>=':
-                    conditionMet = value >= rule.threshold;
-                    break;
-                case '<=':
-                    conditionMet = value <= rule.threshold;
-                    break;
-                default:
-                    continue;
+            if (!['>', '<', '>=', '<='].includes(rule.operator)) {
+                continue;
             }
+
+            const numeric = Number(value);
 
             await client.query(`
                 INSERT INTO alert_rule_states (
@@ -124,135 +132,210 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
             `, [metric.host_id, rule.id]);
 
             const lockedState = await client.query(`
-                SELECT consecutive_breaches, is_breaching, open_alert_id,
-                       trigger_notified
-                FROM alert_rule_states
-                WHERE host_id = $1 AND rule_id = $2
-                FOR UPDATE
+                SELECT s.consecutive_breaches,
+                       s.is_breaching,
+                       s.open_alert_id,
+                       s.trigger_notified,
+                       s.breach_started_at,
+                       s.last_breach_at,
+                       s.last_notified_at,
+                       a.severity AS open_severity,
+                       a.timestamp AS opened_at
+                FROM alert_rule_states s
+                LEFT JOIN alerts a ON a.id = s.open_alert_id
+                WHERE s.host_id = $1 AND s.rule_id = $2
+                FOR UPDATE OF s
             `, [metric.host_id, rule.id]);
 
-            const state = lockedState.rows[0];
+            const row = lockedState.rows[0];
 
-            if (conditionMet) {
-                if (recoveryOnly) {
-                    continue;
-                }
-                if (state.is_breaching) {
-                    continue;
-                }
+            const before = {
+                ...initialState(),
+                is_breaching: row.is_breaching,
+                consecutive_breaches: row.consecutive_breaches,
+                breach_started_at: toMs(row.breach_started_at),
+                last_breach_at: toMs(row.last_breach_at),
+                severity: row.is_breaching
+                    ? (String(row.open_severity || '').toLowerCase() === 'critical'
+                        ? 'critical'
+                        : 'warning')
+                    : null
+            };
 
-                const count = state.consecutive_breaches + 1;
+            const { state: after, changed, event } = step(
+                rule,
+                before,
+                numeric,
+                atMs,
+                { allowOpen: !recoveryOnly }
+            );
 
-                if (count >= Math.max(1, rule.duration || 1)) {
-                    const severity = getAlertSeverity(
-                        rule.metric_name,
-                        Number(value),
-                        rule.operator,
-                        rule.severity
-                    );
+            const change = {
+                userId: rule.user_id,
+                ruleId: rule.id,
+                hostId: metric.host_id,
+                hostName: rule.host_name,
+                metricName: rule.metric_name,
+                value: numeric,
+                operator: rule.operator,
+                channelIds: rule.routed_channel_ids
+            };
 
-                    const opened = await client.query(`
-                        INSERT INTO alerts (
-                            metric_name,
-                            metric_value,
-                            average_value,
-                            severity,
-                            host_id,
-                            rule_id,
-                            timestamp
-                        )
-                        VALUES ($1, $2, $3, $4, $5, $6, NOW())
-                        RETURNING id
-                    `, [
-                        rule.metric_name,
-                        Number(value),
-                        rule.threshold,
+            if (event?.type === 'trigger') {
+                const severity = severityLabel(event.severity);
+                const crossed = thresholdFor(rule, event.severity);
+
+                const opened = await client.query(`
+                    INSERT INTO alerts (
+                        metric_name,
+                        metric_value,
+                        average_value,
                         severity,
-                        metric.host_id,
-                        rule.id
-                    ]);
+                        host_id,
+                        rule_id,
+                        timestamp
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, NOW())
+                    RETURNING id
+                `, [
+                    rule.metric_name,
+                    numeric,
+                    crossed,
+                    severity,
+                    metric.host_id,
+                    rule.id
+                ]);
 
-                    const muted = await isUserMuted(rule.user_id, client);
-                    const notification = await queueMetricChange(client, {
-                        kind: 'triggered',
-                        userId: rule.user_id,
-                        ruleId: rule.id,
-                        hostId: metric.host_id,
-                        hostName: rule.host_name,
-                        metricName: rule.metric_name,
-                        value: Number(value),
-                        threshold: rule.threshold,
-                        operator: rule.operator,
-                        severity
-                    }, {
-                        hostName: rule.host_name,
-                        muted,
-                        triggerWasNotified: true
-                    });
+                const muted = await isUserMuted(rule.user_id, client);
+                const notification = await queueMetricChange(client, {
+                    ...change,
+                    kind: 'triggered',
+                    threshold: crossed,
+                    severity
+                }, {
+                    hostName: rule.host_name,
+                    muted,
+                    triggerWasNotified: true
+                });
 
-                    await client.query(`
-                        UPDATE alert_rule_states
-                        SET consecutive_breaches = 0,
-                            is_breaching = true,
-                            open_alert_id = $3,
-                            trigger_notified = $4,
-                            updated_at = NOW()
-                        WHERE host_id = $1 AND rule_id = $2
-                    `, [
-                        metric.host_id,
-                        rule.id,
-                        opened.rows[0].id,
-                        notification.triggerNotified
-                    ]);
+                await client.query(`
+                    UPDATE alert_rule_states
+                    SET consecutive_breaches = 0,
+                        is_breaching = true,
+                        breach_started_at = NULL,
+                        last_breach_at = $3,
+                        open_alert_id = $4,
+                        trigger_notified = $5,
+                        last_notified_at = CASE WHEN $5 THEN NOW() ELSE NULL END,
+                        updated_at = NOW()
+                    WHERE host_id = $1 AND rule_id = $2
+                `, [
+                    metric.host_id,
+                    rule.id,
+                    toDate(atMs),
+                    opened.rows[0].id,
+                    notification.triggerNotified
+                ]);
 
-                    console.log(
-                        `Alert triggered: ${rule.metric_name} (host_id: ${metric.host_id})`
-                    );
-                } else {
-                    await client.query(`
-                        UPDATE alert_rule_states
-                        SET consecutive_breaches = $3,
-                            updated_at = NOW()
-                        WHERE host_id = $1 AND rule_id = $2
-                    `, [metric.host_id, rule.id, count]);
-                }
-            } else {
-                // The rule was breaching and is now back to normal.
-                if (state.is_breaching) {
+                console.log(
+                    `Alert triggered: ${rule.metric_name} (host_id: ${metric.host_id})`
+                );
+            } else if (event?.type === 'escalate') {
+                const crossed = thresholdFor(rule, 'critical');
+
+                if (row.open_alert_id) {
                     await client.query(`
                         UPDATE alerts
-                        SET resolved_at = NOW()
+                        SET severity = 'Critical',
+                            metric_value = $2,
+                            average_value = $3
                         WHERE id = $1 AND resolved_at IS NULL
-                    `, [state.open_alert_id]);
-
-                    const muted = await isUserMuted(rule.user_id, client);
-                    await queueMetricChange(client, {
-                        kind: 'recovered',
-                        userId: rule.user_id,
-                        ruleId: rule.id,
-                        hostId: metric.host_id,
-                        hostName: rule.host_name,
-                        metricName: rule.metric_name,
-                        value: Number(value),
-                        threshold: rule.threshold,
-                        operator: rule.operator,
-                        severity: null
-                    }, {
-                        hostName: rule.host_name,
-                        muted,
-                        triggerWasNotified: state.trigger_notified !== false
-                    });
+                    `, [row.open_alert_id, numeric, crossed]);
                 }
+
+                const muted = await isUserMuted(rule.user_id, client);
+                const notification = await queueMetricChange(client, {
+                    ...change,
+                    kind: 'triggered',
+                    threshold: crossed,
+                    severity: 'Critical',
+                    escalated: true
+                }, {
+                    hostName: rule.host_name,
+                    muted,
+                    triggerWasNotified: true
+                });
+
+                await client.query(`
+                    UPDATE alert_rule_states
+                    SET trigger_notified = $3,
+                        last_notified_at = CASE WHEN $4 THEN NOW() ELSE last_notified_at END,
+                        updated_at = NOW()
+                    WHERE host_id = $1 AND rule_id = $2
+                `, [
+                    metric.host_id,
+                    rule.id,
+                    row.trigger_notified !== false || notification.triggerNotified,
+                    notification.queued
+                ]);
+            } else if (event?.type === 'recover') {
+                await client.query(`
+                    UPDATE alerts
+                    SET resolved_at = NOW()
+                    WHERE id = $1 AND resolved_at IS NULL
+                `, [row.open_alert_id]);
+
+                const muted = await isUserMuted(rule.user_id, client);
+                await queueMetricChange(client, {
+                    ...change,
+                    kind: 'recovered',
+                    threshold: rule.threshold,
+                    severity: null
+                }, {
+                    hostName: rule.host_name,
+                    muted,
+                    triggerWasNotified: row.trigger_notified !== false
+                });
 
                 await client.query(`
                     UPDATE alert_rule_states
                     SET consecutive_breaches = 0,
                         is_breaching = false,
+                        breach_started_at = NULL,
+                        last_breach_at = NULL,
                         open_alert_id = NULL,
                         trigger_notified = TRUE,
+                        last_notified_at = NULL,
                         updated_at = NOW()
                     WHERE host_id = $1 AND rule_id = $2
                 `, [metric.host_id, rule.id]);
+            } else {
+                if (changed) {
+                    await client.query(`
+                        UPDATE alert_rule_states
+                        SET consecutive_breaches = $3,
+                            is_breaching = $4,
+                            breach_started_at = $5,
+                            last_breach_at = $6,
+                            updated_at = NOW()
+                        WHERE host_id = $1 AND rule_id = $2
+                    `, [
+                        metric.host_id,
+                        rule.id,
+                        after.consecutive_breaches,
+                        after.is_breaching,
+                        toDate(after.breach_started_at),
+                        toDate(after.last_breach_at)
+                    ]);
+                }
+
+                await sendReminderIfDue(client, {
+                    rule,
+                    row,
+                    change,
+                    severity: after.severity,
+                    enabled: !recoveryOnly && after.is_breaching
+                });
             }
         }
 
@@ -285,6 +368,51 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
     }
 }
 
+// While an alert stays open, repeats the notification every
+// `renotify_minutes`. A reminder is skipped (not saved as suppressed) while a
+// maintenance window mutes the user, and sent as soon as the window ends. If
+// the original alert was muted, that first message goes out now as a normal
+// alert, which also lets its recovery be announced.
+async function sendReminderIfDue(client, { rule, row, change, severity, enabled }) {
+    if (!enabled || !rule.renotify_minutes) return;
+
+    const lastNotified = toMs(row.last_notified_at) ?? toMs(row.opened_at);
+
+    if (lastNotified === null) return;
+
+    const now = Date.now();
+
+    if (now - lastNotified < Number(rule.renotify_minutes) * 60 * 1000) return;
+
+    if (await isUserMuted(rule.user_id, client)) return;
+
+    const level = severity === 'critical' ? 'critical' : 'warning';
+    const crossed = thresholdFor(rule, level);
+    const firstAnnouncement = row.trigger_notified === false;
+    const openedMs = toMs(row.opened_at);
+
+    const notification = await queueMetricChange(client, {
+        ...change,
+        kind: 'triggered',
+        threshold: crossed,
+        severity: severityLabel(level),
+        reminder: !firstAnnouncement,
+        firingSeconds: openedMs === null ? null : Math.round((now - openedMs) / 1000)
+    }, {
+        hostName: rule.host_name,
+        muted: false,
+        triggerWasNotified: true
+    });
+
+    await client.query(`
+        UPDATE alert_rule_states
+        SET last_notified_at = CASE WHEN $3 THEN NOW() ELSE last_notified_at END,
+            trigger_notified = trigger_notified OR $3,
+            updated_at = NOW()
+        WHERE host_id = $1 AND rule_id = $2
+    `, [change.hostId, rule.id, notification.queued]);
+}
+
 async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
     const result = await pool.query(`
         SELECT a.*, h.name AS host_name
@@ -304,6 +432,7 @@ async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
         host_id: alert.host_id,
         host_name: alert.host_name,
         severity: alert.severity || getAlertSeverity(alert.metric_name, alert.metric_value),
+        kind: alert.kind || 'threshold',
         timestamp: alert.timestamp,
         acknowledged_at: alert.acknowledged_at,
         acknowledged_by: alert.acknowledged_by,
@@ -411,6 +540,7 @@ async function fetchAlertHistory(userId, filters = {}) {
             current_value: alert.metric_value,
             threshold_value: alert.average_value,
             severity: alert.severity || getAlertSeverity(alert.metric_name, alert.metric_value),
+            kind: alert.kind || 'threshold',
             timestamp: alert.timestamp,
             acknowledged_at: alert.acknowledged_at,
             acknowledged_by: alert.acknowledged_by,
@@ -451,32 +581,96 @@ async function acknowledgeAlert(alertId, userId) {
     return result.rows[0] || null;
 }
 
+// A rule with its host name, the hosts it is firing on right now (a threshold
+// alert or a "no data" alert) and the channels it is routed to.
+const RULE_SELECT = `
+    SELECT
+        ar.*,
+        h.name AS host_name,
+        COALESCE((
+            SELECT json_agg(
+                json_build_object(
+                    'host_id', firing_host.id,
+                    'host_name', firing_host.name
+                )
+                ORDER BY firing_host.name, firing_host.id
+            )
+            FROM alert_rule_states ars
+            JOIN hosts firing_host ON firing_host.id = ars.host_id
+            WHERE ars.rule_id = ar.id
+              AND (ars.is_breaching = true OR ars.no_data_alert_id IS NOT NULL)
+        ), '[]'::json) AS firing,
+        COALESCE((
+            SELECT json_agg(c.channel_id ORDER BY c.channel_id)
+            FROM alert_rule_notification_channels c
+            WHERE c.rule_id = ar.id
+        ), '[]'::json) AS channel_ids
+    FROM alert_rules ar
+    LEFT JOIN hosts h ON h.id = ar.host_id
+`;
+
 async function fetchRules(userId) {
     const result = await pool.query(
-        `SELECT
-            ar.*,
-            h.name AS host_name,
-            COALESCE((
-                SELECT json_agg(
-                    json_build_object(
-                        'host_id', firing_host.id,
-                        'host_name', firing_host.name
-                    )
-                    ORDER BY firing_host.name, firing_host.id
-                )
-                FROM alert_rule_states ars
-                JOIN hosts firing_host ON firing_host.id = ars.host_id
-                WHERE ars.rule_id = ar.id
-                  AND ars.is_breaching = true
-            ), '[]'::json) AS firing
-         FROM alert_rules ar
-         LEFT JOIN hosts h ON h.id = ar.host_id
-         WHERE ar.user_id = $1
-         ORDER BY ar.id ASC`,
+        `${RULE_SELECT} WHERE ar.user_id = $1 ORDER BY ar.id ASC`,
         [userId]
     );
 
     return result.rows;
+}
+
+async function fetchRule(db, id, userId) {
+    const result = await db.query(
+        `${RULE_SELECT} WHERE ar.id = $1 AND ar.user_id = $2`,
+        [id, userId]
+    );
+
+    return result.rows[0] || null;
+}
+
+// A rule that cannot be saved because of what it refers to (not because of
+// its shape, which the controller checks). The controller answers 400.
+class InvalidRuleError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'InvalidRuleError';
+        this.code = 'INVALID_RULE';
+    }
+}
+
+// Every channel must belong to the user. Returns the unique ids.
+async function checkChannels(client, userId, channelIds) {
+    const ids = [...new Set((channelIds || []).map(Number))];
+
+    if (ids.length === 0) return ids;
+
+    const found = await client.query(
+        `SELECT id FROM notification_channels
+         WHERE user_id = $1 AND id = ANY($2::int[])`,
+        [userId, ids]
+    );
+
+    if (found.rows.length !== ids.length) {
+        throw new InvalidRuleError(
+            'One or more notification channels were not found'
+        );
+    }
+
+    return ids;
+}
+
+async function replaceChannels(client, ruleId, channelIds) {
+    await client.query(
+        'DELETE FROM alert_rule_notification_channels WHERE rule_id = $1',
+        [ruleId]
+    );
+
+    if (channelIds.length > 0) {
+        await client.query(
+            `INSERT INTO alert_rule_notification_channels (rule_id, channel_id)
+             SELECT $1, channel_id FROM unnest($2::int[]) AS channel_id`,
+            [ruleId, channelIds]
+        );
+    }
 }
 
 async function createRule(userId, rule) {
@@ -508,6 +702,11 @@ async function createRule(userId, rule) {
             throw new DuplicateRuleError(duplicateId);
         }
 
+        const routing = rule.notification_routing ?? 'ALL';
+        const channelIds = routing === 'SELECTED'
+            ? await checkChannels(client, userId, rule.channel_ids)
+            : [];
+
         const result = await client.query(`
             INSERT INTO alert_rules (
                 user_id,
@@ -517,10 +716,16 @@ async function createRule(userId, rule) {
                 threshold,
                 duration,
                 is_active,
-                severity
+                severity,
+                critical_threshold,
+                recovery_threshold,
+                duration_seconds,
+                notification_routing,
+                renotify_minutes,
+                no_data_minutes
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            RETURNING *
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            RETURNING id
         `, [
             userId,
             rule.host_id,
@@ -529,11 +734,23 @@ async function createRule(userId, rule) {
             rule.threshold,
             rule.duration,
             rule.is_active,
-            rule.severity
+            rule.severity,
+            rule.critical_threshold ?? null,
+            rule.recovery_threshold ?? null,
+            rule.duration_seconds ?? null,
+            routing,
+            rule.renotify_minutes ?? null,
+            rule.no_data_minutes ?? null
         ]);
 
+        const id = result.rows[0].id;
+
+        await replaceChannels(client, id, channelIds);
+
+        const created = await fetchRule(client, id, userId);
+
         await client.query('COMMIT');
-        return result.rows[0] || null;
+        return created;
     } catch (err) {
         try {
             await client.query('ROLLBACK');
@@ -555,14 +772,21 @@ async function updateRule(id, userId, updates) {
         'duration',
         'is_active',
         'host_id',
-        'severity'
+        'severity',
+        'critical_threshold',
+        'recovery_threshold',
+        'duration_seconds',
+        'notification_routing',
+        'renotify_minutes',
+        'no_data_minutes'
     ];
 
     const fields = allowedFields.filter(
         field => Object.prototype.hasOwnProperty.call(updates, field)
     );
+    const hasChannels = Object.prototype.hasOwnProperty.call(updates, 'channel_ids');
 
-    if (fields.length === 0) {
+    if (fields.length === 0 && !hasChannels) {
         return null;
     }
 
@@ -614,23 +838,38 @@ async function updateRule(id, userId, updates) {
             }
         }
 
-        const values = fields.map(field => updates[field]);
-        const assignments = fields.map(
-            (field, index) => `${field} = $${index + 1}`
-        );
+        let channelIds = null;
 
-        values.push(id, userId);
+        if (merged.notification_routing === 'ALL') {
+            channelIds = [];
+        } else if (hasChannels) {
+            channelIds = await checkChannels(client, userId, updates.channel_ids);
+        }
 
-        const result = await client.query(`
-            UPDATE alert_rules
-            SET ${assignments.join(', ')}
-            WHERE id = $${values.length - 1}
-              AND user_id = $${values.length}
-            RETURNING *
-        `, values);
+        if (fields.length > 0) {
+            const values = fields.map(field => updates[field]);
+            const assignments = fields.map(
+                (field, index) => `${field} = $${index + 1}`
+            );
+
+            values.push(id, userId);
+
+            await client.query(`
+                UPDATE alert_rules
+                SET ${assignments.join(', ')}
+                WHERE id = $${values.length - 1}
+                  AND user_id = $${values.length}
+            `, values);
+        }
+
+        if (channelIds !== null) {
+            await replaceChannels(client, id, channelIds);
+        }
+
+        const updated = await fetchRule(client, id, userId);
 
         await client.query('COMMIT');
-        return result.rows[0] || null;
+        return updated;
     } catch (err) {
         try {
             await client.query('ROLLBACK');
@@ -655,6 +894,8 @@ async function deleteRule(id, userId) {
 
 module.exports = {
     RULE_SEVERITIES,
+    InvalidRuleError,
+    sampleTimeMs,
     isStaleSample,
     getAlertSeverity,
     evaluateAlerts,

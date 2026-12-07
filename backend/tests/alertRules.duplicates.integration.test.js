@@ -54,7 +54,8 @@ describe('duplicate host rules', () => {
             metric_name: 'cpu_usage',
             operator: '>',
             threshold: 80,
-            duration: 3
+            duration: 3,
+            critical_threshold: 90
         });
 
         expect(response.status).toBe(409);

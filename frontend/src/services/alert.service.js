@@ -47,6 +47,19 @@ export async function deleteAlertRule(id) {
   return parseResponse(res);
 }
 
+// What a rule would have done over the last `hours` of real samples. Nothing
+// is saved. `data` holds the rule's condition fields plus optional hours and
+// chart_host_id.
+export async function previewAlertRule(data) {
+  const res = await apiFetch(`${API}/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+
+  return parseResponse(res);
+}
+
 export async function getProcessRules() {
   const res = await apiFetch(PROCESS_API);
   return parseResponse(res);

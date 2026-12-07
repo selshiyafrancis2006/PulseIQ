@@ -8,6 +8,7 @@ const {
     getAlerts,
     getRules,
     postRule,
+    postRulePreview,
     putRule,
     deleteRuleController,
     postAcknowledgeAlert
@@ -21,6 +22,15 @@ const {
 
 const { APM_METRICS } = require('../services/apmAlerting.service');
 const { enforceAlertRuleLimit } = require('../middleware/alertRuleLimit.middleware');
+const { createLimiter } = require('../middleware/publicRateLimit.middleware');
+
+// A preview replays up to three days of samples, and the form requests one
+// after every change, so it is limited per user.
+const previewLimiter = createLimiter({
+    limit: 60,
+    keyGenerator: (req) => `alert-rule-preview:${req.user.id}`,
+    message: 'Too many previews. Please retry later.'
+});
 
 const {
     fetchProcessRules,
@@ -105,6 +115,9 @@ router.get('/alerts', getAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 
 router.get('/alert-rules', getRules);
+
+// What a rule would have done over the last hours, without saving it.
+router.post('/alert-rules/preview', previewLimiter, postRulePreview);
 
 router.post('/alert-rules', enforceAlertRuleLimit, (req, res, next) => {
     if (APM_METRICS.includes(req.body?.metric_name)) {

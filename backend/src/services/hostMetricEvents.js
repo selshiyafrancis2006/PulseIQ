@@ -6,6 +6,9 @@
 
 const HOST_METRIC_ALERT = 'HOST_METRIC_ALERT';
 const HOST_METRIC_RECOVERED = 'HOST_METRIC_RECOVERED';
+// A metric stopped arriving while its host is still online, and its return.
+const HOST_METRIC_NO_DATA = 'HOST_METRIC_NO_DATA';
+const HOST_METRIC_DATA_RESUMED = 'HOST_METRIC_DATA_RESUMED';
 
 const { getMetric } = require('../config/metricRegistry');
 
@@ -25,8 +28,38 @@ function formatValue(value, unit) {
     return `${Math.round(number * 100) / 100}${unit}`;
 }
 
+function formatSpan(totalSeconds) {
+    const seconds = Math.max(0, Math.round(Number(totalSeconds) || 0));
+
+    if (seconds < 60) return `${seconds}s`;
+
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m`;
+
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ${minutes % 60}m`;
+
+    return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
 // Builds the event object that notifyUser() sends.
-function buildHostMetricEvent({ type, host, rule, value, severity }) {
+//
+// Optional flags on an alert:
+//   escalated      the open alert just rose from Warning to Critical
+//   reminder       the alert is still open and the re-notify interval passed
+//   firingSeconds  how long it has been open (reminders)
+// A no-data event carries noDataMinutes instead of a threshold comparison.
+function buildHostMetricEvent({
+    type,
+    host,
+    rule,
+    value,
+    severity,
+    escalated = false,
+    reminder = false,
+    firingSeconds = null,
+    noDataMinutes = null
+}) {
     const metric = getMetric(rule.metric_name);
     const label = metric?.label || rule.metric_name;
     const unit = metric?.unit
@@ -34,10 +67,31 @@ function buildHostMetricEvent({ type, host, rule, value, severity }) {
         : '';
 
     const isAlert = type === HOST_METRIC_ALERT;
+    const isNoData = type === HOST_METRIC_NO_DATA;
+    const isResumed = type === HOST_METRIC_DATA_RESUMED;
     const valueText = formatValue(value, unit);
     const thresholdText = formatValue(rule.threshold, unit);
 
-    return {
+    let message;
+
+    if (isNoData) {
+        message = `${label} has sent no data for ${noDataMinutes} minutes ` +
+            `while ${host.name} is still online`;
+    } else if (isResumed) {
+        message = `${label} is reporting again`;
+    } else if (isAlert && reminder) {
+        message = `${label} is still ${valueText} after ` +
+            `${formatSpan(firingSeconds)} (rule: ${rule.operator} ${thresholdText})`;
+    } else if (isAlert && escalated) {
+        message = `${label} escalated to ${severity}: ${valueText} ` +
+            `(rule: ${rule.operator} ${thresholdText})`;
+    } else if (isAlert) {
+        message = `${label} is ${valueText} (rule: ${rule.operator} ${thresholdText})`;
+    } else {
+        message = `${label} is back to normal at ${valueText}`;
+    }
+
+    const event = {
         type,
         host: { id: host.id, name: host.name },
         metricName: rule.metric_name,
@@ -47,12 +101,19 @@ function buildHostMetricEvent({ type, host, rule, value, severity }) {
         threshold: Number(rule.threshold),
         valueText,
         thresholdText,
-        severity: isAlert ? severity : null,
-        message: isAlert
-            ? `${label} is ${valueText} (rule: ${rule.operator} ${thresholdText})`
-            : `${label} is back to normal at ${valueText}`,
+        severity: isAlert || isNoData ? severity : null,
+        message,
         occurredAt: new Date().toISOString()
     };
+
+    if (escalated) event.escalated = true;
+    if (reminder) {
+        event.reminder = true;
+        event.firingSeconds = Number(firingSeconds) || 0;
+    }
+    if (isNoData || isResumed) event.noDataMinutes = Number(noDataMinutes);
+
+    return event;
 }
 
 function escapeSlack(text) {
@@ -71,12 +132,25 @@ function buildHostMetricSlack(event) {
         const icon = event.severity === 'Critical'
             ? ':red_circle:'
             : ':warning:';
+        const note = event.reminder
+            ? ' - still firing'
+            : event.escalated ? ' - escalated' : '';
 
-        lines.push(`${icon} *${host}*: ${metric} alert (${escapeSlack(event.severity)})`);
+        lines.push(
+            `${icon} *${host}*: ${metric} alert (${escapeSlack(event.severity)})${note}`
+        );
         lines.push(
             `${metric}: ${escapeSlack(event.valueText)} ` +
             `(rule: ${escapeSlack(event.operator)} ${escapeSlack(event.thresholdText)})`
         );
+        if (event.reminder) {
+            lines.push(`Firing for ${formatSpan(event.firingSeconds)}`);
+        }
+    } else if (event.type === HOST_METRIC_NO_DATA) {
+        lines.push(`:warning: *${host}*: ${metric} has stopped reporting`);
+        lines.push(escapeSlack(event.message));
+    } else if (event.type === HOST_METRIC_DATA_RESUMED) {
+        lines.push(`:large_green_circle: *${host}*: ${metric} is reporting again`);
     } else {
         lines.push(`:large_green_circle: *${host}*: ${metric} recovered`);
         lines.push(`${metric} is back to normal at ${escapeSlack(event.valueText)}`);
@@ -98,6 +172,9 @@ function buildHostMetricWebhook(event) {
         },
         severity: event.severity ?? null,
         message: event.message ?? null,
+        reminder: event.reminder === true,
+        escalated: event.escalated === true,
+        no_data_minutes: event.noDataMinutes ?? null,
         occurred_at: event.occurredAt ?? new Date().toISOString()
     };
 }
@@ -106,9 +183,20 @@ function buildHostMetricEmail(event) {
     const hostName = event.host?.name || 'unknown host';
     const metric = event.metricLabel || 'Metric';
 
-    const subject = event.type === HOST_METRIC_ALERT
-        ? `[PulseIQ] ${event.severity || 'Alert'}: ${metric} on ${hostName}`
-        : `[PulseIQ] Recovered: ${metric} on ${hostName}`;
+    let subject;
+
+    if (event.type === HOST_METRIC_ALERT) {
+        const note = event.reminder
+            ? ' (still firing)'
+            : event.escalated ? ' (escalated)' : '';
+        subject = `[PulseIQ] ${event.severity || 'Alert'}: ${metric} on ${hostName}${note}`;
+    } else if (event.type === HOST_METRIC_NO_DATA) {
+        subject = `[PulseIQ] No data: ${metric} on ${hostName}`;
+    } else if (event.type === HOST_METRIC_DATA_RESUMED) {
+        subject = `[PulseIQ] Data resumed: ${metric} on ${hostName}`;
+    } else {
+        subject = `[PulseIQ] Recovered: ${metric} on ${hostName}`;
+    }
 
     const lines = [
         `PulseIQ notification: ${event.type}`,
@@ -123,6 +211,17 @@ function buildHostMetricEmail(event) {
             `Rule: ${event.operator} ${event.thresholdText}`,
             `Severity: ${event.severity}`
         );
+        if (event.reminder) {
+            lines.push(`Firing for: ${formatSpan(event.firingSeconds)}`);
+        }
+    } else if (
+        event.type === HOST_METRIC_NO_DATA ||
+        event.type === HOST_METRIC_DATA_RESUMED
+    ) {
+        lines.push(`Message: ${event.message}`);
+        if (event.type === HOST_METRIC_NO_DATA && event.severity) {
+            lines.push(`Severity: ${event.severity}`);
+        }
     } else {
         lines.push(`Current value: ${event.valueText}`);
     }
@@ -140,6 +239,8 @@ function buildHostMetricEmail(event) {
 module.exports = {
     HOST_METRIC_ALERT,
     HOST_METRIC_RECOVERED,
+    HOST_METRIC_NO_DATA,
+    HOST_METRIC_DATA_RESUMED,
     isHostMetricEvent,
     buildHostMetricEvent,
     buildHostMetricSlack,

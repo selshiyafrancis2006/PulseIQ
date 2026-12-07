@@ -27,24 +27,32 @@ function retryDelaySeconds(attempts) {
 // Stores one message. Pass the transaction's client so the message is saved
 // or discarded together with the alert change that caused it.
 // `suppressedReason` records a message that is deliberately not sent.
+// `channelIds` limits delivery to those channels (a rule routed to selected
+// channels); null means every active channel the user has.
 async function enqueueAlertNotification(
     client,
-    { userId, groupKey, event, suppressedReason = null }
+    { userId, groupKey, event, suppressedReason = null, channelIds = null }
 ) {
     const suppressed = suppressedReason !== null;
+    const routed = !suppressed && Array.isArray(channelIds)
+        ? channelIds.map(Number)
+        : null;
 
     const result = await client.query(
         `INSERT INTO alert_notification_outbox
-            (user_id, group_key, event, status, last_error, finished_at)
+            (user_id, group_key, event, status, last_error, finished_at,
+             pending_channel_ids)
          VALUES ($1, $2, $3::jsonb, $4::varchar, $5::text,
-                 CASE WHEN $4::varchar = 'pending' THEN NULL ELSE NOW() END)
+                 CASE WHEN $4::varchar = 'pending' THEN NULL ELSE NOW() END,
+                 $6::int[])
          RETURNING id`,
         [
             userId,
             groupKey,
             JSON.stringify(event),
             suppressed ? 'suppressed' : 'pending',
-            suppressedReason
+            suppressedReason,
+            routed
         ]
     );
 

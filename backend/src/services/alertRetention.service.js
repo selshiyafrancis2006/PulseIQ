@@ -18,7 +18,8 @@ const BATCH_SIZE = 5000;
 
 // Alerts that are still open are never removed, whatever their age:
 //  - APM and process alerts are open while resolved_at is empty;
-//  - a host alert is open while its rule is still breaching on that host.
+//  - a host alert is open while its rule is still breaching on that host,
+//    and a "no data" alert while its rule still has it open.
 const OPEN_ALERT = `
     (
         (
@@ -32,8 +33,10 @@ const OPEN_ALERT = `
             SELECT 1
             FROM alert_rule_states s
             JOIN alert_rules r ON r.id = s.rule_id
-            WHERE s.open_alert_id = a.id
-              AND s.is_breaching = true
+            WHERE (
+                    (s.open_alert_id = a.id AND s.is_breaching = true)
+                    OR s.no_data_alert_id = a.id
+                  )
               AND r.is_active = true
         )
     )

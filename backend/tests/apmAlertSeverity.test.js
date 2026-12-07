@@ -19,7 +19,9 @@ describe('getAlertSeverity for APM metrics', () => {
     });
 
     test('existing host metrics keep their severity', () => {
-        expect(getAlertSeverity('cpu_usage', 95)).toBe('Critical');
+        // Host severity now comes from the rule's own thresholds, not from a
+        // hardcoded 90% (see alertRuleEngine.js).
+        expect(getAlertSeverity('cpu_usage', 95)).toBe('Warning');
         expect(getAlertSeverity('cpu_usage', 80)).toBe('Warning');
         expect(getAlertSeverity('network_in', 99999)).toBe('Warning');
     });
