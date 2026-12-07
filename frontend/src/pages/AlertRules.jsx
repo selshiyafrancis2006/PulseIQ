@@ -180,7 +180,7 @@ export default function AlertRules() {
           </p>
 
           <h1 className="text-4xl font-bold mt-2">
-            Alert Rules
+            Alert Thresholds
           </h1>
 
           <p className="text-gray-400 mt-2">
