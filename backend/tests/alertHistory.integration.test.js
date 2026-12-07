@@ -129,6 +129,7 @@ describe('GET /api/alerts/history', () => {
         expect((await history(user, '?status=active')).body.total).toBe(2);
         expect((await history(user, '?status=resolved')).body.total).toBe(2);
         expect((await history(user, '?severity=critical')).body.total).toBe(2);
+        expect((await history(user, '?severity=info')).body.total).toBe(1);
 
         const combined = await history(
             user,
@@ -147,15 +148,57 @@ describe('GET /api/alerts/history', () => {
         await addAlert(web, { severity: 'Critical' });
         await addAlert(web, { severity: 'Warning', resolved: true });
         await addAlert(db, { severity: 'Warning' });
+        await addAlert(web, { severity: 'Info', resolved: true });
 
         const all = await history(user, '?status=resolved');
 
-        expect(all.body.total).toBe(1);
-        expect(all.body.counts).toEqual({ total: 3, active: 2, warning: 2, critical: 1 });
+        expect(all.body.total).toBe(2);
+        expect(all.body.counts).toEqual({ total: 4, active: 2, resolved: 2, warning: 2, critical: 1, info: 1 });
 
         const onlyDb = await history(user, `?host_id=${db}`);
 
-        expect(onlyDb.body.counts).toEqual({ total: 1, active: 1, warning: 1, critical: 0 });
+        expect(onlyDb.body.counts).toEqual({ total: 1, active: 1, resolved: 0, warning: 1, critical: 0, info: 0 });
+    });
+
+    test('folds host recovery into the offline alert', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+
+        await addAlert(web, {
+            metric_name: 'host_offline', severity: 'Critical', resolved: true
+        });
+        await addAlert(web, {
+            metric_name: 'host_recovered', severity: 'Info', resolved: true
+        });
+
+        const response = await history(user);
+
+        expect(response.body.total).toBe(1);
+        expect(response.body.alerts.map((alert) => alert.metric_name))
+            .toEqual(['host_offline']);
+        expect(response.body.counts).toEqual(
+            { total: 1, active: 0, resolved: 1, warning: 0, critical: 1, info: 0 }
+        );
+
+        const filters = await request(app)
+            .get('/api/alerts/history/filters')
+            .set(authHeader(user.token));
+
+        expect(filters.body.metrics).toEqual(['host_offline']);
+    });
+
+    test('says who acknowledged an alert', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+        const id = await addAlert(web);
+
+        const acknowledged = await request(app)
+            .post(`/api/alerts/${id}/acknowledge`)
+            .set(authHeader(user.token));
+
+        expect(acknowledged.body.acknowledged_by_email).toBe(user.email);
+        expect((await history(user)).body.alerts[0].acknowledged_by_email)
+            .toBe(user.email);
     });
 
     test('lists the hosts and metrics that have alerts, for the filter menus', async () => {

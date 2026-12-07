@@ -47,6 +47,7 @@ export default function AlertCard({
 
   const status = alert.resolved_at ? "Resolved" : "Triggered";
   const isNoData = alert.kind === "no_data";
+  const statusColor = alert.resolved_at ? "text-emerald-400" : severity.text;
 
   return (
     <div
@@ -83,6 +84,13 @@ export default function AlertCard({
         </span>
       </div>
 
+      <p className="mt-2 text-sm text-gray-400">
+        Host:{" "}
+        <span className="font-medium text-gray-200">
+          {alert.host_name || "Unknown host"}
+        </span>
+      </p>
+
       {isHostOffline ? (
         <div className="mt-4 bg-[#151515] p-4 rounded-lg">
           <p className="text-red-400 font-semibold">
@@ -90,6 +98,11 @@ export default function AlertCard({
           </p>
           <p className="text-gray-400 text-sm mt-1">
             No heartbeat received for more than 30 seconds.
+          </p>
+          <p className={`font-semibold text-sm mt-2 ${statusColor}`}>
+            {alert.resolved_at
+              ? `Back online · ${new Date(alert.resolved_at).toLocaleString()}`
+              : "Still offline"}
           </p>
         </div>
       ) : isNoData ? (
@@ -101,7 +114,7 @@ export default function AlertCard({
             This metric sent nothing for {alert.current_value} minutes
             (limit: {alert.threshold_value} minutes) while the host stayed online.
           </p>
-          <p className="text-emerald-400 font-semibold text-sm mt-2">
+          <p className={`font-semibold text-sm mt-2 ${statusColor}`}>
             {status}
           </p>
         </div>
@@ -124,7 +137,7 @@ export default function AlertCard({
 
             <div className="bg-[#151515] p-3 rounded-lg">
               <p className="text-gray-500 text-xs">Status</p>
-              <p className="text-emerald-400 font-semibold">
+              <p className={`font-semibold ${statusColor}`}>
                 {status}
               </p>
             </div>
@@ -160,7 +173,12 @@ export default function AlertCard({
       <div className="mt-4 flex items-center justify-end">
         {alert.acknowledged_at ? (
           <span className="text-emerald-400 text-sm">
-            Acknowledged · {new Date(alert.acknowledged_at).toLocaleString()}
+            Acknowledged
+            {alert.acknowledged_by_email
+              ? ` by ${alert.acknowledged_by_email}`
+              : ""}
+            {" · "}
+            {new Date(alert.acknowledged_at).toLocaleString()}
           </span>
         ) : (
           <button

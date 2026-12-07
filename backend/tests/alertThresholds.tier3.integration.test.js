@@ -374,6 +374,36 @@ describe('21. per-rule channels and re-notify interval', () => {
         expect(rows[1].event.message).toContain('still');
     });
 
+    test('acknowledging stops reminders until the alert escalates', async () => {
+        const { user, hostId } = await setup();
+        const rule = (await api(user).post('alert-rules', cpuRule({
+            renotify_minutes: 15, critical_threshold: 95
+        }))).body;
+        const overdue = () => pool.query(
+            "UPDATE alert_rule_states SET last_notified_at = NOW() - INTERVAL '16 minutes' WHERE rule_id = $1",
+            [rule.id]
+        );
+
+        await evaluateAlerts({ host_id: hostId, cpu_usage: 90 });
+        await pool.query(
+            'UPDATE alerts SET acknowledged_at = NOW(), acknowledged_by = $1',
+            [user.id]
+        );
+        await overdue();
+        await evaluateAlerts({ host_id: hostId, cpu_usage: 91 });
+        expect(await outbox()).toHaveLength(1);
+
+        await evaluateAlerts({ host_id: hostId, cpu_usage: 99 });
+        expect(await outbox()).toHaveLength(2);
+
+        const alert = await pool.query('SELECT acknowledged_at, acknowledged_by FROM alerts');
+        expect(alert.rows[0]).toEqual({ acknowledged_at: null, acknowledged_by: null });
+
+        await overdue();
+        await evaluateAlerts({ host_id: hostId, cpu_usage: 99 });
+        expect(await outbox()).toHaveLength(3);
+    });
+
     test('never re-notifies without an interval, nor while muted by maintenance', async () => {
         const { user, hostId } = await setup();
         const plain = (await api(user).post('alert-rules', cpuRule())).body;

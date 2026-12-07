@@ -39,6 +39,7 @@ export async function fetchAlertHistory({
     counts: {
       total: 0,
       active: 0,
+      resolved: 0,
       warning: 0,
       critical: 0,
       ...(data.counts || {})

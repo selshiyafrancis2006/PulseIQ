@@ -359,8 +359,8 @@ const getAlertHistory = async (req, res) => {
         }
 
         if (query.severity !== undefined &&
-            !['warning', 'critical'].includes(query.severity)) {
-            return res.status(400).json({ error: 'severity must be warning or critical' });
+            !['warning', 'critical', 'info'].includes(query.severity)) {
+            return res.status(400).json({ error: 'severity must be warning, critical or info' });
         }
 
         const limit = query.limit === undefined ? 20 : Number(query.limit);

@@ -132,7 +132,8 @@ delivers the messages every minute:
 - **Reminders**: with `renotify_minutes`, an alert that is still open sends a
   reminder when that time has passed since the last message. A reminder that is
   not due, or that falls inside a maintenance window, is skipped rather than
-  stored as suppressed.
+  stored as suppressed. Acknowledging an alert stops its reminders. If it then
+  escalates to critical, the acknowledgement is cleared and reminders resume.
 
 ## Alert History
 
@@ -141,7 +142,12 @@ default 20, plus `offset`), filtered by `host_id`, `metric`, `status`
 (`active` or `resolved`) and `severity`. It also returns the matching `total`
 and `counts` for the summary cards. The counts follow the host and metric
 filters but ignore the status and severity filters, so the cards stay a
-summary of the whole selection.
+summary of the whole selection. `total` equals `active` plus `resolved`, and
+also `critical` plus `warning`.
+
+`host_recovered` events are not listed or counted: the recovery shows on the
+`host_offline` alert through its `resolved_at`. Acknowledged alerts carry
+`acknowledged_by_email`.
 
 The host and metric menus come from `GET /api/alerts/history/filters`. The page
 loads them once, and again only when the list shows a host or metric the menus

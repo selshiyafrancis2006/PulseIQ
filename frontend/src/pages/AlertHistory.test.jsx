@@ -68,8 +68,10 @@ function mockAlertsResponse(data = alerts) {
         active: data.filter(alert =>
           !alert.resolved_at && alert.metric_name !== 'host_recovered'
         ).length,
+        resolved: data.filter(alert => alert.resolved_at && alert.metric_name !== 'host_recovered').length,
         warning: data.filter(alert => alert.severity === 'warning').length,
         critical: data.filter(alert => alert.severity === 'critical').length,
+        info: data.filter(alert => alert.severity === 'info').length,
       },
     });
   });
@@ -137,8 +139,10 @@ describe('AlertHistory page', () => {
 
     expect(screen.getByText('Total Alerts').parentElement).toHaveTextContent('4');
     expect(screen.getByText('Active Alerts').parentElement).toHaveTextContent('3');
+    expect(screen.getByText('Resolved Alerts').parentElement).toHaveTextContent('1');
     expect(screen.getByText('Warnings').parentElement).toHaveTextContent('1');
     expect(screen.getByText('Critical', { selector: 'p' }).parentElement).toHaveTextContent('2');
+    expect(screen.getByText('Info', { selector: 'p' }).parentElement).toHaveTextContent('1');
   });
 
   test('shows triggered and resolved statuses for regular alerts', async () => {
@@ -186,16 +190,24 @@ describe('AlertHistory page', () => {
     expect(screen.queryByText('HOST OFFLINE')).not.toBeInTheDocument();
   });
 
-  test('filters alerts by info severity', async () => {
+  test('offers and applies all severities accepted by the history API', async () => {
     render(<AlertHistory />);
 
     await screen.findByText('HOST OFFLINE');
-    fireEvent.click(screen.getByRole('button', { name: 'info' }));
-    await waitFor(() => expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument());
 
-    expect(screen.getByText('DISK USAGE')).toBeInTheDocument();
-    expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'critical' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'warning' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'info' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'info' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('DISK USAGE')).toBeInTheDocument();
+      expect(screen.queryByText('CPU USAGE')).not.toBeInTheDocument();
+    });
+
     expect(screen.queryByText('MEMORY USAGE')).not.toBeInTheDocument();
+    expect(screen.queryByText('HOST OFFLINE')).not.toBeInTheDocument();
   });
 
   test('restores all alerts when the all filter is selected', async () => {

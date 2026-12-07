@@ -12,7 +12,7 @@ import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "" };
-const EMPTY_COUNTS = { total: 0, active: 0, warning: 0, critical: 0 };
+const EMPTY_COUNTS = { total: 0, active: 0, resolved: 0, warning: 0, critical: 0, info: 0 };
 
 // A new host or metric can raise its first alert while the page is open. When
 // the list shows one the filter menus do not know yet, they are refreshed.
@@ -159,6 +159,7 @@ export default function AlertHistory() {
                 ...alert,
                 acknowledged_at: data.acknowledged_at,
                 acknowledged_by: data.acknowledged_by,
+                acknowledged_by_email: data.acknowledged_by_email,
               }
             : alert
         )

@@ -141,6 +141,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                        s.last_breach_at,
                        s.last_notified_at,
                        a.severity AS open_severity,
+                       a.acknowledged_at AS open_acknowledged_at,
                        a.timestamp AS opened_at
                 FROM alert_rule_states s
                 LEFT JOIN alerts a ON a.id = s.open_alert_id
@@ -245,9 +246,13 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                 const crossed = thresholdFor(rule, 'critical');
 
                 if (row.open_alert_id) {
+                    // An acknowledgement covers the warning only: the
+                    // critical level needs a new one, and reminds until then.
                     await client.query(`
                         UPDATE alerts
                         SET severity = 'Critical',
+                            acknowledged_at = NULL,
+                            acknowledged_by = NULL,
                             metric_value = $2,
                             average_value = $3
                         WHERE id = $1 AND resolved_at IS NULL
@@ -373,9 +378,12 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
 // `renotify_minutes`. A reminder is skipped (not saved as suppressed) while a
 // maintenance window mutes the user, and sent as soon as the window ends. If
 // the original alert was muted, that first message goes out now as a normal
-// alert, which also lets its recovery be announced.
+// alert, which also lets its recovery be announced. Acknowledging the alert
+// stops its reminders.
 async function sendReminderIfDue(client, { rule, row, change, severity, enabled }) {
     if (!enabled || !rule.renotify_minutes) return;
+
+    if (row.open_acknowledged_at) return;
 
     const lastNotified = toMs(row.last_notified_at) ?? toMs(row.opened_at);
 
@@ -458,8 +466,11 @@ async function fetchAlertHistory(userId, filters = {}) {
     } = filters;
 
     const baseParams = [userId, hostId, metric];
+    // A recovery closes the host_offline row (resolved_at), so the separate
+    // host_recovered event is not listed or counted as an alert of its own.
     const baseWhere = `
         h.user_id = $1
+        AND a.metric_name IS DISTINCT FROM 'host_recovered'
         AND ($2::int IS NULL OR h.id = $2)
         AND ($3::text IS NULL OR a.metric_name = $3)
     `;
@@ -485,9 +496,10 @@ async function fetchAlertHistory(userId, filters = {}) {
         countsResult
     ] = await Promise.all([
         pool.query(`
-            SELECT a.*, h.name AS host_name
+            SELECT a.*, h.name AS host_name, u.email AS acknowledged_by_email
             FROM alerts a
             JOIN hosts h ON h.id = a.host_id
+            LEFT JOIN users u ON u.id = a.acknowledged_by
             WHERE ${filteredWhere}
             ORDER BY a.timestamp DESC, a.id DESC
             LIMIT $${pageParams.length - 1}
@@ -505,8 +517,10 @@ async function fetchAlertHistory(userId, filters = {}) {
             SELECT
                 COUNT(*)::int AS total,
                 COUNT(*) FILTER (WHERE a.resolved_at IS NULL)::int AS active,
+                COUNT(*) FILTER (WHERE a.resolved_at IS NOT NULL)::int AS resolved,
                 COUNT(*) FILTER (WHERE LOWER(a.severity) = 'warning')::int AS warning,
-                COUNT(*) FILTER (WHERE LOWER(a.severity) = 'critical')::int AS critical
+                COUNT(*) FILTER (WHERE LOWER(a.severity) = 'critical')::int AS critical,
+                COUNT(*) FILTER (WHERE LOWER(a.severity) = 'info')::int AS info
             FROM alerts a
             JOIN hosts h ON h.id = a.host_id
             WHERE ${baseWhere}
@@ -527,6 +541,7 @@ async function fetchAlertHistory(userId, filters = {}) {
             timestamp: alert.timestamp,
             acknowledged_at: alert.acknowledged_at,
             acknowledged_by: alert.acknowledged_by,
+            acknowledged_by_email: alert.acknowledged_by_email ?? null,
             rule_id: alert.rule_id ?? null,
             service_name: alert.service_name ?? null,
             route: alert.route ?? null,
@@ -552,6 +567,7 @@ async function fetchAlertFilterOptions(userId) {
             FROM alerts a
             JOIN hosts h ON h.id = a.host_id
             WHERE h.user_id = $1
+              AND a.metric_name IS DISTINCT FROM 'host_recovered'
             ORDER BY h.name ASC, h.id ASC
         `, [userId]),
 
@@ -561,6 +577,7 @@ async function fetchAlertFilterOptions(userId) {
             JOIN hosts h ON h.id = a.host_id
             WHERE h.user_id = $1
               AND a.metric_name IS NOT NULL
+              AND a.metric_name <> 'host_recovered'
             ORDER BY a.metric_name ASC
         `, [userId])
     ]);
@@ -583,7 +600,9 @@ async function acknowledgeAlert(alertId, userId) {
         RETURNING
             a.id,
             a.acknowledged_at,
-            a.acknowledged_by
+            a.acknowledged_by,
+            (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
+                AS acknowledged_by_email
     `, [alertId, userId]);
 
     return result.rows[0] || null;
