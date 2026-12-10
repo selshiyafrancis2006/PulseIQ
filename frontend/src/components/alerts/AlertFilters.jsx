@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import HISTORY_FILTERS from '../../config/historyFilters'
 import { severityConfig } from '../../config/alertSeverity'
@@ -46,6 +47,38 @@ export default function AlertFilters({
   onClear,
   hasActiveFilters = false
 }) {
+  // Keep typing local and update the URL only after a 300 ms pause.
+  const [searchText, setSearchText] = useState(filters.search || '')
+  const pushedSearch = useRef(filters.search || '')
+  const setFilterRef = useRef(setFilter)
+
+  useEffect(() => {
+    setFilterRef.current = setFilter
+  })
+
+  // Reflect URL changes, including browser Back/Forward and Clear filters.
+  useEffect(() => {
+    const fromUrl = filters.search || ''
+
+    if (fromUrl !== pushedSearch.current) {
+      pushedSearch.current = fromUrl
+      setSearchText(fromUrl)
+    }
+  }, [filters.search])
+
+  useEffect(() => {
+    const next = searchText.trim()
+
+    if (next === pushedSearch.current) return undefined
+
+    const timer = setTimeout(() => {
+      pushedSearch.current = next
+      setFilterRef.current('search', next)
+    }, 300)
+
+    return () => clearTimeout(timer)
+  }, [searchText])
+
   return (
     <div className="mb-6 space-y-3">
       <div role="group" aria-label="Severity" className="flex gap-3 flex-wrap">
@@ -74,6 +107,15 @@ export default function AlertFilters({
       </div>
 
       <div className="flex gap-3 flex-wrap items-center">
+        <input
+          type="search"
+          aria-label="Search alerts"
+          placeholder="Search host, metric, route, process or note"
+          value={searchText}
+          maxLength={100}
+          onChange={(event) => setSearchText(event.target.value)}
+          className={`${selectClass} min-w-[16rem]`}
+        />
         <select
           aria-label="Host"
           value={filters.host}

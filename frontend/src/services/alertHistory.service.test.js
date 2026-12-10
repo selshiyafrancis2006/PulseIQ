@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../utils/apiFetch', () => ({
   apiFetch: vi.fn()
@@ -124,5 +124,14 @@ describe('alertHistory.service', () => {
     await expect(acknowledgeAlerts([1])).rejects.toThrow(
       'Bulk acknowledgement rejected'
     )
+  })
+
+  it('sends the search text to the history API', async () => {
+    apiFetch.mockResolvedValue(mockResponse({ alerts: [], total: 0 }));
+
+    await fetchAlertHistory({ search: '  cpu usage  ' });
+
+    const requestUrl = new URL(apiFetch.mock.calls[0][0], 'http://localhost');
+    expect(requestUrl.searchParams.get('search')).toBe('cpu usage');
   })
 })

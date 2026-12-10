@@ -15,7 +15,8 @@ function historyParams({
   sort = 'newest',
   kind = '',
   rule = '',
-  acknowledgement = ''
+  acknowledgement = '',
+  search = ''
 }) {
   const params = new URLSearchParams()
 
@@ -29,6 +30,7 @@ function historyParams({
   if (kind) params.set('kind', kind)
   if (rule) params.set('rule', rule)
   if (acknowledgement) params.set('acknowledgement', acknowledgement)
+  if (search.trim()) params.set('search', search.trim())
 
   if (range === 'custom') {
     if (from) {

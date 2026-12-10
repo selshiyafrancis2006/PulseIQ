@@ -302,3 +302,126 @@ describe('GET /api/alerts/:id/details returns the alert itself', () => {
         });
     });
 });
+describe('text search', () => {
+    const search = (user, text, extra = '') =>
+        get(user, `/api/alerts/history?search=${encodeURIComponent(text)}${extra}`);
+
+    async function twoHosts() {
+        const user = await createUser();
+        const register = async (name) =>
+            (await request(app)
+                .post('/api/hosts/register')
+                .set(authHeader(user.token))
+                .send({ name })).body.id;
+
+        return { user, web: await register('web-1'), db: await register('db-1') };
+    }
+
+    test('finds alerts by host name, ignoring case', async () => {
+        const { user, web, db } = await twoHosts();
+        const webAlert = await addAlert(web);
+
+        await addAlert(db);
+
+        const response = await search(user, 'WEB');
+
+        expect(response.status).toBe(200);
+        expect(response.body.alerts.map((a) => a.id)).toEqual([webAlert]);
+        expect(response.body.total).toBe(1);
+    });
+
+    test('finds a metric from words, and a route, process or note', async () => {
+        const { user, web } = await twoHosts();
+        const memory = await addAlert(web, { metric: 'memory_usage' });
+        const route = await addAlert(web);
+        const process = await addAlert(web);
+        const note = await addAlert(web);
+
+        await pool.query("UPDATE alerts SET route = '/api/orders' WHERE id = $1", [route]);
+        await pool.query("UPDATE alerts SET process_name = 'nginx' WHERE id = $1", [process]);
+        await pool.query("UPDATE alerts SET ack_note = 'disk replaced' WHERE id = $1", [note]);
+
+        const ids = async (text) =>
+            (await search(user, text)).body.alerts.map((a) => a.id);
+
+        expect(await ids('memory usage')).toEqual([memory]);
+        expect(await ids('orders')).toEqual([route]);
+        expect(await ids('NGINX')).toEqual([process]);
+        expect(await ids('replaced')).toEqual([note]);
+    });
+
+    test('% and _ are searched for literally, not as wildcards', async () => {
+        const { user, web } = await twoHosts();
+
+        await addAlert(web, { metric: 'cpu_usage' });
+        await addAlert(web, { metric: 'memory_usage' });
+
+        expect((await search(user, '%')).body.total).toBe(0);
+        expect((await search(user, 'cpu_usage')).body.total).toBe(1);
+        // "cpuXusage" would match if _ were a wildcard.
+        expect((await search(user, 'cpuXusage')).body.total).toBe(0);
+    });
+
+    test('narrows the list and total but not the summary counts', async () => {
+        const { user, web, db } = await twoHosts();
+
+        await addAlert(web);
+        await addAlert(db);
+
+        const response = await search(user, 'web');
+
+        expect(response.body.total).toBe(1);
+        expect(response.body.counts.total).toBe(2);
+    });
+
+    test('never matches another user’s alerts', async () => {
+        const { user } = await twoHosts();
+        const { hostId } = await setup('web-1');
+
+        await addAlert(hostId);
+
+        expect((await search(user, 'web')).body.total).toBe(0);
+    });
+
+    test('combines with other filters and works across pages', async () => {
+        const { user, web, db } = await twoHosts();
+
+        for (let i = 0; i < 3; i += 1) await addAlert(web);
+        await addAlert(db);
+
+        const first = await search(user, 'web', '&limit=2');
+
+        expect(first.body.alerts).toHaveLength(2);
+        expect(first.body.next_cursor).not.toBeNull();
+
+        const second = await search(
+            user, 'web', `&limit=2&cursor=${encodeURIComponent(first.body.next_cursor)}`
+        );
+
+        expect(second.body.alerts).toHaveLength(1);
+        expect(second.body.next_cursor).toBeNull();
+    });
+
+    test('is applied to the CSV export too', async () => {
+        const { user, web, db } = await twoHosts();
+
+        await addAlert(web);
+        await addAlert(db);
+
+        const response = await get(user, '/api/alerts/history/export?search=db-1');
+        const lines = response.text.trim().split('\r\n');
+
+        expect(lines).toHaveLength(2);
+        expect(lines[1]).toContain('db-1');
+    });
+
+    test('rejects text that is too long or given twice, and ignores blank text', async () => {
+        const { user, web } = await twoHosts();
+
+        await addAlert(web);
+
+        expect((await search(user, 'x'.repeat(101))).status).toBe(400);
+        expect((await get(user, '/api/alerts/history?search=a&search=b')).status).toBe(400);
+        expect((await search(user, '   ')).body.total).toBe(1);
+    });
+});

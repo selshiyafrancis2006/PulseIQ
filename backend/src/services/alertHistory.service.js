@@ -124,11 +124,14 @@ async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
     return result.rows.map(toAlert);
 }
 
+// Makes user text safe inside LIKE: % and _ match themselves, not "anything".
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
+
 // Builds the conditions for one history request. Only the filters in use are
 // added, and each is written so an index can serve it.
 // Builds history filters while preserving host/metric-only summary counts.
 function historyConditions(userId, {
-    hostId, metric, status, severity, kind, rule, acknowledgement
+    hostId, metric, status, severity, kind, rule, acknowledgement, search = null
 }) {
     const params = [userId];
     const param = (value) => `$${params.push(value)}`;
@@ -198,6 +201,23 @@ function historyConditions(userId, {
         alerts.push('a.acknowledged_at IS NULL');
     }
 
+    // Text search narrows the list and total, but not the summary cards.
+    // `base` was captured before this condition is added.
+    if (search !== null) {
+        const text = param(`%${escapeLike(search)}%`);
+        // Metric names use underscores; allow "cpu usage" to find "cpu_usage".
+        const metricText = param(`%${escapeLike(search.replace(/\s+/g, '_'))}%`);
+
+        alerts.push(`(
+            h.name ILIKE ${text} ESCAPE '\\'
+            OR a.metric_name ILIKE ${metricText} ESCAPE '\\'
+            OR a.service_name ILIKE ${text} ESCAPE '\\'
+            OR a.route ILIKE ${text} ESCAPE '\\'
+            OR a.process_name ILIKE ${text} ESCAPE '\\'
+            OR a.ack_note ILIKE ${text} ESCAPE '\\'
+        )`);
+    }
+
     return { params, param, hosts, alerts, base };
 }
 
@@ -255,12 +275,11 @@ const EXPORT_ROW_CAP = 5000;
 async function fetchAlertHistoryExport(userId, filters = {}) {
     const {
         hostId = null, metric = null, status = null, severity = null,
-        kind = null, rule = null, acknowledgement = null,
-        range = 'all', from = null, to = null, sort = 'newest'
+        kind = null, rule = null, acknowledgement = null, search = null, range = 'all', from = null, to = null, sort = 'newest'
     } = filters;
 
     const { params, param, hosts, alerts } = historyConditions(userId, {
-        hostId, metric, status, severity, kind, rule, acknowledgement
+        hostId, metric, status, severity, kind, rule, acknowledgement, search
     });
 
     addRangeConditions(alerts, param, { range, from, to });
@@ -293,6 +312,7 @@ async function fetchAlertHistory(userId, filters = {}) {
         kind = null,
         rule = null,
         acknowledgement = null,
+        search = null,
         range = 'all',
         from = null,
         to = null,
@@ -301,7 +321,7 @@ async function fetchAlertHistory(userId, filters = {}) {
         cursor = null
     } = filters;
 
-    const { params, param, hosts, alerts, base } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement });
+    const { params, param, hosts, alerts, base } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement, search });
 
     addRangeConditions(alerts, param, { range, from, to });
 

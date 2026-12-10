@@ -352,7 +352,7 @@ function parseHistoryFilters(query) {
     const singleValueKeys = [
         'host_id', 'metric', 'status', 'severity', 'limit',
         'cursor', 'offset', 'range', 'from', 'to', 'sort',
-        'kind', 'rule', 'acknowledgement'
+        'kind', 'rule', 'acknowledgement', 'search'
     ];
 
     for (const key of singleValueKeys) {
@@ -402,6 +402,22 @@ function parseHistoryFilters(query) {
         rule = query.rule;
     }
 
+    let search = null;
+
+    if (query.search !== undefined) {
+        if (typeof query.search !== 'string') {
+            return { error: 'search must be text' };
+        }
+
+        const text = query.search.trim();
+
+        if (text.length > 100) {
+            return { error: 'search must be at most 100 characters' };
+        }
+
+        search = text || null;
+    }
+
     const range = query.range ?? 'all';
     const sort = query.sort ?? 'newest';
 
@@ -443,6 +459,7 @@ function parseHistoryFilters(query) {
             kind: query.kind ?? null,
             rule,
             acknowledgement: query.acknowledgement ?? null,
+            search,
             range,
             from,
             to,

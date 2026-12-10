@@ -151,6 +151,7 @@ describe('AlertHistory page', () => {
         kind: '',
         rule: '',
         acknowledgement: '',
+        search: '',
         cursor: null,
       });
     });
@@ -816,5 +817,23 @@ describe('AlertHistory page', () => {
     expect(exportAlertHistory).toHaveBeenCalledWith(
       expect.objectContaining({ severity: 'critical' })
     );
+  });
+
+  test('reads search from the URL and passes it to the history API', async () => {
+    fetchAlertHistory.mockResolvedValueOnce({
+      alerts: [],
+      total: 0,
+      nextCursor: null,
+      version: 'v1',
+      counts: { total: 0, active: 0, resolved: 0, warning: 0, critical: 0, info: 0 },
+    });
+
+    renderAlertHistory('/alerts/history?search=cpu');
+
+    expect(await screen.findByText('No alerts match these filters.')).toBeInTheDocument();
+    expect(fetchAlertHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ search: 'cpu' })
+    );
+    expect(screen.getByRole('searchbox', { name: 'Search alerts' })).toHaveValue('cpu');
   });
 });

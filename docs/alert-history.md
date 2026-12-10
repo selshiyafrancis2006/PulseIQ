@@ -39,11 +39,14 @@ All of them need a JWT.
 | `status` | `active`, `resolved` |
 | `kind` | `threshold`, `no_data`, `apm`, `process`, `host_offline` |
 | `acknowledgement` | `acknowledged`, `unacknowledged` |
+| `search` | Text of at most 100 characters. Case-insensitive partial match against host name, metric, service, route, process name or acknowledgement note. Spaces in metric searches also match underscores (for example, `cpu usage` matches `cpu_usage`). Narrows the list, total and export, but not summary counts. |
 | `range` | `all` (default), `1h`, `24h`, `7d`, `custom` |
 | `from`, `to` | Required with `range=custom`: ISO timestamps with a time zone |
 | `sort` | `newest` (default), `oldest`, `severity`, `longest_open` |
 | `limit` | 1 to 100, default 20 (history only) |
 | `cursor` | The previous response's `next_cursor` (history only) |
+
+The page sends search after typing pauses for 300 ms and keeps it in the URL as `?search=`.
 
 The accepted values of the enumerated filters live in
 `shared/alertHistoryFilters.json`; the API and the page both read that file, so
@@ -52,7 +55,7 @@ they cannot drift apart. An invalid value returns `400`.
 Pages use a cursor, not an offset, so alerts raised while you browse do not
 shift a page. A cursor only works with the sort it was issued for. The summary
 `counts` follow the host and metric filters but ignore the status and severity
-filters, so the cards still summarise the whole selection.
+filters and text search, so the cards still summarise the whole selection.
 
 `host_recovered` rows are never listed. A host coming back shows on the
 `host_offline` alert as its `resolved_at` and a `resolve` event.

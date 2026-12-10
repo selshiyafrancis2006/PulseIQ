@@ -19,7 +19,7 @@ import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
 import AlertSkeleton from "../components/alerts/AlertSkeleton";
 import HISTORY_FILTERS from "../config/historyFilters";
 
-const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "" };
+const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "", search: "" };
 const FILTER_KEYS = Object.keys(NO_FILTERS);
 
 function parseAlertHistoryFilters(params) {
@@ -30,6 +30,7 @@ function parseAlertHistoryFilters(params) {
   const kind = params.get("kind") || "";
   const rule = params.get("rule") || "";
   const acknowledgement = params.get("acknowledgement") || "";
+  const search = (params.get("search") || "").trim().slice(0, 100);
 
   return {
     severity: HISTORY_FILTERS.severity.includes(severity) ? severity : "",
@@ -43,6 +44,7 @@ function parseAlertHistoryFilters(params) {
     kind: HISTORY_FILTERS.kind.includes(kind) ? kind : "",
     rule: /^(alert|process):[1-9]\d*$/.test(rule) ? rule : "",
     acknowledgement: HISTORY_FILTERS.acknowledgement.includes(acknowledgement) ? acknowledgement : "",
+    search,
   };
 }
 const POLL_MS = 10000;
@@ -445,6 +447,7 @@ export default function AlertHistory() {
   };
 
   const hasActiveFilters = Boolean(
+    filters.search ||
     filters.severity ||
     filters.host ||
     filters.metric ||
