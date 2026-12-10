@@ -7,6 +7,7 @@ export default function AlertList({
   acknowledgementErrors = {},
   selectedAlertIds = [],
   onSelectAlert,
+  onViewDetails,
 }) {
   return (
     <div className="space-y-4">
@@ -20,6 +21,7 @@ export default function AlertList({
           selectable
           selected={selectedAlertIds.includes(alert.id)}
           onSelect={onSelectAlert}
+          onViewDetails={onViewDetails}
         />
       ))}
     </div>

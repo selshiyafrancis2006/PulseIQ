@@ -3,9 +3,8 @@ import { API_BASE_URL } from '../config/api'
 
 export const HISTORY_PAGE_SIZE = 20
 
-// Loads one page of Alert History. Throws an Error with a readable message
-// when the request fails or the response is not what the page expects.
-export async function fetchAlertHistory({
+// The query string shared by the list and the CSV export.
+function historyParams({
   host = '',
   metric = '',
   status = '',
@@ -16,16 +15,12 @@ export async function fetchAlertHistory({
   sort = 'newest',
   kind = '',
   rule = '',
-  acknowledgement = '',
-  cursor = null
-} = {}) {
+  acknowledgement = ''
+}) {
   const params = new URLSearchParams()
 
-  params.set('limit', String(HISTORY_PAGE_SIZE))
   params.set('range', range)
   params.set('sort', sort)
-
-  if (cursor) params.set('cursor', cursor)
 
   if (host) params.set('host_id', host)
   if (metric) params.set('metric', metric)
@@ -50,6 +45,16 @@ export async function fetchAlertHistory({
       }
     }
   }
+
+  return params
+}
+
+// Loads one page of Alert History. Throws an Error with a readable message
+// when the request fails or the response is not what the page expects.
+export async function fetchAlertHistory({ cursor = null, ...filters } = {}) {
+  const params = historyParams(filters)
+  params.set('limit', String(HISTORY_PAGE_SIZE))
+  if (cursor) params.set('cursor', cursor)
 
   const res = await apiFetch(`${API_BASE_URL}/api/alerts/history?${params}`)
   const data = await res.json().catch(() => null)
@@ -107,10 +112,17 @@ export async function fetchAlertHistoryVersion() {
   return data.version
 }
 
-export async function acknowledgeAlert(alertId) {
+// The request options of an acknowledgement. The note is only sent when given.
+const jsonPost = (body) => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body)
+})
+
+export async function acknowledgeAlert(alertId, note = '') {
   const res = await apiFetch(
     `${API_BASE_URL}/api/alerts/${alertId}/acknowledge`,
-    { method: 'POST' }
+    note ? jsonPost({ note }) : { method: 'POST' }
   )
 
   if (!res.ok) {
@@ -120,14 +132,10 @@ export async function acknowledgeAlert(alertId) {
   return res.json()
 }
 
-export async function acknowledgeAlerts(ids) {
+export async function acknowledgeAlerts(ids, note = '') {
   const res = await apiFetch(
     `${API_BASE_URL}/api/alerts/acknowledge/bulk`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids })
-    }
+    jsonPost(note ? { ids, note } : { ids })
   )
   const data = await res.json().catch(() => null)
 
@@ -136,4 +144,50 @@ export async function acknowledgeAlerts(ids) {
   }
 
   return data
+}
+
+// Returns the ids that are unacknowledged again.
+export async function unacknowledgeAlerts(ids) {
+  const res = await apiFetch(
+    `${API_BASE_URL}/api/alerts/acknowledge/undo`,
+    jsonPost({ ids })
+  )
+  const data = await res.json().catch(() => null)
+
+  if (!res.ok || !Array.isArray(data?.ids)) {
+    throw new Error(data?.error || 'Could not undo the acknowledgement.')
+  }
+
+  return data.ids
+}
+
+export async function fetchAlertDetails(alertId) {
+  const [detailsRes, eventsRes] = await Promise.all([
+    apiFetch(`${API_BASE_URL}/api/alerts/${alertId}/details`),
+    apiFetch(`${API_BASE_URL}/api/alerts/${alertId}/events`)
+  ])
+  const details = await detailsRes.json().catch(() => null)
+  const timeline = await eventsRes.json().catch(() => null)
+
+  if (!detailsRes.ok || !eventsRes.ok || !details || !timeline) {
+    throw new Error(details?.error || timeline?.error || 'Could not load the alert details.')
+  }
+
+  return { ...details, events: timeline.events ?? [] }
+}
+
+export async function exportAlertHistory(filters) {
+  const res = await apiFetch(
+    `${API_BASE_URL}/api/alerts/history/export?${historyParams(filters)}`
+  )
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new Error(data?.error || data?.message || 'Could not export the alerts.')
+  }
+
+  return {
+    blob: await res.blob(),
+    truncated: res.headers.get('X-Export-Truncated') === 'true'
+  }
 }

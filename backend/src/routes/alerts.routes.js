@@ -15,7 +15,10 @@ const {
     putRule,
     deleteRuleController,
     postAcknowledgeAlert,
-    postBulkAcknowledgeAlerts
+    postBulkAcknowledgeAlerts,
+    postUndoAcknowledgeAlerts,
+    getAlertHistoryExport,
+    getAlertDetails
 } = require('../controllers/alerts.controller');
 
 const {
@@ -33,6 +36,12 @@ const previewLimiter = createLimiter({
     limit: 60,
     keyGenerator: (req) => `alert-rule-preview:${req.user.id}`,
     message: 'Too many previews. Please retry later.'
+});
+
+const exportLimiter = createLimiter({
+    limit: 10,
+    keyGenerator: (req) => `alert-history-export:${req.user.id}`,
+    message: 'Too many exports. Please retry later.'
 });
 
 const {
@@ -116,9 +125,12 @@ router.delete('/process-rules/:id', async (req, res) => {
 router.get('/alerts/history', getAlertHistory);
 router.get('/alerts/history/filters', getAlertHistoryFilters);
 router.get('/alerts/history/version', getAlertHistoryVersion);
+router.get('/alerts/history/export', exportLimiter, getAlertHistoryExport);
 router.get('/alerts/:id/events', getAlertEvents);
+router.get('/alerts/:id/details', getAlertDetails);
 router.get('/alerts', getAlerts);
 router.post('/alerts/acknowledge/bulk', postBulkAcknowledgeAlerts);
+router.post('/alerts/acknowledge/undo', postUndoAcknowledgeAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 
 router.get('/alert-rules', getRules);

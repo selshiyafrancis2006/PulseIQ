@@ -35,6 +35,7 @@ const toHistoryAlert = (row) => ({
     ...toAlert(row),
     acknowledged_by_email: row.acknowledged_by_email ?? null,
     escalated_at: row.escalated_at ?? null,
+    ack_note: row.ack_note ?? null,
     status: row.resolved_at === null ? 'active' : 'resolved'
 });
 
@@ -223,6 +224,63 @@ async function fetchAlertHistoryVersion(userId) {
     return result.rows[0].version;
 }
 
+// Adds the time range. It narrows the list and total, not the summary cards.
+function addRangeConditions(alerts, param, { range, from, to }) {
+    if (range === '1h') alerts.push("a.timestamp >= NOW() - INTERVAL '1 hour'");
+    if (range === '24h') alerts.push("a.timestamp >= NOW() - INTERVAL '24 hours'");
+    if (range === '7d') alerts.push("a.timestamp >= NOW() - INTERVAL '7 days'");
+
+    if (range === 'custom') {
+        alerts.push(`a.timestamp >= ${param(from)}::timestamptz`);
+        alerts.push(`a.timestamp < ${param(to)}::timestamptz`);
+    }
+}
+
+const ORDER_BY = Object.freeze({
+    newest: 'a.timestamp DESC, a.id DESC',
+    oldest: 'a.timestamp ASC, a.id ASC',
+    severity: `CASE a.severity
+        WHEN 'critical' THEN 0
+        WHEN 'warning' THEN 1
+        ELSE 2
+    END ASC, a.timestamp DESC, a.id DESC`,
+    longest_open: `CASE WHEN a.resolved_at IS NULL THEN 0 ELSE 1 END ASC,
+        a.timestamp ASC, a.id ASC`
+});
+
+const EXPORT_ROW_CAP = 5000;
+
+// Every alert matching the filters, in the page's sort order, up to the cap.
+async function fetchAlertHistoryExport(userId, filters = {}) {
+    const {
+        hostId = null, metric = null, status = null, severity = null,
+        kind = null, rule = null, acknowledgement = null,
+        range = 'all', from = null, to = null, sort = 'newest'
+    } = filters;
+
+    const { params, param, hosts, alerts } = historyConditions(userId, {
+        hostId, metric, status, severity, kind, rule, acknowledgement
+    });
+
+    addRangeConditions(alerts, param, { range, from, to });
+
+    // One extra row tells whether anything was left out.
+    const result = await pool.query(`
+        SELECT a.*, h.name AS host_name, u.email AS acknowledged_by_email
+        FROM alerts a
+        JOIN hosts h ON h.id = a.host_id
+        LEFT JOIN users u ON u.id = a.acknowledged_by
+        WHERE ${[...hosts, ...alerts].join(' AND ')}
+        ORDER BY ${ORDER_BY[sort]}
+        LIMIT ${param(EXPORT_ROW_CAP + 1)}
+    `, params);
+
+    return {
+        alerts: result.rows.slice(0, EXPORT_ROW_CAP).map(toHistoryAlert),
+        truncated: result.rows.length > EXPORT_ROW_CAP
+    };
+}
+
 // One page of history, newest first. `cursor` is the decoded next_cursor of
 // the page before, so alerts raised meanwhile cannot shift this page.
 async function fetchAlertHistory(userId, filters = {}) {
@@ -244,15 +302,7 @@ async function fetchAlertHistory(userId, filters = {}) {
 
     const { params, param, hosts, alerts, base } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement });
 
-    // Time range affects the list and total, but not the summary cards.
-    if (range === '1h') alerts.push("a.timestamp >= NOW() - INTERVAL '1 hour'");
-    if (range === '24h') alerts.push("a.timestamp >= NOW() - INTERVAL '24 hours'");
-    if (range === '7d') alerts.push("a.timestamp >= NOW() - INTERVAL '7 days'");
-
-    if (range === 'custom') {
-        alerts.push(`a.timestamp >= ${param(from)}::timestamptz`);
-        alerts.push(`a.timestamp < ${param(to)}::timestamptz`);
-    }
+    addRangeConditions(alerts, param, { range, from, to });
 
     const filteredWhere = [...hosts, ...alerts].join(' AND ');
     const filteredParams = [...params];
@@ -306,17 +356,7 @@ async function fetchAlertHistory(userId, filters = {}) {
         }
     }
 
-    const orderBy = {
-        newest: 'a.timestamp DESC, a.id DESC',
-        oldest: 'a.timestamp ASC, a.id ASC',
-        severity: `CASE a.severity
-            WHEN 'critical' THEN 0
-            WHEN 'warning' THEN 1
-            ELSE 2
-        END ASC, a.timestamp DESC, a.id DESC`,
-        longest_open: `CASE WHEN a.resolved_at IS NULL THEN 0 ELSE 1 END ASC,
-            a.timestamp ASC, a.id ASC`
-    }[sort];
+    const orderBy = ORDER_BY[sort];
 
     const pageLimit = param(limit + 1);
     const version = await fetchAlertHistoryVersion(userId);
@@ -458,7 +498,7 @@ async function fetchAlertEvents(alertId, userId) {
 
     const result = await pool.query(`
         SELECT e.event_type, e.severity, e.metric_value, e.threshold_value,
-               e.created_at, u.email AS user_email
+               e.note, e.created_at, u.email AS user_email
         FROM alert_events e
         LEFT JOIN users u ON u.id = e.user_id
         WHERE e.alert_id = $1
@@ -471,15 +511,18 @@ async function fetchAlertEvents(alertId, userId) {
         value: row.metric_value,
         threshold: row.threshold_value,
         user_email: row.user_email,
+        note: row.note,
         created_at: row.created_at
     }));
 }
 
-async function acknowledgeAlert(alertId, userId) {
+async function acknowledgeAlert(alertId, userId, note = null) {
     const result = await pool.query(`
         UPDATE alerts a
         SET acknowledged_at = COALESCE(a.acknowledged_at, NOW()),
-            acknowledged_by = COALESCE(a.acknowledged_by, $2)
+            acknowledged_by = COALESCE(a.acknowledged_by, $2),
+            -- An existing acknowledgement keeps its own note.
+            ack_note = CASE WHEN a.acknowledged_at IS NULL THEN $3 ELSE a.ack_note END
         FROM hosts h
         WHERE a.id = $1
           AND a.host_id = h.id
@@ -488,14 +531,15 @@ async function acknowledgeAlert(alertId, userId) {
             a.id,
             a.acknowledged_at,
             a.acknowledged_by,
+            a.ack_note,
             (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
                 AS acknowledged_by_email
-    `, [alertId, userId]);
+    `, [alertId, userId, note]);
 
     return result.rows[0] || null;
 }
 
-async function acknowledgeAlerts(alertIds, userId) {
+async function acknowledgeAlerts(alertIds, userId, note = null) {
     const client = await pool.connect();
 
     try {
@@ -504,7 +548,8 @@ async function acknowledgeAlerts(alertIds, userId) {
         const result = await client.query(`
             UPDATE alerts a
             SET acknowledged_at = NOW(),
-                acknowledged_by = $2
+                acknowledged_by = $2,
+                ack_note = $3
             FROM hosts h
             WHERE a.id = ANY($1::integer[])
               AND a.host_id = h.id
@@ -515,9 +560,10 @@ async function acknowledgeAlerts(alertIds, userId) {
                 a.id,
                 a.acknowledged_at,
                 a.acknowledged_by,
+                a.ack_note,
                 (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
                     AS acknowledged_by_email
-        `, [alertIds, userId]);
+        `, [alertIds, userId, note]);
 
         await client.query('COMMIT');
         return result.rows;
@@ -528,7 +574,29 @@ async function acknowledgeAlerts(alertIds, userId) {
         client.release();
     }
 }
+// Undo. Only the person who acknowledged can take it back; reminders for an
+// open alert start again.
+async function unacknowledgeAlerts(alertIds, userId) {
+    const result = await pool.query(`
+        UPDATE alerts a
+        SET acknowledged_at = NULL,
+            acknowledged_by = NULL
+        FROM hosts h
+        WHERE a.id = ANY($1::integer[])
+          AND a.host_id = h.id
+          AND h.user_id = $2
+          AND a.acknowledged_by = $2
+          AND a.acknowledged_at IS NOT NULL
+        RETURNING a.id
+    `, [alertIds, userId]);
+
+    return result.rows.map(row => row.id);
+}
+
 module.exports = {
+    EXPORT_ROW_CAP,
+    fetchAlertHistoryExport,
+    unacknowledgeAlerts,
     decodeCursor,
     fetchAlerts,
     fetchAlertHistory,

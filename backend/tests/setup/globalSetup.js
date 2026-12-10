@@ -1181,6 +1181,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             path.join(__dirname, '../../migrations/20261217_alert_history_tier2.sql'),
             'utf8'
         ));
+
+        // Ack notes, undo, rule snapshots and delivery links (migrations/20261218_alert_history_tier3.sql)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261218_alert_history_tier3.sql'),
+            'utf8'
+        ));
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

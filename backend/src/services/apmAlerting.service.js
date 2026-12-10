@@ -278,6 +278,7 @@ function buildApmEvent(type, rule, host, measurement, severity) {
 async function evaluatePair(rule, host, endAt, includeService) {
     const client = await db.connect();
     let notification = null;
+    let notificationAlertId = null;
     let outcome = 'unchanged';
     let committed = false;
 
@@ -390,6 +391,7 @@ async function evaluatePair(rule, host, endAt, includeService) {
                         [host.id, rule.id, alertResult.rows[0].id, measurement.value]
                     );
 
+                    notificationAlertId = alertResult.rows[0].id;
                     notification = buildApmEvent(
                         'APM_ALERT',
                         rule,
@@ -433,6 +435,7 @@ async function evaluatePair(rule, host, endAt, includeService) {
             // A recovery that happens during maintenance is recorded but
             // not announced.
             if (!muted) {
+                notificationAlertId = state.open_alert_id;
                 notification = buildApmEvent(
                     'APM_RECOVERED',
                     rule,
@@ -456,7 +459,8 @@ async function evaluatePair(rule, host, endAt, includeService) {
             await enqueueAlertNotification(client, {
                 userId: rule.user_id,
                 groupKey: `apm:${host.id}:rule:${rule.id}`,
-                event: notification
+                event: notification,
+                alertId: notificationAlertId
             });
         }
 

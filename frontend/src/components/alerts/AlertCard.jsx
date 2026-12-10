@@ -60,6 +60,7 @@ export default function AlertCard({
   selectable = false,
   selected = false,
   onSelect,
+  onViewDetails,
 }) {
   const timestampMs = Date.parse(alert.timestamp);
   const [now, setNow] = useState(() => Date.now());
@@ -285,6 +286,23 @@ export default function AlertCard({
             </div>
           )}
         </>
+      )}
+
+      {alert.ack_note && (
+        <p className="mt-3 text-sm text-gray-300 break-words">
+          Note: {alert.ack_note}
+        </p>
+      )}
+
+      {onViewDetails && (
+        <button
+          type="button"
+          onClick={() => onViewDetails(alert)}
+          aria-label={`View details of alert ${alert.id}`}
+          className="mt-3 text-sm text-emerald-400 hover:underline"
+        >
+          View details
+        </button>
       )}
 
       {acknowledgementError && (

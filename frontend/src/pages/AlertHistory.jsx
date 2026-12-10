@@ -6,12 +6,15 @@ import {
   acknowledgeAlerts,
   fetchAlertFilterOptions,
   fetchAlertHistory,
-  fetchAlertHistoryVersion
+  fetchAlertHistoryVersion,
+  unacknowledgeAlerts,
+  exportAlertHistory
 } from "../services/alertHistory.service";
 import AlertList from "../components/alerts/AlertList";
 import AlertSummary from "../components/alerts/AlertSummary";
 import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
+import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "" };
 const FILTER_KEYS = Object.keys(NO_FILTERS);
@@ -79,6 +82,14 @@ export default function AlertHistory() {
   const [bulkAcknowledging, setBulkAcknowledging] = useState(false);
   const [bulkAcknowledgementResult, setBulkAcknowledgementResult] = useState("");
   const [bulkAcknowledgementError, setBulkAcknowledgementError] = useState("");
+  const [note, setNote] = useState("");
+  // The ids of the last acknowledgement, while it can still be undone.
+  const [undoIds, setUndoIds] = useState([]);
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState("");
+  const [detailAlert, setDetailAlert] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
   const page = cursors.length - 1;
   const cursor = cursors[page];
   const visible = usePageVisible();
@@ -311,7 +322,14 @@ export default function AlertHistory() {
     });
 
     try {
-      const data = await acknowledgeAlert(alertId);
+      const trimmed = note.trim();
+      const data = trimmed
+        ? await acknowledgeAlert(alertId, trimmed)
+        : await acknowledgeAlert(alertId);
+
+      setNote("");
+      setUndoError("");
+      setUndoIds([alertId]);
 
       setAlerts((current) =>
         current.map((alert) =>
@@ -321,6 +339,7 @@ export default function AlertHistory() {
                 acknowledged_at: data.acknowledged_at,
                 acknowledged_by: data.acknowledged_by,
                 acknowledged_by_email: data.acknowledged_by_email,
+                ack_note: data.ack_note,
               }
             : alert
         )
@@ -367,7 +386,10 @@ export default function AlertHistory() {
     setBulkAcknowledgementError("");
 
     try {
-      const data = await acknowledgeAlerts(ids);
+      const trimmed = note.trim();
+      const data = trimmed
+        ? await acknowledgeAlerts(ids, trimmed)
+        : await acknowledgeAlerts(ids);
       const updatedAlerts = Array.isArray(data.alerts) ? data.alerts : [];
       const updatedById = new Map(updatedAlerts.map((alert) => [alert.id, alert]));
 
@@ -377,6 +399,9 @@ export default function AlertHistory() {
         )
       );
       setSelectedAlertIds((current) => current.filter((id) => !ids.includes(id)));
+      setNote("");
+      setUndoError("");
+      setUndoIds(updatedAlerts.map((alert) => alert.id));
       setBulkAcknowledgementResult(
         `Acknowledged ${data.acknowledgedCount} of ${data.requestedCount}. Skipped ${data.skippedCount}.`
       );
@@ -389,6 +414,68 @@ export default function AlertHistory() {
       setBulkAcknowledging(false);
     }
   };
+
+  const handleUndo = async () => {
+    if (undoing || undoIds.length === 0) return;
+
+    setUndoing(true);
+    setUndoError("");
+
+    try {
+      const reverted = new Set(await unacknowledgeAlerts(undoIds));
+
+      setAlerts((current) =>
+        current.map((alert) =>
+          reverted.has(alert.id)
+            ? {
+                ...alert,
+                acknowledged_at: null,
+                acknowledged_by: null,
+                acknowledged_by_email: null,
+                ack_note: null,
+              }
+            : alert
+        )
+      );
+      setUndoIds([]);
+      setBulkAcknowledgementResult("");
+    } catch (err) {
+      console.error("Failed to undo acknowledgement", err);
+      setUndoError(err.message || "Could not undo the acknowledgement.");
+    } finally {
+      setUndoing(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportMessage("");
+
+    try {
+      const { blob, truncated } = await exportAlertHistory(filters);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = "alert-history.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      if (truncated) {
+        setExportMessage("Only the first 5,000 alerts were exported. Narrow the filters to get the rest.");
+      }
+    } catch (err) {
+      console.error("Failed to export alerts", err);
+      setExportMessage(err.message || "Could not export the alerts.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const customRangeIncomplete =
+    filters.range === "custom" && (!filters.from || !filters.to);
 
   const firstLoad = loading && alerts.length === 0 && !error;
   return (
@@ -410,6 +497,49 @@ export default function AlertHistory() {
         onClear={clearFilters}
         hasActiveFilters={hasActiveFilters}
       />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="flex flex-1 flex-col gap-1 text-sm text-gray-400">
+          Note for the next acknowledgement (optional)
+          <input
+            type="text"
+            value={note}
+            maxLength={500}
+            onChange={(event) => setNote(event.target.value)}
+            className="rounded-lg border border-[#2a2a2a] bg-[#151515] px-3 py-2 text-gray-200"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={exporting || customRangeIncomplete}
+          className="rounded-lg border border-[#2a2a2a] px-3 py-2 text-sm text-gray-200 disabled:opacity-50"
+        >
+          {exporting ? "Exporting..." : "Export CSV"}
+        </button>
+      </div>
+
+      {exportMessage && <p role="status" className="mb-4 text-sm text-amber-400">{exportMessage}</p>}
+
+      {undoIds.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-900 px-4 py-3 text-sm">
+          <span aria-live="polite">
+            {undoIds.length === 1 ? "1 alert acknowledged." : `${undoIds.length} alerts acknowledged.`}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoing}
+            className="text-emerald-400 underline disabled:opacity-50"
+          >
+            {undoing ? "Undoing..." : "Undo"}
+          </button>
+          <button type="button" onClick={() => setUndoIds([])} className="text-gray-400">
+            Dismiss
+          </button>
+          {undoError && <span role="alert" className="text-red-400">{undoError}</span>}
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-900 bg-red-950/30 px-4 py-3 text-sm text-red-300">
@@ -479,6 +609,7 @@ export default function AlertHistory() {
             acknowledgementErrors={acknowledgementErrors}
             selectedAlertIds={selectedAlertIds}
             onSelectAlert={handleSelectAlert}
+            onViewDetails={setDetailAlert}
           />
         </>
       )}
@@ -491,6 +622,10 @@ export default function AlertHistory() {
         onNext={showNextPage}
         disabled={loading}
       />
+
+      {detailAlert && (
+        <AlertDetailDrawer alert={detailAlert} onClose={() => setDetailAlert(null)} />
+      )}
     </div>
   );
 }

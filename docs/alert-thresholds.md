@@ -252,3 +252,11 @@ Before deploying the Tier 2 backend to an existing installation:
 3. Confirm the migration completed successfully before deploying the new backend code.
 
 The migration is designed to be safe to run more than once. Keep the backup until deployment verification is complete. Adjust the database name or Compose service if the deployment uses different values.
+
+## Alert History: notes, undo, details and export
+
+- `POST /api/alerts/:id/acknowledge` and `/api/alerts/acknowledge/bulk` accept an optional `note` (up to 500 characters).
+- `POST /api/alerts/acknowledge/undo` with `{ "ids": [1] }` removes your own acknowledgements, so reminders resume.
+- `GET /api/alerts/:id/details` returns the rule as it was, a chart of 30 minutes either side of the trigger, and delivery status. Host offline and process notifications are not tracked.
+- `GET /api/alerts/history/export` takes the same filters and sort as the history list and returns CSV, at most 5,000 rows (`X-Export-Truncated` says whether more matched). Limited to 10 exports per minute.
+- Existing databases need `backend/migrations/20261218_alert_history_tier3.sql`.

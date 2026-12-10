@@ -186,6 +186,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                 const muted = await isUserMuted(rule.user_id, client);
                 const notification = await queueMetricChange(client, {
                     ...change,
+                    alertId: opened.rows[0].id,
                     kind: 'triggered',
                     threshold: crossed,
                     severity
@@ -237,6 +238,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                 const muted = await isUserMuted(rule.user_id, client);
                 const notification = await queueMetricChange(client, {
                     ...change,
+                    alertId: row.open_alert_id,
                     kind: 'triggered',
                     threshold: crossed,
                     severity: 'Critical',
@@ -269,6 +271,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                 const muted = await isUserMuted(rule.user_id, client);
                 await queueMetricChange(client, {
                     ...change,
+                    alertId: row.open_alert_id,
                     kind: 'recovered',
                     threshold: rule.threshold,
                     severity: null
@@ -377,6 +380,7 @@ async function sendReminderIfDue(client, { rule, row, change, severity, enabled 
 
     const notification = await queueMetricChange(client, {
         ...change,
+        alertId: row.open_alert_id,
         kind: 'triggered',
         threshold: crossed,
         severity: severityLabel(level),

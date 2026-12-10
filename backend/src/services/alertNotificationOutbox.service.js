@@ -31,7 +31,10 @@ function retryDelaySeconds(attempts) {
 // channels); null means every active channel the user has.
 async function enqueueAlertNotification(
     client,
-    { userId, groupKey, event, suppressedReason = null, channelIds = null }
+    {
+        userId, groupKey, event, suppressedReason = null, channelIds = null,
+        alertId = null
+    }
 ) {
     const suppressed = suppressedReason !== null;
     const routed = !suppressed && Array.isArray(channelIds)
@@ -41,10 +44,10 @@ async function enqueueAlertNotification(
     const result = await client.query(
         `INSERT INTO alert_notification_outbox
             (user_id, group_key, event, status, last_error, finished_at,
-             pending_channel_ids)
+             pending_channel_ids, alert_id)
          VALUES ($1, $2, $3::jsonb, $4::varchar, $5::text,
                  CASE WHEN $4::varchar = 'pending' THEN NULL ELSE NOW() END,
-                 $6::int[])
+                 $6::int[], $7::int)
          RETURNING id`,
         [
             userId,
@@ -52,7 +55,8 @@ async function enqueueAlertNotification(
             JSON.stringify(event),
             suppressed ? 'suppressed' : 'pending',
             suppressedReason,
-            routed
+            routed,
+            alertId
         ]
     );
 

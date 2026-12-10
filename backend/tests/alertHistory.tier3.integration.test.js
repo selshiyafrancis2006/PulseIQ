@@ -1,0 +1,232 @@
+const { pool, resetDb, createUser, request, app, authHeader } = require('./helpers');
+const { csvCell } = require('../src/utils/alertCsv');
+
+async function setup(name = 'web-1') {
+    const user = await createUser();
+    const host = await request(app)
+        .post('/api/hosts/register')
+        .set(authHeader(user.token))
+        .send({ name });
+
+    return { user, hostId: host.body.id };
+}
+
+async function addAlert(hostId, { metric = 'cpu_usage', ruleId = null } = {}) {
+    const result = await pool.query(
+        `INSERT INTO alerts
+            (metric_name, metric_value, average_value, severity, host_id, rule_id)
+         VALUES ($1, 90, 80, 'warning', $2, $3)
+         RETURNING id`,
+        [metric, hostId, ruleId]
+    );
+
+    return result.rows[0].id;
+}
+
+async function addRule(userId, threshold = 80) {
+    const result = await pool.query(
+        `INSERT INTO alert_rules (user_id, metric_name, operator, threshold)
+         VALUES ($1, 'cpu_usage', '>', $2)
+         RETURNING id`,
+        [userId, threshold]
+    );
+
+    return result.rows[0].id;
+}
+
+const get = (user, url) => request(app).get(url).set(authHeader(user.token));
+const post = (user, url, body) =>
+    request(app).post(url).set(authHeader(user.token)).send(body);
+
+const userId = async (hostId) =>
+    (await pool.query('SELECT user_id FROM hosts WHERE id = $1', [hostId]))
+        .rows[0].user_id;
+
+beforeEach(async () => {
+    await resetDb();
+});
+
+afterAll(async () => {
+    await pool.end();
+});
+
+describe('acknowledgement notes and undo', () => {
+    test('saves the note, shows it in the timeline and removes it on undo', async () => {
+        const { user, hostId } = await setup();
+        const id = await addAlert(hostId);
+
+        const ack = await post(user, `/api/alerts/${id}/acknowledge`, { note: '  looking  ' });
+        expect(ack.body.ack_note).toBe('looking');
+
+        const undo = await post(user, '/api/alerts/acknowledge/undo', { ids: [id] });
+        expect(undo.body.ids).toEqual([id]);
+
+        const history = await get(user, '/api/alerts/history');
+        expect(history.body.alerts[0]).toMatchObject({
+            acknowledged_at: null,
+            ack_note: null
+        });
+
+        const events = await get(user, `/api/alerts/${id}/events`);
+        expect(events.body.events.map(e => [e.type, e.note])).toEqual([
+            ['trigger', null],
+            ['acknowledge', 'looking'],
+            ['unacknowledge', null]
+        ]);
+    });
+
+    test('bulk acknowledgement applies the note', async () => {
+        const { user, hostId } = await setup();
+        const ids = [await addAlert(hostId), await addAlert(hostId)];
+
+        const response = await post(user, '/api/alerts/acknowledge/bulk', {
+            ids, note: 'deploy'
+        });
+
+        expect(response.body.alerts.map(a => a.ack_note)).toEqual(['deploy', 'deploy']);
+    });
+
+    test('rejects a note that is too long or not text', async () => {
+        const { user, hostId } = await setup();
+        const id = await addAlert(hostId);
+
+        for (const note of ['x'.repeat(501), 5]) {
+            const response = await post(user, `/api/alerts/${id}/acknowledge`, { note });
+            expect(response.status).toBe(400);
+        }
+    });
+
+    test('cannot undo another user\u2019s acknowledgement', async () => {
+        const { user, hostId } = await setup();
+        const other = await createUser();
+        const id = await addAlert(hostId);
+        await post(user, `/api/alerts/${id}/acknowledge`);
+
+        const response = await post(other, '/api/alerts/acknowledge/undo', { ids: [id] });
+
+        expect(response.body.ids).toEqual([]);
+    });
+
+    test('an escalation clears the note without recording an undo', async () => {
+        const { user, hostId } = await setup();
+        const id = await addAlert(hostId);
+        await post(user, `/api/alerts/${id}/acknowledge`, { note: 'ok' });
+
+        await pool.query(
+            `UPDATE alerts SET severity = 'critical', acknowledged_at = NULL,
+                    acknowledged_by = NULL WHERE id = $1`,
+            [id]
+        );
+
+        const events = await get(user, `/api/alerts/${id}/events`);
+        expect(events.body.events.map(e => e.type))
+            .toEqual(['trigger', 'acknowledge', 'escalate']);
+        const row = await pool.query('SELECT ack_note FROM alerts WHERE id = $1', [id]);
+        expect(row.rows[0].ack_note).toBeNull();
+    });
+});
+
+describe('GET /api/alerts/:id/details', () => {
+    test('shows the rule as it was, the samples and the deliveries', async () => {
+        const { user, hostId } = await setup();
+        const owner = await userId(hostId);
+        const ruleId = await addRule(owner);
+        const id = await addAlert(hostId, { ruleId });
+
+        await pool.query('UPDATE alert_rules SET threshold = 95 WHERE id = $1', [ruleId]);
+        await pool.query(
+            `INSERT INTO metric_observations
+                (host_id, sample_id, metric_name, value, collected_at)
+             VALUES ($1, gen_random_uuid(), 'cpu_usage', 91, NOW())`,
+            [hostId]
+        );
+        await pool.query(
+            `INSERT INTO alert_notification_outbox
+                (user_id, group_key, event, status, last_error, alert_id)
+             VALUES ($1, 'k', '{"type":"HOST_METRIC_ALERT"}', 'failed', 'HTTP 500', $2)`,
+            [owner, id]
+        );
+
+        const response = await get(user, `/api/alerts/${id}/details`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.rule_source).toBe('snapshot');
+        expect(response.body.rule.threshold).toBe(80);
+        expect(response.body.rule.user_id).toBeUndefined();
+        expect(response.body.chart.points.map(p => p.v)).toEqual([91]);
+        expect(response.body.delivery_tracked).toBe(true);
+        expect(response.body.deliveries[0]).toMatchObject({
+            status: 'failed', last_error: 'HTTP 500', type: 'HOST_METRIC_ALERT'
+        });
+    });
+
+    test('says when delivery is not tracked and there is no chart', async () => {
+        const { user, hostId } = await setup();
+        const id = await addAlert(hostId, { metric: 'host_offline' });
+
+        const response = await get(user, `/api/alerts/${id}/details`);
+
+        expect(response.body).toMatchObject({
+            chart: null, rule: null, delivery_tracked: false
+        });
+    });
+
+    test.each(['apm_p95_ms', 'apm_error_rate', 'apm_throughput_drop', 'process_cpu'])(
+        'builds a %s chart',
+        async (metric) => {
+            const { user, hostId } = await setup();
+            const id = await addAlert(hostId, { metric });
+
+            const response = await get(user, `/api/alerts/${id}/details`);
+
+            expect(response.status).toBe(200);
+            expect(response.body.chart.points).toEqual([]);
+        }
+    );
+
+    test('is not available for another user\u2019s alert', async () => {
+        const { hostId } = await setup();
+        const other = await createUser();
+        const id = await addAlert(hostId);
+
+        expect((await get(other, `/api/alerts/${id}/details`)).status).toBe(404);
+        expect((await get(other, '/api/alerts/abc/details')).status).toBe(400);
+    });
+});
+
+describe('GET /api/alerts/history/export', () => {
+    test('exports only what the filters match, for this user', async () => {
+        const { user, hostId } = await setup('=cmd');
+        const other = await setup('other');
+        await addAlert(hostId);
+        await addAlert(hostId, { metric: 'memory_usage' });
+        await addAlert(other.hostId);
+
+        const response = await get(
+            user,
+            '/api/alerts/history/export?metric=cpu_usage&range=24h&sort=severity'
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toContain('text/csv');
+        expect(response.headers['x-export-truncated']).toBe('false');
+        const lines = response.text.trim().split('\r\n');
+        expect(lines).toHaveLength(2);
+        expect(lines[1]).toContain("'=cmd");
+        expect(lines[1]).toContain('cpu_usage');
+    });
+
+    test('rejects invalid filters', async () => {
+        const { user } = await setup();
+
+        const response = await get(user, '/api/alerts/history/export?severity=bad');
+
+        expect(response.status).toBe(400);
+    });
+
+    test('quotes commas and quotes, and leaves numbers alone', () => {
+        expect(csvCell('a,"b"')).toBe('"a,""b"""');
+        expect(csvCell(-5)).toBe('-5');
+        expect(csvCell(null)).toBe('');
+    });
+});

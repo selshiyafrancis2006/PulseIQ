@@ -18,12 +18,16 @@ const {
   fetchAlertHistory,
   fetchAlertHistoryVersion,
   fetchAlertFilterOptions,
+  unacknowledgeAlerts,
+  exportAlertHistory,
 } = vi.hoisted(() => ({
   acknowledgeAlert: vi.fn(),
   acknowledgeAlerts: vi.fn(),
   fetchAlertHistoryVersion: vi.fn(),
   fetchAlertHistory: vi.fn(),
   fetchAlertFilterOptions: vi.fn(),
+  unacknowledgeAlerts: vi.fn(),
+  exportAlertHistory: vi.fn(),
 }));
 
 vi.mock('../services/alertHistory.service', () => ({
@@ -32,6 +36,8 @@ vi.mock('../services/alertHistory.service', () => ({
   fetchAlertHistoryVersion,
   acknowledgeAlert,
   acknowledgeAlerts,
+  unacknowledgeAlerts,
+  exportAlertHistory,
 }));
 
 const alerts = [
@@ -773,5 +779,42 @@ describe('AlertHistory page', () => {
 
     expect(await screen.findByText('Bulk request failed')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeChecked();
+  });
+
+  test('sends the note and can undo the acknowledgement', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+    acknowledgeAlert.mockResolvedValueOnce({
+      acknowledged_at: '2026-11-01T06:00:00.000Z',
+      ack_note: 'checking',
+    });
+    unacknowledgeAlerts.mockResolvedValueOnce([1]);
+
+    fireEvent.change(screen.getByLabelText(/Note for the next/), {
+      target: { value: ' checking ' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Acknowledge' })[0]);
+
+    expect(acknowledgeAlert).toHaveBeenCalledWith(1, 'checking');
+    expect(await screen.findByText('Note: checking')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(screen.queryByText('Note: checking')).not.toBeInTheDocument());
+    expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
+    expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+  });
+
+  test('exports with the current filters and reports a failure', async () => {
+    renderAlertHistory('/alerts/history?severity=critical');
+    await screen.findByText('CPU USAGE');
+    exportAlertHistory.mockRejectedValueOnce(new Error('Too many exports.'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    expect(await screen.findByText('Too many exports.')).toBeInTheDocument();
+    expect(exportAlertHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'critical' })
+    );
   });
 });

@@ -111,7 +111,8 @@ async function queueMetricChange(
         groupKey: `host:${change.hostId}:rule:${change.ruleId}${suffix}`,
         event: buildMetricEvent(change, hostName),
         suppressedReason,
-        channelIds: change.channelIds ?? null
+        channelIds: change.channelIds ?? null,
+        alertId: change.alertId ?? null
     });
 
     return {
