@@ -807,6 +807,12 @@ const postAcknowledgeAlert = async (req, res) => {
             ...alert
         });
     } catch (err) {
+        if (err.code === 'ALERT_RESOLVED') {
+            return res.status(409).json({
+                error: 'A resolved alert cannot be acknowledged'
+            });
+        }
+
         console.error('Failed to acknowledge alert:', err);
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }

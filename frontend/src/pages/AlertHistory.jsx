@@ -4,6 +4,7 @@ import usePageVisible from "../hooks/usePageVisible";
 import {
   acknowledgeAlert,
   acknowledgeAlerts,
+  fetchAlertDetails,
   fetchAlertFilterOptions,
   fetchAlertHistory,
   fetchAlertHistoryVersion,
@@ -116,6 +117,87 @@ export default function AlertHistory() {
     shown.current.alerts = alerts;
   }, [alerts]);
 
+    // ?alert=<id> keeps the open alert in the URL, so it can be linked to.
+  const [detailError, setDetailError] = useState("");
+  const detailId = useMemo(() => {
+    const raw = searchParams.get("alert") || "";
+
+    return /^[1-9]\d*$/.test(raw) && Number(raw) <= 2147483647
+      ? Number(raw)
+      : null;
+  }, [searchParams]);
+  const detailAlertRef = useRef(null);
+
+  useEffect(() => {
+    detailAlertRef.current = detailAlert;
+  }, [detailAlert]);
+
+  const setAlertParam = useCallback((id) => {
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+
+      if (id == null) params.delete("alert");
+      else params.set("alert", String(id));
+
+      return params;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const openDetails = (alert) => {
+    setDetailError("");
+    setDetailAlert(alert);
+    setAlertParam(alert.id);
+  };
+
+  const closeDetails = useCallback(() => {
+    setDetailAlert(null);
+    setAlertParam(null);
+  }, [setAlertParam]);
+
+  // The URL decides what is open: a link, or the browser's Back button.
+  useEffect(() => {
+    if (detailId === null) {
+      setDetailAlert(null);
+      return undefined;
+    }
+
+    if (detailAlertRef.current?.id === detailId) return undefined;
+
+    // Let the initial list load finish before requesting an individual alert.
+    if (loading) return undefined;
+
+    const known = alerts.find((alert) => Number(alert.id) === detailId);
+
+    if (known) {
+      setDetailError("");
+      setDetailAlert(known);
+      return undefined;
+    }
+
+    let active = true;
+
+    fetchAlertDetails(detailId)
+      .then((details) => {
+        if (!active) return;
+
+        if (!details?.alert) {
+          throw new Error("Could not load the alert.");
+        }
+
+        setDetailError("");
+        setDetailAlert(details.alert);
+      })
+      .catch((err) => {
+        if (!active) return;
+
+        setDetailError(err.message || "Could not load the alert.");
+        setAlertParam(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [alerts, detailId, loading, setAlertParam]);
   // New alerts that are waiting for the user to ask for them.
   const [pending, setPending] = useState({ view: null, count: 0 });
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -280,7 +362,14 @@ export default function AlertHistory() {
     };
   }, [load, visible]);
 
-  const searchParamsKey = searchParams.toString();
+    // The open alert is in the URL but is not part of the view: opening or
+  // closing the drawer must not send the list back to page one.
+  const searchParamsKey = useMemo(() => {
+    const params = new URLSearchParams(searchParams);
+    params.delete("alert");
+    return params.toString();
+  }, [searchParams]);
+
   const previousSearchParamsKey = useRef(searchParamsKey);
 
   // Browser Back/Forward restores URL filters and starts from page one.
@@ -597,7 +686,7 @@ export default function AlertHistory() {
       </div>
 
       {exportMessage && <p role="status" className="mb-4 text-sm text-amber-400">{exportMessage}</p>}
-
+      {detailError && <p role="alert" className="mb-4 text-sm text-red-400">{detailError}</p>}
       {undoIds.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-900 px-4 py-3 text-sm">
           <span aria-live="polite">
@@ -700,7 +789,7 @@ export default function AlertHistory() {
             acknowledgementErrors={acknowledgementErrors}
             selectedAlertIds={selectedAlertIds}
             onSelectAlert={handleSelectAlert}
-            onViewDetails={setDetailAlert}
+            onViewDetails={openDetails}
           />
         </>
       )}
@@ -715,7 +804,7 @@ export default function AlertHistory() {
       />
 
       {detailAlert && (
-        <AlertDetailDrawer alert={detailAlert} onClose={() => setDetailAlert(null)} />
+        <AlertDetailDrawer alert={detailAlert} onClose={closeDetails} />
       )}
     </div>
   );

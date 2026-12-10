@@ -230,3 +230,75 @@ describe('GET /api/alerts/history/export', () => {
         expect(csvCell(null)).toBe('');
     });
 });
+
+describe('acknowledging a resolved alert', () => {
+    test('single and bulk acknowledgement both leave a resolved alert alone', async () => {
+        const { user, hostId } = await setup();
+        const openId = await addAlert(hostId);
+        const resolvedId = await addAlert(hostId);
+
+        await pool.query(
+            'UPDATE alerts SET resolved_at = NOW() WHERE id = $1',
+            [resolvedId]
+        );
+
+        // Single: rejected with 409, and nothing is written.
+        const single = await post(user, `/api/alerts/${resolvedId}/acknowledge`, {});
+
+        expect(single.status).toBe(409);
+
+        // Bulk: the resolved alert is skipped, the open one is acknowledged.
+        const bulk = await post(user, '/api/alerts/acknowledge/bulk', {
+            ids: [openId, resolvedId]
+        });
+
+        expect(bulk.status).toBe(200);
+        expect(bulk.body.acknowledgedCount).toBe(1);
+        expect(bulk.body.skippedCount).toBe(1);
+
+        const row = await pool.query(
+            'SELECT acknowledged_at FROM alerts WHERE id = $1',
+            [resolvedId]
+        );
+
+        expect(row.rows[0].acknowledged_at).toBeNull();
+    });
+
+    test('a single acknowledgement of an open alert still works', async () => {
+        const { user, hostId } = await setup();
+        const id = await addAlert(hostId);
+
+        const response = await post(user, `/api/alerts/${id}/acknowledge`, {});
+
+        expect(response.status).toBe(200);
+        expect(response.body.acknowledged_at).not.toBeNull();
+    });
+
+    test('another user\u2019s alert is still a 404', async () => {
+        const { hostId } = await setup();
+        const other = await createUser();
+        const id = await addAlert(hostId);
+
+        const response = await post(other, `/api/alerts/${id}/acknowledge`, {});
+
+        expect(response.status).toBe(404);
+    });
+});
+
+describe('GET /api/alerts/:id/details returns the alert itself', () => {
+    test('so a link to one alert can open it without the list', async () => {
+        const { user, hostId } = await setup('link-host');
+        const id = await addAlert(hostId);
+
+        const response = await get(user, `/api/alerts/${id}/details`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.alert).toMatchObject({
+            id,
+            host_name: 'link-host',
+            metric_name: 'cpu_usage',
+            severity: 'Warning',
+            status: 'active'
+        });
+    });
+});

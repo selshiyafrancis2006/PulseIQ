@@ -1,6 +1,7 @@
 // Everything the detail drawer shows about one alert.
 const pool = require('../config/db');
 const { isBuiltInMetric, getMetric } = require('../config/metricRegistry');
+const { toHistoryAlert } = require('./alertHistory.service');
 
 // The chart covers this long before and after the alert opened.
 const CHART_MINUTES = 30;
@@ -153,9 +154,17 @@ async function findRule(alert, userId) {
 // Null when the alert is not the user's.
 async function fetchAlertDetails(alertId, userId) {
     const owned = await pool.query(`
-        SELECT a.*
+        SELECT a.*,
+               h.name AS host_name,
+               u.email AS acknowledged_by_email,
+               (SELECT e.created_at
+                FROM alert_events e
+                WHERE e.alert_id = a.id AND e.event_type = 'escalate'
+                ORDER BY e.id
+                LIMIT 1) AS escalated_at
         FROM alerts a
         JOIN hosts h ON h.id = a.host_id
+        LEFT JOIN users u ON u.id = a.acknowledged_by
         WHERE a.id = $1 AND h.user_id = $2
     `, [alertId, userId]);
 
@@ -179,6 +188,7 @@ async function fetchAlertDetails(alertId, userId) {
     const name = alert.metric_name || '';
 
     return {
+        alert: toHistoryAlert(alert),
         rule,
         rule_source: source,
         chart,

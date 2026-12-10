@@ -204,6 +204,7 @@ function historyConditions(userId, {
 // A short token that changes when any of the user's alerts is triggered,
 // escalated, acknowledged or resolved. It reads one index entry per host, so
 // the page can poll it instead of reloading the list.
+
 async function fetchAlertHistoryVersion(userId) {
     const result = await pool.query(`
         SELECT md5(COALESCE(
@@ -517,6 +518,9 @@ async function fetchAlertEvents(alertId, userId) {
 }
 
 async function acknowledgeAlert(alertId, userId, note = null) {
+    // Only an open alert can be acknowledged, the same rule the bulk
+    // endpoint applies. An alert that is already acknowledged keeps its
+    // original acknowledgement and note.
     const result = await pool.query(`
         UPDATE alerts a
         SET acknowledged_at = COALESCE(a.acknowledged_at, NOW()),
@@ -527,6 +531,7 @@ async function acknowledgeAlert(alertId, userId, note = null) {
         WHERE a.id = $1
           AND a.host_id = h.id
           AND h.user_id = $2
+          AND a.resolved_at IS NULL
         RETURNING
             a.id,
             a.acknowledged_at,
@@ -536,7 +541,24 @@ async function acknowledgeAlert(alertId, userId, note = null) {
                 AS acknowledged_by_email
     `, [alertId, userId, note]);
 
-    return result.rows[0] || null;
+    if (result.rows[0]) return result.rows[0];
+
+    // Nothing was updated: either the alert is not the user's (null, which
+    // the controller reports as 404) or it is already resolved.
+    const existing = await pool.query(`
+        SELECT a.resolved_at
+        FROM alerts a
+        JOIN hosts h ON h.id = a.host_id
+        WHERE a.id = $1 AND h.user_id = $2
+    `, [alertId, userId]);
+
+    if (existing.rows[0]?.resolved_at) {
+        const error = new Error('Alert is already resolved');
+        error.code = 'ALERT_RESOLVED';
+        throw error;
+    }
+
+    return null;
 }
 
 async function acknowledgeAlerts(alertIds, userId, note = null) {
@@ -595,6 +617,7 @@ async function unacknowledgeAlerts(alertIds, userId) {
 
 module.exports = {
     EXPORT_ROW_CAP,
+    toHistoryAlert,
     fetchAlertHistoryExport,
     unacknowledgeAlerts,
     decodeCursor,

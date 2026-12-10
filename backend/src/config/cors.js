@@ -27,7 +27,12 @@ const corsOptions = {
         }
 
         return callback(null, allowedOrigins.includes(origin));
-    }
+    },
+
+    // Browsers hide every response header except a short safe list from
+    // cross-origin pages. The Alert History export reports "more rows matched
+    // than were exported" in this header, so it must be exposed.
+    exposedHeaders: ['X-Export-Truncated']
 };
 
 module.exports = corsOptions;
