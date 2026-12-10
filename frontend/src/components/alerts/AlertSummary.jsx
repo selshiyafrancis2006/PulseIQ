@@ -16,12 +16,12 @@
             key={item.label}
             className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-4"
           >
-            <p className="text-gray-500 text-sm">{item.label}</p>
-            <h2 className="text-2xl font-bold">{item.value}</h2>
+            <p className="text-gray-400 text-sm">{item.label}</p>
+            <p className="text-2xl font-bold">{item.value}</p>
           </div>
         ))}
       </div>
-      <p className="mt-2 text-xs text-gray-500">
+      <p className="mt-2 text-xs text-gray-400">
         Total = Active + Resolved, and also Critical + Warnings + Info. The status and
         severity filters do not change these numbers.
       </p>

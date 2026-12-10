@@ -1,4 +1,38 @@
-const SEVERITIES = ['all', 'critical', 'warning', 'info']
+import { Check } from 'lucide-react'
+import HISTORY_FILTERS from '../../config/historyFilters'
+import { severityConfig } from '../../config/alertSeverity'
+
+const SEVERITIES = ['all', ...HISTORY_FILTERS.severity]
+
+const LABELS = {
+  status: { active: 'Active', resolved: 'Resolved' },
+  kind: {
+    threshold: 'Threshold',
+    no_data: 'No data',
+    apm: 'APM',
+    process: 'Process',
+    host_offline: 'Host offline'
+  },
+  acknowledgement: { acknowledged: 'Acknowledged', unacknowledged: 'Unacknowledged' },
+  range: {
+    all: 'All time',
+    '1h': 'Last hour',
+    '24h': 'Last 24 hours',
+    '7d': 'Last 7 days',
+    custom: 'Custom range'
+  },
+  sort: {
+    newest: 'Newest first',
+    oldest: 'Oldest first',
+    severity: 'Severity',
+    longest_open: 'Longest open'
+  }
+}
+
+const options = (name) =>
+  HISTORY_FILTERS[name].map((value) => (
+    <option key={value} value={value}>{LABELS[name][value] ?? value}</option>
+  ))
 
 const selectClass =
   'bg-[#151515] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-gray-200'
@@ -14,21 +48,29 @@ export default function AlertFilters({
 }) {
   return (
     <div className="mb-6 space-y-3">
-      <div className="flex gap-3 flex-wrap">
-        {SEVERITIES.map((type) => (
-          <button
-            key={type}
-            type="button"
-            onClick={() => setFilter('severity', type === 'all' ? '' : type)}
-            className={`px-4 py-2 rounded-lg text-sm ${
-              (filters.severity || 'all') === type
-                ? 'bg-emerald-500 text-black'
-                : 'bg-[#151515] text-gray-400'
-            }`}
-          >
-            {type}
-          </button>
-        ))}
+      <div role="group" aria-label="Severity" className="flex gap-3 flex-wrap">
+        {SEVERITIES.map((type) => {
+          const pressed = (filters.severity || 'all') === type
+          const Icon = severityConfig[type]?.Icon
+
+          return (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={pressed}
+              onClick={() => setFilter('severity', type === 'all' ? '' : type)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${
+                pressed
+                  ? 'bg-emerald-500 text-black font-semibold'
+                  : 'bg-[#151515] text-gray-400'
+              }`}
+            >
+              {pressed && <Check aria-hidden="true" className="h-4 w-4" />}
+              {Icon && <Icon aria-hidden="true" className="h-4 w-4" />}
+              {type}
+            </button>
+          )
+        })}
       </div>
 
       <div className="flex gap-3 flex-wrap items-center">
@@ -65,8 +107,7 @@ export default function AlertFilters({
           className={selectClass}
         >
           <option value="">Any status</option>
-          <option value="active">Active</option>
-          <option value="resolved">Resolved</option>
+          {options('status')}
         </select>
 
         <select
@@ -76,11 +117,7 @@ export default function AlertFilters({
           className={selectClass}
         >
           <option value="">All kinds</option>
-          <option value="threshold">Threshold</option>
-          <option value="no_data">No data</option>
-          <option value="apm">APM</option>
-          <option value="process">Process</option>
-          <option value="host_offline">Host offline</option>
+          {options('kind')}
         </select>
 
         <select
@@ -104,8 +141,7 @@ export default function AlertFilters({
           className={selectClass}
         >
           <option value="">All acknowledgement states</option>
-          <option value="acknowledged">Acknowledged</option>
-          <option value="unacknowledged">Unacknowledged</option>
+          {options('acknowledgement')}
         </select>
 
         <select
@@ -114,11 +150,7 @@ export default function AlertFilters({
           onChange={(event) => setFilter('range', event.target.value)}
           className={selectClass}
         >
-          <option value="all">All time</option>
-          <option value="1h">Last hour</option>
-          <option value="24h">Last 24 hours</option>
-          <option value="7d">Last 7 days</option>
-          <option value="custom">Custom range</option>
+          {options('range')}
         </select>
 
         <select
@@ -127,10 +159,7 @@ export default function AlertFilters({
           onChange={(event) => setFilter('sort', event.target.value)}
           className={selectClass}
         >
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="severity">Severity</option>
-          <option value="longest_open">Longest open</option>
+          {options('sort')}
         </select>
 
         {filters.range === 'custom' && (

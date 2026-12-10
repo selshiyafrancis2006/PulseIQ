@@ -17,8 +17,8 @@ const OUTBOX_RETENTION_DAYS = daysFromEnv('ALERT_OUTBOX_RETENTION_DAYS', 14);
 const BATCH_SIZE = 5000;
 
 // Alerts that are still open are never removed, whatever their age:
-//  - APM and process alerts are open while resolved_at is empty;
-//  - a host alert is open while its rule is still breaching on that host,
+//  - APM, process and host-offline alerts are open while resolved_at is empty;
+//  - a host metric alert is open while its rule is still breaching on that host,
 //    and a "no data" alert while its rule still has it open.
 const OPEN_ALERT = `
     (
@@ -27,6 +27,7 @@ const OPEN_ALERT = `
             AND (
                 a.process_pid IS NOT NULL
                 OR LEFT(a.metric_name, 4) = 'apm_'
+                OR a.metric_name = 'host_offline'
             )
         )
         OR EXISTS (

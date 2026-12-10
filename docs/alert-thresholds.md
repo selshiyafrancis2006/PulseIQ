@@ -156,8 +156,8 @@ Alerts raised in the meantime do not shift the page. `offset` is refused.
 ### Timeline
 
 `GET /api/alerts/:id/events` lists what happened to one alert, oldest first:
-`trigger`, `escalate`, `acknowledge` and `resolve`, each with its time and the
-severity at that moment. Database triggers write the `alert_events` table, so
+`trigger`, `escalate`, `acknowledge`, `unacknowledge` and `resolve`, each with
+its time and the severity at that moment. Database triggers write the `alert_events` table, so
 every kind of alert is covered. Alerts that existed before the table was added
 have no severity on their backfilled events, and no escalation event.
 
@@ -168,6 +168,158 @@ changes when any of your alerts gets a new timeline event, and only then does
 the page reload the list and counts. It also reloads once a minute, to pick up
 what has no event (retention, a renamed host). Nothing is requested while the
 tab is hidden.
+
+If a refresh finds new alerts on the first page, the cards stay where they are
+(and are updated in place) and a "N new alerts. Show" button appears. Changing a
+filter, pressing **Refresh** or pressing that button shows the new list. The
+page also shows when it was last checked.
+
+### Statuses
+
+| Status     | Meaning                    | On the card          |
+|------------|----------------------------|----------------------|
+| `active`   | `resolved_at` is `null`    | Triggered, "Open for" |
+| `resolved` | `resolved_at` has a time   | Resolved, "Duration" |
+
+Acknowledgement is separate from status: an alert can be acknowledged while it
+is still active.
+
+### Alert kinds
+
+The `kind` query parameter groups alerts as follows. The `kind` field of an
+alert is only `threshold` or `no_data`; APM, process and host offline alerts
+are told apart by `metric_name`.
+
+| `kind`         | Matches                                   | Closes when                          |
+|----------------|-------------------------------------------|--------------------------------------|
+| `threshold`    | Host metric rules                         | The metric recovers                  |
+| `no_data`      | A metric stopped while the host is online | The metric arrives again             |
+| `apm`          | `metric_name` starting with `apm_`        | The service or route recovers        |
+| `process`      | `metric_name` starting with `process_`    | The process recovers                 |
+| `host_offline` | `metric_name` is `host_offline`           | The host reports again               |
+
+### Recovery events
+
+When a host comes back, a `host_recovered` row is stored and the open
+`host_offline` alert gets its `resolved_at`. The history shows one alert for the
+outage, with a `resolve` event in its timeline. Other kinds have no recovery
+row: their alert is simply resolved.
+
+### Acknowledge
+
+| Request                             | Body                            | Notes                         |
+|-------------------------------------|---------------------------------|-------------------------------|
+| `POST /api/alerts/:id/acknowledge`  | `{ "note": "..." }` (optional)  | Keeps an earlier acknowledgement and its note |
+| `POST /api/alerts/acknowledge/bulk` | `{ "ids": [1, 2], "note": "" }` | 1 to 20 ids; skips resolved and acknowledged alerts |
+| `POST /api/alerts/acknowledge/undo` | `{ "ids": [1] }`                | Only your own acknowledgements |
+
+An acknowledged alert sends no more reminders. If a warning escalates to
+critical, the acknowledgement and note are cleared so that it is seen again.
+
+### Filter values
+
+The accepted values of `severity`, `status`, `kind`, `acknowledgement`, `range`
+and `sort` are listed in `shared/alertHistoryFilters.json`. The API and the page
+both read that file. `host_id`, `metric` and `rule` (`alert:<id>` or
+`process:<id>`) come from `GET /api/alerts/history/filters`. `range=custom`
+also needs `from` and `to`, ISO timestamps with a time zone.
+
+### Example responses
+
+`GET /api/alerts/history`
+
+```json
+{
+  "alerts": [
+    {
+      "id": 1,
+      "metric_name": "cpu_usage",
+      "host_id": 1,
+      "host_name": "web-1",
+      "current_value": 95,
+      "threshold_value": 90,
+      "severity": "Critical",
+      "kind": "threshold",
+      "timestamp": "2026-12-10T10:19:51.154Z",
+      "status": "active",
+      "resolved_at": null,
+      "escalated_at": null,
+      "acknowledged_at": null,
+      "acknowledged_by": null,
+      "acknowledged_by_email": null,
+      "ack_note": null,
+      "rule_id": 1,
+      "service_name": null,
+      "route": null,
+      "process_name": null,
+      "process_pid": null,
+      "process_started_at": null
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "next_cursor": null,
+  "version": "d0bd571dc19c083d82f023c9666c5574",
+  "counts": { "total": 1, "active": 1, "resolved": 0, "warning": 0, "critical": 1, "info": 0 }
+}
+```
+
+`process_pid` is returned as a string.
+
+`GET /api/alerts/:id/events`
+
+```json
+{
+  "events": [
+    { "type": "trigger", "severity": "Critical", "value": 95, "threshold": 90,
+      "user_email": null, "note": null, "created_at": "2026-12-10T10:19:51.154Z" },
+    { "type": "acknowledge", "severity": "Critical", "value": null, "threshold": null,
+      "user_email": "you@example.com", "note": "Looking into it",
+      "created_at": "2026-12-10T10:19:51.172Z" }
+  ]
+}
+```
+
+`POST /api/alerts/:id/acknowledge`
+
+```json
+{
+  "message": "Alert acknowledged",
+  "id": 1,
+  "acknowledged_at": "2026-12-10T10:19:51.172Z",
+  "acknowledged_by": 1,
+  "acknowledged_by_email": "you@example.com",
+  "ack_note": "Looking into it"
+}
+```
+
+`POST /api/alerts/acknowledge/bulk`
+
+```json
+{
+  "message": "Bulk acknowledgement completed",
+  "requestedCount": 1,
+  "acknowledgedCount": 0,
+  "skippedCount": 1,
+  "alerts": []
+}
+```
+
+Errors are `{ "error": "..." }` with status 400 (bad input) or 404 (not your
+alert).
+
+### Tests
+
+| What                                   | Where                                                      |
+|----------------------------------------|------------------------------------------------------------|
+| Filter values, every alert kind, retention | `backend/tests/alertHistory.tier4.integration.test.js` |
+| Page behaviour                         | `frontend/src/pages/AlertHistory*.test.jsx`                |
+| Filter contract                        | `frontend/src/components/alerts/AlertFilters.contract.test.jsx` |
+| Browser flow                           | `frontend/e2e/alert-history.spec.js`                       |
+| Accessibility (axe)                    | `frontend/e2e/alert-history-a11y.spec.js`                  |
+
+The axe check is skipped unless `@axe-core/playwright` is installed
+(`npm install -D @axe-core/playwright` in `frontend`).
 
 ### Storage
 

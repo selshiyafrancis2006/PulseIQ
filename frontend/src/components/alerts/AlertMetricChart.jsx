@@ -10,7 +10,7 @@ export default function AlertMetricChart({ chart }) {
 
   if (points.length === 0) {
     return (
-      <p className="text-sm text-gray-500">
+      <p className="text-sm text-gray-400">
         No samples are stored for this time. They may have been removed by retention.
       </p>
     );
@@ -51,7 +51,7 @@ export default function AlertMetricChart({ chart }) {
           <circle cx={x(points[0].t)} cy={y(points[0].v)} r="3" fill="#34d399" />
         )}
       </svg>
-      <figcaption className="mt-1 text-xs text-gray-500">
+      <figcaption className="mt-1 text-xs text-gray-400">
         {summary}. Red line: when the alert opened
         {threshold === null ? "." : "; dashed line: threshold."}
         {" "}

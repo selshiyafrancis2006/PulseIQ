@@ -24,6 +24,8 @@ const { alertsToCsv } = require('../utils/alertCsv');
 
 const { previewRule } = require('../services/alertRulePreview.service');
 
+// Shared with the frontend, so a filter it offers is always accepted here.
+const HISTORY_FILTERS = require('../../../shared/alertHistoryFilters.json');
 const { METRIC_NAMES, isPercentageMetric } = require('../config/metricRegistry');
 const VALID_METRICS = new Set(METRIC_NAMES);
 
@@ -371,24 +373,20 @@ function parseHistoryFilters(query) {
     }
 
     if (query.status !== undefined &&
-        !['active', 'resolved'].includes(query.status)) {
+        !HISTORY_FILTERS.status.includes(query.status)) {
         return { error: 'status must be active or resolved' };
     }
 
     if (query.severity !== undefined &&
-        !['warning', 'critical', 'info'].includes(query.severity)) {
+        !HISTORY_FILTERS.severity.includes(query.severity)) {
         return { error: 'severity must be warning, critical or info' };
     }
-    const allowedKinds = [
-        'threshold', 'no_data', 'apm', 'process', 'host_offline'
-    ];
-
-    if (query.kind !== undefined && !allowedKinds.includes(query.kind)) {
+    if (query.kind !== undefined && !HISTORY_FILTERS.kind.includes(query.kind)) {
         return { error: 'Invalid alert kind' };
     }
 
     if (query.acknowledgement !== undefined &&
-        !['acknowledged', 'unacknowledged'].includes(query.acknowledgement)) {
+        !HISTORY_FILTERS.acknowledgement.includes(query.acknowledgement)) {
         return { error: 'Invalid acknowledgement filter' };
     }
 
@@ -407,11 +405,11 @@ function parseHistoryFilters(query) {
     const range = query.range ?? 'all';
     const sort = query.sort ?? 'newest';
 
-    if (!['all', '1h', '24h', '7d', 'custom'].includes(range)) {
+    if (!HISTORY_FILTERS.range.includes(range)) {
         return { error: 'Invalid time range' };
     }
 
-    if (!['newest', 'oldest', 'severity', 'longest_open'].includes(sort)) {
+    if (!HISTORY_FILTERS.sort.includes(sort)) {
         return { error: 'Invalid sort order' };
     }
 

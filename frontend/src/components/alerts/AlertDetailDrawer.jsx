@@ -48,7 +48,7 @@ function Section({ title, children }) {
 
 function Rule({ rule, source }) {
   if (!rule) {
-    return <p className="text-sm text-gray-500">No rule is recorded for this alert.</p>;
+    return <p className="text-sm text-gray-400">No rule is recorded for this alert.</p>;
   }
 
   return (
@@ -63,7 +63,7 @@ function Rule({ rule, source }) {
         {RULE_ROWS.filter(([key]) => rule[key] !== null && rule[key] !== undefined)
           .map(([key, label]) => (
             <div key={key} className="contents">
-              <dt className="text-gray-500">{label}</dt>
+              <dt className="text-gray-400">{label}</dt>
               <dd className="break-words">{String(rule[key])}</dd>
             </div>
           ))}
@@ -75,7 +75,7 @@ function Rule({ rule, source }) {
 function Deliveries({ deliveries, tracked }) {
   if (!tracked) {
     return (
-      <p className="text-sm text-gray-500">
+      <p className="text-sm text-gray-400">
         Delivery status is not recorded for host offline and process notifications.
       </p>
     );
@@ -83,7 +83,7 @@ function Deliveries({ deliveries, tracked }) {
 
   if (deliveries.length === 0) {
     return (
-      <p className="text-sm text-gray-500">
+      <p className="text-sm text-gray-400">
         No delivery records. Old records are cleaned up, and alerts from before
         this feature have none.
       </p>
@@ -202,7 +202,7 @@ export default function AlertDetailDrawer({ alert, onClose }) {
               {data.chart ? (
                 <AlertMetricChart chart={data.chart} />
               ) : (
-                <p className="text-sm text-gray-500">This kind of alert has no metric chart.</p>
+                <p className="text-sm text-gray-400">This kind of alert has no metric chart.</p>
               )}
             </Section>
             <Section title="Rule at the time">

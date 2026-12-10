@@ -15,6 +15,8 @@ import AlertSummary from "../components/alerts/AlertSummary";
 import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
 import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
+import AlertSkeleton from "../components/alerts/AlertSkeleton";
+import HISTORY_FILTERS from "../config/historyFilters";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "" };
 const FILTER_KEYS = Object.keys(NO_FILTERS);
@@ -29,24 +31,29 @@ function parseAlertHistoryFilters(params) {
   const acknowledgement = params.get("acknowledgement") || "";
 
   return {
-    severity: ["critical", "warning", "info"].includes(severity) ? severity : "",
+    severity: HISTORY_FILTERS.severity.includes(severity) ? severity : "",
     host: params.get("host") || "",
     metric: params.get("metric") || "",
-    status: ["active", "resolved"].includes(status) ? status : "",
-    range: ["all", "1h", "24h", "7d", "custom"].includes(range) ? range : "all",
+    status: HISTORY_FILTERS.status.includes(status) ? status : "",
+    range: HISTORY_FILTERS.range.includes(range) ? range : "all",
     from: range === "custom" ? (params.get("from") || "") : "",
     to: range === "custom" ? (params.get("to") || "") : "",
-    sort: ["newest", "oldest", "severity", "longest_open"].includes(sort) ? sort : "newest",
-    kind: ["threshold", "no_data", "apm", "process", "host_offline"].includes(kind) ? kind : "",
+    sort: HISTORY_FILTERS.sort.includes(sort) ? sort : "newest",
+    kind: HISTORY_FILTERS.kind.includes(kind) ? kind : "",
     rule: /^(alert|process):[1-9]\d*$/.test(rule) ? rule : "",
-    acknowledgement: ["acknowledged", "unacknowledged"].includes(acknowledgement) ? acknowledgement : "",
+    acknowledgement: HISTORY_FILTERS.acknowledgement.includes(acknowledgement) ? acknowledgement : "",
   };
 }
 const POLL_MS = 10000;
+// Matches HISTORY_PAGE_SIZE in the history service.
+const HISTORY_PAGE_SIZE = 20;
 // A full reload at least this often covers what the version check cannot see,
 // such as alerts removed by retention or a renamed host.
 const FULL_REFRESH_MS = 60000;
 const EMPTY_COUNTS = { total: 0, active: 0, resolved: 0, warning: 0, critical: 0, info: 0 };
+
+const newestTimestamp = (alerts) =>
+  alerts.reduce((newest, alert) => Math.max(newest, Date.parse(alert.timestamp) || 0), 0);
 
 // A new host or metric can raise its first alert while the page is open. When
 // the list shows one the filter menus do not know yet, they are refreshed.
@@ -100,6 +107,20 @@ export default function AlertHistory() {
   // What the last full load saw, to decide when the next one is needed.
   const loaded = useRef({ version: null, at: 0 });
 
+  // What is on screen: which view (filters and page) it belongs to, and the
+  // newest alert in it. A refresh of the same view must not move cards around.
+  const viewKey = JSON.stringify([filters, cursor]);
+  const shown = useRef({ view: null, alerts: [], newest: 0 });
+
+  useEffect(() => {
+    shown.current.alerts = alerts;
+  }, [alerts]);
+
+  // New alerts that are waiting for the user to ask for them.
+  const [pending, setPending] = useState({ view: null, count: 0 });
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
   // The filter menus are loaded once, not with every refresh of the list.
   const availableRef = useRef(available);
   const optionsLoading = useRef(false);
@@ -126,9 +147,15 @@ export default function AlertHistory() {
     loadOptions();
   }, [loadOptions]);
 
-  const load = useCallback(async () => {
+  // `force` shows new alerts at once instead of announcing them.
+  const load = useCallback(async ({ force = false } = {}) => {
 
       if (filters.range === 'custom' && (!filters.from || !filters.to)) {
+        // Drop any request still in flight for the previous view.
+        requestId.current += 1;
+        shown.current = { view: null, alerts: [], newest: 0 };
+        setLoading(false);
+        setLastUpdated(null);
         setAlerts([]);
         setSelectedAlertIds([]);
         setTotal(0);
@@ -152,17 +179,41 @@ export default function AlertHistory() {
       }
 
       loaded.current = { version: data.version, at: Date.now() };
-      setAlerts(data.alerts);
+
+      // Only page one can gain alerts: later pages start at a fixed cursor.
+      const current = shown.current;
+      const onScreen = new Set(current.alerts.map((alert) => alert.id));
+      const arrived =
+        !force && !cursor && current.view === viewKey && onScreen.size > 0
+          ? data.alerts.filter(
+              (alert) => !onScreen.has(alert.id) && Date.parse(alert.timestamp) > current.newest
+            )
+          : [];
+      let next = data.alerts;
+
+      if (arrived.length > 0) {
+        // Update the cards already shown, in place, and hold the new ones.
+        const fresh = new Map(data.alerts.map((alert) => [alert.id, alert]));
+        next = current.alerts.map((alert) => fresh.get(alert.id) ?? alert);
+      } else {
+        current.view = viewKey;
+        current.newest = newestTimestamp(data.alerts);
+        setNextCursor(data.nextCursor);
+      }
+
+      current.alerts = next;
+      setPending({ view: viewKey, count: arrived.length });
+      setLastUpdated(new Date());
+      setAlerts(next);
       setSelectedAlertIds((current) =>
         current.filter((selectedId) =>
-          data.alerts.some((alert) =>
+          next.some((alert) =>
             alert.id === selectedId &&
             !alert.acknowledged_at &&
             !alert.resolved_at
           )
         )
       );
-      setNextCursor(data.nextCursor);
       setTotal(data.total);
       setCounts(data.counts);
       setError("");
@@ -179,7 +230,13 @@ export default function AlertHistory() {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [filters, cursor, loadOptions]);
+  }, [filters, cursor, viewKey, loadOptions]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await load({ force: true });
+    setRefreshing(false);
+  };
 
   // Nothing is requested while the tab is hidden. Coming back reloads at once.
   useEffect(() => {
@@ -206,6 +263,7 @@ export default function AlertHistory() {
         }
 
         if (active && changed) await load();
+        else if (active) setLastUpdated(new Date());
       } finally {
         checking = false;
       }
@@ -478,6 +536,10 @@ export default function AlertHistory() {
     filters.range === "custom" && (!filters.from || !filters.to);
 
   const firstLoad = loading && alerts.length === 0 && !error;
+  const newCount = pending.view === viewKey ? pending.count : 0;
+  const announcement = lastUpdated
+    ? `${total} matching alerts. ${counts.active} active, ${counts.resolved} resolved.`
+    : "";
   return (
     <div className="text-white">
       <h1 className="text-3xl font-bold mb-1">Alert History</h1>
@@ -485,6 +547,21 @@ export default function AlertHistory() {
       <p className="text-gray-400 mb-6">
         Monitor system anomalies and triggered alerts
       </p>
+
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-sm text-gray-400">
+        {lastUpdated && <span>Last updated {lastUpdated.toLocaleTimeString()}</span>}
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={refreshing || customRangeIncomplete}
+          className="rounded-lg border border-[#2a2a2a] px-3 py-1 text-gray-200 disabled:opacity-50"
+        >
+          {refreshing ? "Refreshing..." : "Refresh"}
+        </button>
+      </div>
+
+      {/* Read out by screen readers when the numbers change. */}
+      <p aria-live="polite" className="sr-only">{announcement}</p>
 
       <AlertSummary counts={counts} />
 
@@ -549,7 +626,7 @@ export default function AlertHistory() {
           </span>
           <button
             type="button"
-            onClick={load}
+            onClick={() => load({ force: true })}
             className="rounded-lg border border-red-800 px-3 py-1 hover:bg-red-950"
           >
             Retry
@@ -557,8 +634,21 @@ export default function AlertHistory() {
         </div>
       )}
 
+      <div aria-live="polite">
+        {newCount > 0 && (
+          <button
+            type="button"
+            onClick={() => load({ force: true })}
+            className="mb-4 w-full rounded-lg border border-emerald-700 bg-emerald-950/30 px-4 py-2 text-sm text-emerald-300"
+          >
+            {newCount >= HISTORY_PAGE_SIZE ? `${HISTORY_PAGE_SIZE}+` : newCount}{" "}
+            new {newCount === 1 ? "alert" : "alerts"}. Show
+          </button>
+        )}
+      </div>
+
       {firstLoad ? (
-        <p className="text-gray-400" role="status">Loading alerts...</p>
+        <AlertSkeleton />
       ) : alerts.length === 0 && !error ? (
         <div className="rounded-xl border border-[#2a2a2a] bg-[#0f0f0f] p-8 text-center">
           <p className="text-gray-300">
@@ -602,6 +692,7 @@ export default function AlertHistory() {
             {bulkAcknowledgementResult && <p role="status" className="mt-3 text-sm text-emerald-400">{bulkAcknowledgementResult}</p>}
             {bulkAcknowledgementError && <p role="alert" className="mt-3 text-sm text-red-400">{bulkAcknowledgementError}</p>}
           </div>
+          <h2 className="sr-only">Alerts</h2>
           <AlertList
             alerts={alerts}
             onAcknowledge={handleAcknowledge}

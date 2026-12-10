@@ -1,0 +1,8 @@
+{
+  "severity": ["critical", "warning", "info"],
+  "status": ["active", "resolved"],
+  "kind": ["threshold", "no_data", "apm", "process", "host_offline"],
+  "acknowledgement": ["acknowledged", "unacknowledged"],
+  "range": ["all", "1h", "24h", "7d", "custom"],
+  "sort": ["newest", "oldest", "severity", "longest_open"]
+}
