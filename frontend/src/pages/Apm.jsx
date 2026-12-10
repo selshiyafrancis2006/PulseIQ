@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import HostSelector from '../components/shared/hostSelector'
@@ -21,6 +21,8 @@ import {
 export default function Apm() {
 
   const { hosts, selectedHostId, setSelectedHostId } = useHosts()
+  const [searchParams] = useSearchParams()
+  const deepLinkAppliedRef = useRef(false)
 
   const [range, setRange] = useState(DEFAULT_APM_RANGE)
 
@@ -41,6 +43,39 @@ export default function Apm() {
     setOpenRoute(null)
   }
 
+  // Apply a shared alert link once, after the host list is available.
+  // Do not override later manual host or service selections.
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || hosts.length === 0) {
+      return
+    }
+
+    deepLinkAppliedRef.current = true
+
+    const requestedHost = searchParams.get('host')
+    const requestedHostId =
+      requestedHost && /^\d+$/.test(requestedHost) &&
+      Number.isSafeInteger(Number(requestedHost))
+        ? Number(requestedHost)
+        : null
+
+    const linkedHost = requestedHostId === null
+      ? null
+      : hosts.find((host) => Number(host.id) === requestedHostId)
+
+    if (linkedHost && linkedHost.id !== selectedHostId) {
+      setSelectedHostId(linkedHost.id)
+    }
+
+    const targetHostId = requestedHost
+      ? linkedHost?.id
+      : selectedHostId ?? hosts[0]?.id
+
+    const requestedService = searchParams.get('service')
+    if (targetHostId && requestedService) {
+      setServiceChoice({ hostId: targetHostId, service: requestedService })
+    }
+  }, [hosts, searchParams, selectedHostId, setSelectedHostId])
   // Services seen on this host in the range (for the selector and the
   // Services table). Tagged like `data` so a slow answer for another host or
   // range is ignored.

@@ -1,14 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AlertHistory from './AlertHistory';
+import { BrowserRouter } from 'react-router-dom';
+
+function renderAlertHistory(url = '/alerts/history') {
+  window.history.pushState({}, '', url);
+  return render(
+    <BrowserRouter>
+      <AlertHistory />
+    </BrowserRouter>
+  );
+}
 
 const {
   acknowledgeAlert,
+  acknowledgeAlerts,
   fetchAlertHistory,
   fetchAlertHistoryVersion,
   fetchAlertFilterOptions,
 } = vi.hoisted(() => ({
   acknowledgeAlert: vi.fn(),
+  acknowledgeAlerts: vi.fn(),
   fetchAlertHistoryVersion: vi.fn(),
   fetchAlertHistory: vi.fn(),
   fetchAlertFilterOptions: vi.fn(),
@@ -19,6 +31,7 @@ vi.mock('../services/alertHistory.service', () => ({
   fetchAlertFilterOptions,
   fetchAlertHistoryVersion,
   acknowledgeAlert,
+  acknowledgeAlerts,
 }));
 
 const alerts = [
@@ -86,6 +99,7 @@ function mockAlertsResponse(data = alerts) {
 function mockFilterOptions(options = {
   hosts: [],
   metrics: ['cpu_usage', 'memory_usage', 'disk_usage', 'host_offline'],
+  rules: [],
 }) {
   fetchAlertFilterOptions.mockResolvedValue(options);
 }
@@ -104,7 +118,7 @@ describe('AlertHistory page', () => {
   });
 
   test('renders the Alert History heading and description', () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     expect(
       screen.getByRole('heading', { name: 'Alert History' })
@@ -116,7 +130,7 @@ describe('AlertHistory page', () => {
   });
 
   test('fetches alerts from the API on mount', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await waitFor(() => {
       expect(fetchAlertHistory).toHaveBeenCalledWith({
@@ -124,13 +138,207 @@ describe('AlertHistory page', () => {
         metric: '',
         status: '',
         severity: '',
+        range: 'all',
+        from: '',
+        to: '',
+        sort: 'newest',
+        kind: '',
+        rule: '',
+        acknowledgement: '',
         cursor: null,
       });
     });
   });
 
+  test('restores filters from a shared URL', async () => {
+    renderAlertHistory(
+      '/alerts/history?severity=critical&range=24h&sort=longest_open&status=active'
+    );
+
+    await waitFor(() => {
+      expect(fetchAlertHistory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'critical',
+          range: '24h',
+          sort: 'longest_open',
+          status: 'active',
+          cursor: null,
+        })
+      );
+    });
+
+    expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('24h');
+    expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveValue('longest_open');
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('active');
+  });
+
+  test('restores kind, rule, and acknowledgement filters from a shared URL', async () => {
+    mockFilterOptions({
+      hosts: [],
+      metrics: ['cpu_usage'],
+      rules: [
+        { value: 'alert:12', label: 'CPU > 80' },
+        { value: 'process:5', label: 'nginx CPU' },
+      ],
+    });
+
+    renderAlertHistory(
+      '/alerts/history?kind=process&rule=process%3A5&acknowledgement=unacknowledged'
+    );
+
+    await screen.findByRole('option', { name: 'nginx CPU' });
+
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('process');
+    expect(screen.getByRole('combobox', { name: 'Rule' })).toHaveValue('process:5');
+    expect(screen.getByRole('combobox', { name: 'Rule' })).toHaveDisplayValue('nginx CPU');
+    expect(screen.getByRole('combobox', { name: 'Acknowledgement' })).toHaveValue('unacknowledged');
+
+    await waitFor(() => {
+      expect(fetchAlertHistory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'process',
+          rule: 'process:5',
+          acknowledgement: 'unacknowledged',
+          cursor: null,
+        })
+      );
+    });
+  });
+
+  test('writes kind, rule, and acknowledgement selections to the URL and API', async () => {
+    mockFilterOptions({
+      hosts: [],
+      metrics: ['cpu_usage'],
+      rules: [
+        { value: 'alert:12', label: 'CPU > 80' },
+        { value: 'process:5', label: 'nginx CPU' },
+      ],
+    });
+
+    renderAlertHistory();
+
+    await screen.findByText('HOST OFFLINE');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), {
+      target: { value: 'apm' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Rule' }), {
+      target: { value: 'alert:12' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Acknowledgement' }), {
+      target: { value: 'acknowledged' },
+    });
+
+    await waitFor(() => {
+      expect(window.location.search).toBe(
+        '?kind=apm&rule=alert%3A12&acknowledgement=acknowledged'
+      );
+      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: 'apm',
+          rule: 'alert:12',
+          acknowledgement: 'acknowledged',
+          cursor: null,
+        })
+      );
+    });
+  });
+  test('writes selected filters to the URL and removes default values', async () => {
+    renderAlertHistory();
+
+    await screen.findByText('HOST OFFLINE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'critical' }));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?severity=critical');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('');
+    });
+  });
+  test('restores filter selections with browser Back and Forward', async () => {
+    renderAlertHistory();
+
+    await waitFor(() => {
+      expect(fetchAlertHistory).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'critical' }));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?severity=critical');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'warning' }));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?severity=warning');
+    });
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?severity=critical');
+      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ severity: 'critical', cursor: null })
+      );
+    });
+
+    await act(async () => {
+      window.history.forward();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?severity=warning');
+      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ severity: 'warning', cursor: null })
+      );
+    });
+  });
+  test('restores custom date range values from a shared URL', async () => {
+    renderAlertHistory(
+      '/alerts/history?range=custom&from=2026-12-01T09%3A00&to=2026-12-05T18%3A00'
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('custom');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-12-01T09:00');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-12-05T18:00');
+
+    await waitFor(() => {
+      expect(fetchAlertHistory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          range: 'custom',
+          from: expect.any(String),
+          to: expect.any(String),
+          cursor: null,
+        })
+      );
+    });
+  });
+
+  test('clears alert filters without removing unrelated URL parameters', async () => {
+    renderAlertHistory(
+      '/alerts/history?severity=critical&range=24h&sort=oldest&tab=overview'
+    );
+
+    await screen.findByText('HOST OFFLINE');
+
+    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?tab=overview');
+    });
+  });
   test('renders alerts returned by the API', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     expect(await screen.findByText('CPU USAGE')).toBeInTheDocument();
     expect(screen.getByText('MEMORY USAGE')).toBeInTheDocument();
@@ -139,7 +347,7 @@ describe('AlertHistory page', () => {
   });
 
   test('displays summary counts calculated from all alerts', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
 
@@ -152,7 +360,7 @@ describe('AlertHistory page', () => {
   });
 
   test('shows triggered and resolved statuses for regular alerts', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('CPU USAGE');
 
@@ -161,7 +369,7 @@ describe('AlertHistory page', () => {
   });
 
   test('shows the host-offline explanation for offline alerts', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     expect(await screen.findByText('HOST OFFLINE')).toBeInTheDocument();
     expect(screen.getByText('Host went offline')).toBeInTheDocument();
@@ -171,7 +379,7 @@ describe('AlertHistory page', () => {
   });
 
   test('filters alerts by critical severity', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'critical' }));
@@ -184,7 +392,7 @@ describe('AlertHistory page', () => {
   });
 
   test('filters alerts by warning severity', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'warning' }));
@@ -197,7 +405,7 @@ describe('AlertHistory page', () => {
   });
 
   test('offers and applies all severities accepted by the history API', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
 
@@ -217,7 +425,7 @@ describe('AlertHistory page', () => {
   });
 
   test('restores all alerts when the all filter is selected', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'critical' }));
@@ -235,7 +443,7 @@ describe('AlertHistory page', () => {
   });
 
   test('keeps summary counts based on all alerts when a filter is applied', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
     fireEvent.click(screen.getByRole('button', { name: 'warning' }));
@@ -252,7 +460,7 @@ describe('AlertHistory page', () => {
   test('shows no alert cards when the API returns an empty array', async () => {
     mockAlertsResponse([]);
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await waitFor(() => {
       expect(fetchAlertHistory).toHaveBeenCalled();
@@ -267,7 +475,7 @@ describe('AlertHistory page', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchAlertHistory.mockRejectedValue(error);
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await waitFor(() => {
       expect(consoleError).toHaveBeenCalledWith(
@@ -284,7 +492,7 @@ describe('AlertHistory page', () => {
   test('reloads the list only when the version changes', async () => {
     vi.useFakeTimers();
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
@@ -305,7 +513,7 @@ describe('AlertHistory page', () => {
   test('reloads the list once a minute even without a version change', async () => {
     vi.useFakeTimers();
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60000);
@@ -319,7 +527,7 @@ describe('AlertHistory page', () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
     visibility.mockReturnValue('visible');
 
-    render(<AlertHistory />);
+    renderAlertHistory();
     await act(async () => {});
 
     visibility.mockReturnValue('hidden');
@@ -352,7 +560,7 @@ describe('AlertHistory page', () => {
       })
     );
 
-    render(<AlertHistory />);
+    renderAlertHistory();
     await screen.findByText('CPU USAGE');
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -373,7 +581,7 @@ describe('AlertHistory page', () => {
   test('loads the filter options once, not with every refresh', async () => {
     vi.useFakeTimers();
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await act(async () => {
       await Promise.resolve();
@@ -391,9 +599,9 @@ describe('AlertHistory page', () => {
   });
 
   test('refreshes the filter options when an alert shows a metric they lack', async () => {
-    mockFilterOptions({ hosts: [], metrics: ['cpu_usage'] });
+    mockFilterOptions({ hosts: [], metrics: ['cpu_usage'], rules: [] });
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('CPU USAGE');
 
@@ -406,7 +614,7 @@ describe('AlertHistory page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchAlertFilterOptions.mockRejectedValue(new Error('options down'));
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     expect(await screen.findByText('CPU USAGE')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -415,7 +623,7 @@ describe('AlertHistory page', () => {
   test('stops polling after the page unmounts', async () => {
     vi.useFakeTimers();
 
-    const { unmount } = render(<AlertHistory />);
+    const { unmount } = renderAlertHistory();
 
     await act(async () => {
       await Promise.resolve();
@@ -433,7 +641,7 @@ describe('AlertHistory page', () => {
     expect(fetchAlertHistory).toHaveBeenCalledTimes(1);
   });
   test('acknowledges an alert and updates its card', async () => {
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
 
@@ -449,7 +657,7 @@ describe('AlertHistory page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText(/Acknowledged/)).toHaveLength(1);
+      expect(screen.getAllByText(/^Acknowledged/).filter((element) => element.tagName === 'SPAN')).toHaveLength(1);
     });
 
     expect(acknowledgeAlert).toHaveBeenCalledWith(1);
@@ -462,7 +670,7 @@ describe('AlertHistory page', () => {
   test('keeps acknowledgement available and displays an error when the request fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('HOST OFFLINE');
 
@@ -496,14 +704,74 @@ describe('AlertHistory page', () => {
       )
     );
 
-    render(<AlertHistory />);
+    renderAlertHistory();
 
     await screen.findByText('CPU USAGE');
 
-    expect(screen.getAllByText(/Acknowledged/)).toHaveLength(1);
+    expect(screen.getAllByText(/^Acknowledged/).filter((element) => element.tagName === 'SPAN')).toHaveLength(1);
     expect(
       screen.getAllByRole('button', { name: 'Acknowledge' })
     ).toHaveLength(3);
   });
 
+
+  test('allows selection only for active unacknowledged alerts', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 2' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 3' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 4' })).toBeInTheDocument();
+  });
+
+  test('selects all eligible alerts visible on the current page', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select all eligible visible' }));
+
+    expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 2' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 4' })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 3' })).not.toBeInTheDocument();
+  });
+
+  test('bulk acknowledges selected alerts and displays the result', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alert 1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alert 2' }));
+
+    acknowledgeAlerts.mockResolvedValueOnce({
+      requestedCount: 2,
+      acknowledgedCount: 2,
+      skippedCount: 0,
+      alerts: [
+        { id: 1, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 },
+        { id: 2, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 },
+      ],
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Acknowledge selected \(2\)/ }));
+
+    expect(acknowledgeAlerts).toHaveBeenCalledWith([1, 2]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Acknowledged 2 of 2. Skipped 0.');
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 2' })).not.toBeInTheDocument();
+  });
+
+  test('retains selection and displays an error when bulk acknowledgement fails', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alert 1' }));
+    acknowledgeAlerts.mockRejectedValueOnce(new Error('Bulk request failed'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Acknowledge selected \(1\)/ }));
+
+    expect(await screen.findByText('Bulk request failed')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeChecked();
+  });
 });

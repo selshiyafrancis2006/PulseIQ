@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import usePageVisible from "../hooks/usePageVisible";
 import {
   acknowledgeAlert,
+  acknowledgeAlerts,
   fetchAlertFilterOptions,
   fetchAlertHistory,
   fetchAlertHistoryVersion
@@ -11,7 +13,32 @@ import AlertSummary from "../components/alerts/AlertSummary";
 import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
 
-const NO_FILTERS = { severity: "", host: "", metric: "", status: "" };
+const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "" };
+const FILTER_KEYS = Object.keys(NO_FILTERS);
+
+function parseAlertHistoryFilters(params) {
+  const severity = params.get("severity") || "";
+  const status = params.get("status") || "";
+  const range = params.get("range") || "all";
+  const sort = params.get("sort") || "newest";
+  const kind = params.get("kind") || "";
+  const rule = params.get("rule") || "";
+  const acknowledgement = params.get("acknowledgement") || "";
+
+  return {
+    severity: ["critical", "warning", "info"].includes(severity) ? severity : "",
+    host: params.get("host") || "",
+    metric: params.get("metric") || "",
+    status: ["active", "resolved"].includes(status) ? status : "",
+    range: ["all", "1h", "24h", "7d", "custom"].includes(range) ? range : "all",
+    from: range === "custom" ? (params.get("from") || "") : "",
+    to: range === "custom" ? (params.get("to") || "") : "",
+    sort: ["newest", "oldest", "severity", "longest_open"].includes(sort) ? sort : "newest",
+    kind: ["threshold", "no_data", "apm", "process", "host_offline"].includes(kind) ? kind : "",
+    rule: /^(alert|process):[1-9]\d*$/.test(rule) ? rule : "",
+    acknowledgement: ["acknowledged", "unacknowledged"].includes(acknowledgement) ? acknowledgement : "",
+  };
+}
 const POLL_MS = 10000;
 // A full reload at least this often covers what the version check cannot see,
 // such as alerts removed by retention or a renamed host.
@@ -32,19 +59,26 @@ function hasUnknownOption(available, alerts) {
 }
 
 export default function AlertHistory() {
-  const [filters, setFilters] = useState(NO_FILTERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters = useMemo(
+    () => parseAlertHistoryFilters(searchParams),
+    [searchParams]
+  );
   // One entry per page visited: the cursor that loads it (null = newest).
   const [cursors, setCursors] = useState([null]);
   const [nextCursor, setNextCursor] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState(EMPTY_COUNTS);
-  const [available, setAvailable] = useState({ hosts: [], metrics: [] });
+  const [available, setAvailable] = useState({ hosts: [], metrics: [], rules: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [acknowledgingIds, setAcknowledgingIds] = useState([]);
   const [acknowledgementErrors, setAcknowledgementErrors] = useState({});
-
+  const [selectedAlertIds, setSelectedAlertIds] = useState([]);
+  const [bulkAcknowledging, setBulkAcknowledging] = useState(false);
+  const [bulkAcknowledgementResult, setBulkAcknowledgementResult] = useState("");
+  const [bulkAcknowledgementError, setBulkAcknowledgementError] = useState("");
   const page = cursors.length - 1;
   const cursor = cursors[page];
   const visible = usePageVisible();
@@ -82,6 +116,16 @@ export default function AlertHistory() {
   }, [loadOptions]);
 
   const load = useCallback(async () => {
+
+      if (filters.range === 'custom' && (!filters.from || !filters.to)) {
+        setAlerts([]);
+        setSelectedAlertIds([]);
+        setTotal(0);
+        setCounts(EMPTY_COUNTS);
+        setNextCursor(null);
+        setError('Choose both a start and end date for the custom range.');
+        return;
+      }
     const id = ++requestId.current;
 
     try {
@@ -98,6 +142,15 @@ export default function AlertHistory() {
 
       loaded.current = { version: data.version, at: Date.now() };
       setAlerts(data.alerts);
+      setSelectedAlertIds((current) =>
+        current.filter((selectedId) =>
+          data.alerts.some((alert) =>
+            alert.id === selectedId &&
+            !alert.acknowledged_at &&
+            !alert.resolved_at
+          )
+        )
+      );
       setNextCursor(data.nextCursor);
       setTotal(data.total);
       setCounts(data.counts);
@@ -158,31 +211,94 @@ export default function AlertHistory() {
     };
   }, [load, visible]);
 
-  const setFilter = (name, value) => {
+  const searchParamsKey = searchParams.toString();
+  const previousSearchParamsKey = useRef(searchParamsKey);
+
+  // Browser Back/Forward restores URL filters and starts from page one.
+  useEffect(() => {
+    if (previousSearchParamsKey.current === searchParamsKey) return;
+
+    previousSearchParamsKey.current = searchParamsKey;
     setLoading(true);
     setCursors([null]);
     setNextCursor(null);
-    setFilters((current) => ({ ...current, [name]: value }));
+    setSelectedAlertIds([]);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+  }, [searchParamsKey]);
+
+  const setFilter = (name, value) => {
+    if (!FILTER_KEYS.includes(name)) return;
+
+    setLoading(true);
+    setCursors([null]);
+    setNextCursor(null);
+    setSelectedAlertIds([]);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+
+      if (value === "" || value == null || value === NO_FILTERS[name]) {
+        params.delete(name);
+      } else {
+        params.set(name, String(value));
+      }
+
+      if (name === "range" && value !== "custom") {
+        params.delete("from");
+        params.delete("to");
+      }
+
+      return params;
+    });
   };
 
   const clearFilters = () => {
     setLoading(true);
     setCursors([null]);
     setNextCursor(null);
-    setFilters(NO_FILTERS);
+    setSelectedAlertIds([]);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      FILTER_KEYS.forEach((key) => params.delete(key));
+      return params;
+    });
   };
 
   const showNextPage = () => {
     setLoading(true);
+    setSelectedAlertIds([]);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
     setCursors((current) => [...current, nextCursor]);
   };
 
   const showPreviousPage = () => {
     setLoading(true);
+    setSelectedAlertIds([]);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
     setCursors((current) => current.slice(0, -1));
   };
 
-  const hasActiveFilters = Object.values(filters).some(Boolean);
+  const hasActiveFilters = Boolean(
+    filters.severity ||
+    filters.host ||
+    filters.metric ||
+    filters.status ||
+    filters.kind ||
+    filters.rule ||
+    filters.acknowledgement ||
+    (filters.range && filters.range !== 'all') ||
+    (filters.sort && filters.sort !== 'newest') ||
+    filters.from ||
+    filters.to
+  );
 
   const handleAcknowledge = async (alertId) => {
     if (acknowledgingIds.includes(alertId)) return;
@@ -220,8 +336,61 @@ export default function AlertHistory() {
     }
   };
 
-  const firstLoad = loading && alerts.length === 0 && !error;
+  const eligibleVisibleAlerts = alerts.filter(
+    (alert) => !alert.acknowledged_at && !alert.resolved_at
+  );
 
+  const selectedVisibleIds = eligibleVisibleAlerts
+    .filter((alert) => selectedAlertIds.includes(alert.id))
+    .map((alert) => alert.id);
+
+  const handleSelectAlert = (alertId, checked) => {
+    setSelectedAlertIds((current) => {
+      if (checked) return current.includes(alertId) ? current : [...current, alertId];
+      return current.filter((id) => id !== alertId);
+    });
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+  };
+
+  const handleSelectAllVisible = () => {
+    setSelectedAlertIds(eligibleVisibleAlerts.map((alert) => alert.id));
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+  };
+
+  const handleBulkAcknowledge = async () => {
+    if (bulkAcknowledging || selectedVisibleIds.length === 0) return;
+    const ids = [...selectedVisibleIds];
+    setBulkAcknowledging(true);
+    setBulkAcknowledgementResult("");
+    setBulkAcknowledgementError("");
+
+    try {
+      const data = await acknowledgeAlerts(ids);
+      const updatedAlerts = Array.isArray(data.alerts) ? data.alerts : [];
+      const updatedById = new Map(updatedAlerts.map((alert) => [alert.id, alert]));
+
+      setAlerts((current) =>
+        current.map((alert) =>
+          updatedById.has(alert.id) ? { ...alert, ...updatedById.get(alert.id) } : alert
+        )
+      );
+      setSelectedAlertIds((current) => current.filter((id) => !ids.includes(id)));
+      setBulkAcknowledgementResult(
+        `Acknowledged ${data.acknowledgedCount} of ${data.requestedCount}. Skipped ${data.skippedCount}.`
+      );
+    } catch (err) {
+      console.error("Failed to bulk acknowledge alerts", err);
+      setBulkAcknowledgementError(
+        err.message || "Could not acknowledge the selected alerts. Please try again."
+      );
+    } finally {
+      setBulkAcknowledging(false);
+    }
+  };
+
+  const firstLoad = loading && alerts.length === 0 && !error;
   return (
     <div className="text-white">
       <h1 className="text-3xl font-bold mb-1">Alert History</h1>
@@ -237,6 +406,7 @@ export default function AlertHistory() {
         setFilter={setFilter}
         hosts={available.hosts}
         metrics={available.metrics}
+        rules={available.rules}
         onClear={clearFilters}
         hasActiveFilters={hasActiveFilters}
       />
@@ -277,12 +447,40 @@ export default function AlertHistory() {
           )}
         </div>
       ) : (
-        <AlertList
-          alerts={alerts}
-          onAcknowledge={handleAcknowledge}
-          acknowledgingIds={acknowledgingIds}
-          acknowledgementErrors={acknowledgementErrors}
-        />
+        <>
+          <div className="mb-4 rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-gray-300">
+                {selectedVisibleIds.length} selected · {eligibleVisibleAlerts.length} eligible on this page
+              </span>
+              <button type="button" onClick={handleSelectAllVisible}
+                disabled={eligibleVisibleAlerts.length === 0 || bulkAcknowledging}
+                className="text-sm text-emerald-400 hover:underline disabled:opacity-50">
+                Select all eligible visible
+              </button>
+              <button type="button" onClick={() => setSelectedAlertIds([])}
+                disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
+                className="text-sm text-gray-400 hover:text-white disabled:opacity-50">
+                Clear selection
+              </button>
+              <button type="button" onClick={handleBulkAcknowledge}
+                disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
+                className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 disabled:opacity-50">
+                {bulkAcknowledging ? "Acknowledging..." : `Acknowledge selected (${selectedVisibleIds.length})`}
+              </button>
+            </div>
+            {bulkAcknowledgementResult && <p role="status" className="mt-3 text-sm text-emerald-400">{bulkAcknowledgementResult}</p>}
+            {bulkAcknowledgementError && <p role="alert" className="mt-3 text-sm text-red-400">{bulkAcknowledgementError}</p>}
+          </div>
+          <AlertList
+            alerts={alerts}
+            onAcknowledge={handleAcknowledge}
+            acknowledgingIds={acknowledgingIds}
+            acknowledgementErrors={acknowledgementErrors}
+            selectedAlertIds={selectedAlertIds}
+            onSelectAlert={handleSelectAlert}
+          />
+        </>
       )}
 
       <AlertPagination

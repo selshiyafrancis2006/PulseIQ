@@ -84,7 +84,14 @@ export default function Processes() {
 
   const { data, error, loading: fetching, live } = useHostProcesses(activeHostId)
 
-  const [search, setSearch] = useState('')
+  const pidParam = searchParams.get('pid')
+  const linkedPid =
+    /^\d+$/.test(pidParam || '') && Number.isSafeInteger(Number(pidParam))
+      ? Number(pidParam)
+      : null
+  const [search, setSearch] = useState(() =>
+    linkedPid !== null ? String(linkedPid) : ''
+  )
   const [trendRange, setTrendRange] = useState('1h')
   const [view, setView] = useState(loadView)
   const [, setClock] = useState(0)
@@ -394,7 +401,7 @@ export default function Processes() {
             sort={sort}
             onSort={handleSort}
             cpuLabel={cpuCores ? 'CPU (% of host)' : 'CPU %'}
-            highlightPid={highestCpuPid}
+            highlightPid={linkedPid ?? highestCpuPid}
             hostId={activeHostId}
             trendRange={trendRange}
             refreshKey={data?.collected_at ?? null}

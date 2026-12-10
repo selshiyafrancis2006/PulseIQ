@@ -10,11 +10,20 @@ export async function fetchAlertHistory({
   metric = '',
   status = '',
   severity = '',
+  range = 'all',
+  from = '',
+  to = '',
+  sort = 'newest',
+  kind = '',
+  rule = '',
+  acknowledgement = '',
   cursor = null
 } = {}) {
   const params = new URLSearchParams()
 
   params.set('limit', String(HISTORY_PAGE_SIZE))
+  params.set('range', range)
+  params.set('sort', sort)
 
   if (cursor) params.set('cursor', cursor)
 
@@ -22,6 +31,25 @@ export async function fetchAlertHistory({
   if (metric) params.set('metric', metric)
   if (status) params.set('status', status)
   if (severity) params.set('severity', severity)
+  if (kind) params.set('kind', kind)
+  if (rule) params.set('rule', rule)
+  if (acknowledgement) params.set('acknowledgement', acknowledgement)
+
+  if (range === 'custom') {
+    if (from) {
+      const fromDate = new Date(from)
+      if (Number.isFinite(fromDate.getTime())) {
+        params.set('from', fromDate.toISOString())
+      }
+    }
+
+    if (to) {
+      const toDate = new Date(to)
+      if (Number.isFinite(toDate.getTime())) {
+        params.set('to', toDate.toISOString())
+      }
+    }
+  }
 
   const res = await apiFetch(`${API_BASE_URL}/api/alerts/history?${params}`)
   const data = await res.json().catch(() => null)
@@ -49,7 +77,6 @@ export async function fetchAlertHistory({
     }
   }
 }
-
 // The hosts and metrics that have alerts, for the filter menus. Loaded once
 // per page visit; the list itself is what gets refreshed.
 export async function fetchAlertFilterOptions() {
@@ -62,7 +89,8 @@ export async function fetchAlertFilterOptions() {
 
   return {
     hosts: Array.isArray(data?.hosts) ? data.hosts : [],
-    metrics: Array.isArray(data?.metrics) ? data.metrics : []
+    metrics: Array.isArray(data?.metrics) ? data.metrics : [],
+    rules: Array.isArray(data?.rules) ? data.rules : []
   }
 }
 
@@ -90,4 +118,22 @@ export async function acknowledgeAlert(alertId) {
   }
 
   return res.json()
+}
+
+export async function acknowledgeAlerts(ids) {
+  const res = await apiFetch(
+    `${API_BASE_URL}/api/alerts/acknowledge/bulk`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    }
+  )
+  const data = await res.json().catch(() => null)
+
+  if (!res.ok) {
+    throw new Error(data?.error || data?.message || 'Could not acknowledge the selected alerts.')
+  }
+
+  return data
 }

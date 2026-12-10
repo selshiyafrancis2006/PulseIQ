@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import AlertRuleCard from '../components/alertRules/AlertRuleCard';
 import AlertRuleForm from '../components/alertRules/AlertRuleForm';
@@ -24,6 +25,8 @@ import {
 } from '../services/alert.service';
 
 export default function AlertRules() {
+  const [searchParams] = useSearchParams();
+  const deepLinkAppliedRef = useRef(false);
   const [alertRules, setAlertRules] = useState([]);
   const [processRules, setProcessRules] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +88,41 @@ export default function AlertRules() {
     };
   }, []);
 
+  // Open a rule from a typed Alert History URL once both rule lists load.
+  useEffect(() => {
+    if (loading || deepLinkAppliedRef.current) return;
+
+    deepLinkAppliedRef.current = true;
+
+    const token = searchParams.get('rule') || '';
+    const match = /^(alert|process):([1-9]\d*)$/.exec(token);
+    if (!match) return;
+
+    const idText = match[2];
+    const id = Number(idText);
+    if (!Number.isSafeInteger(id)) return;
+
+    if (match[1] === 'process') {
+      const linkedRule = processRules.find(
+        (rule) => String(rule.id) === idText
+      );
+
+      if (linkedRule) {
+        setEditingRuleId(null);
+        setEditingProcessRuleId(linkedRule.id);
+      }
+      return;
+    }
+
+    const linkedRule = alertRules.find(
+      (rule) => String(rule.id) === idText
+    );
+
+    if (linkedRule) {
+      setEditingProcessRuleId(null);
+      setEditingRuleId(linkedRule.id);
+    }
+  }, [loading, alertRules, processRules, searchParams]);
   const handleCreateRule = async (payload) => {
     const created = await createAlertRule(payload);
     setAlertRules((prev) => [...prev, created]);

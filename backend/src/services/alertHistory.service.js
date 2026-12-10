@@ -44,28 +44,70 @@ const toHistoryAlert = (row) => ({
 const CURSOR_TIMESTAMP =
     /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2}){0,2}$/;
 
-const encodeCursor = (row) =>
-    Buffer.from(JSON.stringify([row.cursor_timestamp, row.id]))
-        .toString('base64url');
+const encodeCursor = (row, sort = 'newest') => {
+    const cursor = {
+        v: 2,
+        sort,
+        timestamp: row.cursor_timestamp,
+        id: row.id
+    };
 
-// Returns null for anything that is not a cursor this service issued.
+    if (sort === 'severity') {
+        cursor.rank = row.severity === 'critical' ? 0
+            : row.severity === 'warning' ? 1 : 2;
+    }
+
+    if (sort === 'longest_open') {
+        cursor.activeRank = row.resolved_at == null ? 0 : 1;
+    }
+
+    return Buffer.from(JSON.stringify(cursor)).toString('base64url');
+};
+
+// Supports the original cursor format for backward compatibility.
 function decodeCursor(value) {
     try {
-        const [timestamp, id] = JSON.parse(
+        const parsed = JSON.parse(
             Buffer.from(String(value), 'base64url').toString('utf8')
         );
 
-        if (!CURSOR_TIMESTAMP.test(timestamp) ||
-            !Number.isInteger(id) || id < 1 || id > 2147483647) {
+        const legacy = Array.isArray(parsed);
+        const timestamp = legacy ? parsed[0] : parsed.timestamp;
+        const id = legacy ? parsed[1] : parsed.id;
+        const sort = legacy ? 'newest' : parsed.sort;
+
+        if (
+            typeof timestamp !== 'string' ||
+            !CURSOR_TIMESTAMP.test(timestamp) ||
+            !Number.isInteger(id) ||
+            id < 1 ||
+            id > 2147483647 ||
+            !['newest', 'oldest', 'severity', 'longest_open'].includes(sort)
+        ) {
             return null;
         }
 
-        return { timestamp, id };
+        if (!legacy && parsed.v !== 2) return null;
+
+        if (sort === 'severity' &&
+            ![0, 1, 2].includes(parsed.rank)) return null;
+
+        if (sort === 'longest_open' &&
+            ![0, 1].includes(parsed.activeRank)) return null;
+
+        return {
+            sort,
+            timestamp,
+            id,
+            ...(sort === 'severity' ? { rank: parsed.rank } : {}),
+            ...(sort === 'longest_open'
+                ? { activeRank: parsed.activeRank }
+                : {})
+        };
     } catch {
         return null;
     }
 }
-
 // The newest alerts of a user's hosts. Used by the dashboard and host pages.
 async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
     const result = await pool.query(`
@@ -83,18 +125,18 @@ async function fetchAlerts(hostId, userId, limit = 20, offset = 0) {
 
 // Builds the conditions for one history request. Only the filters in use are
 // added, and each is written so an index can serve it.
-function historyConditions(userId, { hostId, metric, status, severity }) {
+// Builds history filters while preserving host/metric-only summary counts.
+function historyConditions(userId, {
+    hostId, metric, status, severity, kind, rule, acknowledgement
+}) {
     const params = [userId];
     const param = (value) => `$${params.push(value)}`;
     const hosts = ['h.user_id = $1'];
-    // A recovery closes the host_offline row (resolved_at), so the separate
-    // host_recovered event is not listed or counted as an alert of its own.
     const alerts = ["a.metric_name IS DISTINCT FROM 'host_recovered'"];
 
     if (hostId !== null) hosts.push(`h.id = ${param(hostId)}`);
     if (metric !== null) alerts.push(`a.metric_name = ${param(metric)}`);
 
-    // The summary counts follow the host and metric filters only.
     const base = {
         where: [...hosts, ...alerts].join(' AND '),
         params: [...params]
@@ -103,6 +145,57 @@ function historyConditions(userId, { hostId, metric, status, severity }) {
     if (status === 'active') alerts.push('a.resolved_at IS NULL');
     if (status === 'resolved') alerts.push('a.resolved_at IS NOT NULL');
     if (severity !== null) alerts.push(`a.severity = ${param(severity)}`);
+
+    if (kind === 'threshold') {
+        alerts.push(`
+            a.kind = 'threshold'
+            AND a.metric_name <> 'host_offline'
+            AND left(a.metric_name, 4) <> 'apm_'
+            AND left(a.metric_name, 8) <> 'process_'
+        `);
+    } else if (kind === 'no_data') {
+        alerts.push("a.kind = 'no_data'");
+    } else if (kind === 'apm') {
+        alerts.push("left(a.metric_name, 4) = 'apm_'");
+    } else if (kind === 'process') {
+        alerts.push("left(a.metric_name, 8) = 'process_'");
+    } else if (kind === 'host_offline') {
+        alerts.push("a.metric_name = 'host_offline'");
+    }
+
+    if (rule !== null) {
+        const [ruleType, ruleId] = rule.split(':');
+
+        if (ruleType === 'process') {
+            alerts.push(
+                `a.rule_id::text = ${param(ruleId)}
+                 AND left(a.metric_name, 8) = 'process_'
+                 AND EXISTS (
+                     SELECT 1
+                     FROM watched_process_rules wpr
+                     WHERE wpr.id::text = ${param(ruleId)}
+                       AND wpr.user_id = $1
+                 )`
+            );
+        } else {
+            alerts.push(
+                `a.rule_id::text = ${param(ruleId)}
+                 AND left(a.metric_name, 8) <> 'process_'
+                 AND EXISTS (
+                     SELECT 1
+                     FROM alert_rules ar
+                     WHERE ar.id::text = ${param(ruleId)}
+                       AND ar.user_id = $1
+                 )`
+            );
+        }
+    }
+
+    if (acknowledgement === 'acknowledged') {
+        alerts.push('a.acknowledged_at IS NOT NULL');
+    } else if (acknowledgement === 'unacknowledged') {
+        alerts.push('a.acknowledged_at IS NULL');
+    }
 
     return { params, param, hosts, alerts, base };
 }
@@ -138,33 +231,97 @@ async function fetchAlertHistory(userId, filters = {}) {
         metric = null,
         status = null,
         severity = null,
+        kind = null,
+        rule = null,
+        acknowledgement = null,
+        range = 'all',
+        from = null,
+        to = null,
+        sort = 'newest',
         limit = 20,
         cursor = null
     } = filters;
 
-    const { params, param, hosts, alerts, base } = historyConditions(
-        userId,
-        { hostId, metric, status, severity }
-    );
+    const { params, param, hosts, alerts, base } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement });
+
+    // Time range affects the list and total, but not the summary cards.
+    if (range === '1h') alerts.push("a.timestamp >= NOW() - INTERVAL '1 hour'");
+    if (range === '24h') alerts.push("a.timestamp >= NOW() - INTERVAL '24 hours'");
+    if (range === '7d') alerts.push("a.timestamp >= NOW() - INTERVAL '7 days'");
+
+    if (range === 'custom') {
+        alerts.push(`a.timestamp >= ${param(from)}::timestamptz`);
+        alerts.push(`a.timestamp < ${param(to)}::timestamptz`);
+    }
+
     const filteredWhere = [...hosts, ...alerts].join(' AND ');
     const filteredParams = [...params];
 
     if (cursor) {
-        alerts.push(
-            `(a.timestamp, a.id) < (${param(cursor.timestamp)}::timestamptz, ${param(cursor.id)}::int)`
-        );
+        if (cursor.sort !== sort) {
+            const error = new Error('Cursor does not match the selected sort');
+            error.code = 'INVALID_CURSOR';
+            throw error;
+        }
+
+        const timestampParam = param(cursor.timestamp);
+        const idParam = param(cursor.id);
+
+        if (sort === 'newest') {
+            alerts.push(
+                `(a.timestamp, a.id) < (${timestampParam}::timestamptz, ${idParam}::int)`
+            );
+        } else if (sort === 'oldest') {
+            alerts.push(
+                `(a.timestamp, a.id) > (${timestampParam}::timestamptz, ${idParam}::int)`
+            );
+        } else if (sort === 'severity') {
+            const rankParam = param(cursor.rank);
+            alerts.push(`(
+                CASE a.severity
+                    WHEN 'critical' THEN 0
+                    WHEN 'warning' THEN 1
+                    ELSE 2
+                END > ${rankParam}::int
+                OR (
+                    CASE a.severity
+                        WHEN 'critical' THEN 0
+                        WHEN 'warning' THEN 1
+                        ELSE 2
+                    END = ${rankParam}::int
+                    AND (a.timestamp, a.id) <
+                        (${timestampParam}::timestamptz, ${idParam}::int)
+                )
+            )`);
+        } else {
+            const rankParam = param(cursor.activeRank);
+            alerts.push(`(
+                CASE WHEN a.resolved_at IS NULL THEN 0 ELSE 1 END > ${rankParam}::int
+                OR (
+                    CASE WHEN a.resolved_at IS NULL THEN 0 ELSE 1 END = ${rankParam}::int
+                    AND (a.timestamp, a.id) >
+                        (${timestampParam}::timestamptz, ${idParam}::int)
+                )
+            )`);
+        }
     }
 
-    // One extra row tells whether there is a next page.
-    const pageLimit = param(limit + 1);
+    const orderBy = {
+        newest: 'a.timestamp DESC, a.id DESC',
+        oldest: 'a.timestamp ASC, a.id ASC',
+        severity: `CASE a.severity
+            WHEN 'critical' THEN 0
+            WHEN 'warning' THEN 1
+            ELSE 2
+        END ASC, a.timestamp DESC, a.id DESC`,
+        longest_open: `CASE WHEN a.resolved_at IS NULL THEN 0 ELSE 1 END ASC,
+            a.timestamp ASC, a.id ASC`
+    }[sort];
 
-    // Read before the list: a change that lands in between is then seen by the
-    // next version check instead of being missed.
+    const pageLimit = param(limit + 1);
     const version = await fetchAlertHistoryVersion(userId);
 
     const [pageResult, totalResult, countsResult] = await Promise.all([
-        // LATERAL takes at most one page from each host's index, so the cost
-        // does not grow with the length of the history.
         pool.query(`
             SELECT a.*,
                    a.timestamp::text AS cursor_timestamp,
@@ -180,12 +337,12 @@ async function fetchAlertHistory(userId, filters = {}) {
                 SELECT *
                 FROM alerts a
                 WHERE a.host_id = h.id AND ${alerts.join(' AND ')}
-                ORDER BY a.timestamp DESC, a.id DESC
+                ORDER BY ${orderBy}
                 LIMIT ${pageLimit}
             ) a
             LEFT JOIN users u ON u.id = a.acknowledged_by
             WHERE ${hosts.join(' AND ')}
-            ORDER BY a.timestamp DESC, a.id DESC
+            ORDER BY ${orderBy}
             LIMIT ${pageLimit}
         `, params),
 
@@ -217,40 +374,73 @@ async function fetchAlertHistory(userId, filters = {}) {
         total: totalResult.rows[0].total,
         limit,
         next_cursor: pageResult.rows.length > limit
-            ? encodeCursor(rows[rows.length - 1])
+            ? encodeCursor(rows[rows.length - 1], sort)
             : null,
         version,
         counts: countsResult.rows[0]
     };
 }
-
 // The hosts and metrics that have alerts, for the filter menus. They change
 // rarely, so the page asks once instead of with every refresh of the list.
+// Filter-menu options are scoped to the signed-in user.
 async function fetchAlertFilterOptions(userId) {
-    const [hostsResult, metricsResult] = await Promise.all([
-        pool.query(`
-            SELECT DISTINCT h.id, h.name
-            FROM alerts a
-            JOIN hosts h ON h.id = a.host_id
-            WHERE h.user_id = $1
-              AND a.metric_name IS DISTINCT FROM 'host_recovered'
-            ORDER BY h.name ASC, h.id ASC
-        `, [userId]),
+    const [hostsResult, metricsResult, alertRulesResult, processRulesResult] =
+        await Promise.all([
+            pool.query(`
+                SELECT DISTINCT h.id, h.name
+                FROM alerts a
+                JOIN hosts h ON h.id = a.host_id
+                WHERE h.user_id = $1
+                  AND a.metric_name IS DISTINCT FROM 'host_recovered'
+                ORDER BY h.name ASC, h.id ASC
+            `, [userId]),
 
-        pool.query(`
-            SELECT DISTINCT a.metric_name
-            FROM alerts a
-            JOIN hosts h ON h.id = a.host_id
-            WHERE h.user_id = $1
-              AND a.metric_name IS NOT NULL
-              AND a.metric_name <> 'host_recovered'
-            ORDER BY a.metric_name ASC
-        `, [userId])
-    ]);
+            pool.query(`
+                SELECT DISTINCT a.metric_name
+                FROM alerts a
+                JOIN hosts h ON h.id = a.host_id
+                WHERE h.user_id = $1
+                  AND a.metric_name IS NOT NULL
+                  AND a.metric_name <> 'host_recovered'
+                ORDER BY a.metric_name ASC
+            `, [userId]),
+
+            pool.query(`
+                SELECT
+                    'alert:' || ar.id::text AS value,
+                    concat_ws(
+                        ' · ',
+                        NULLIF(ar.service_name, ''),
+                        NULLIF(ar.route, ''),
+                        ar.metric_name,
+                        ar.operator || ' ' || ar.threshold::text
+                    ) AS label
+                FROM alert_rules ar
+                WHERE ar.user_id = $1
+                ORDER BY label ASC, ar.id ASC
+            `, [userId]),
+
+            pool.query(`
+                SELECT
+                    'process:' || wpr.id::text AS value,
+                    concat_ws(
+                        ' · ',
+                        wpr.process_name,
+                        wpr.metric_name,
+                        wpr.operator || ' ' || wpr.threshold::text,
+                        h.name
+                    ) AS label
+                FROM watched_process_rules wpr
+                LEFT JOIN hosts h ON h.id = wpr.host_id AND h.user_id = $1
+                WHERE wpr.user_id = $1
+                ORDER BY label ASC, wpr.id ASC
+            `, [userId])
+        ]);
 
     return {
         hosts: hostsResult.rows,
-        metrics: metricsResult.rows.map(row => row.metric_name)
+        metrics: metricsResult.rows.map(row => row.metric_name),
+        rules: [...alertRulesResult.rows, ...processRulesResult.rows]
     };
 }
 
@@ -305,6 +495,39 @@ async function acknowledgeAlert(alertId, userId) {
     return result.rows[0] || null;
 }
 
+async function acknowledgeAlerts(alertIds, userId) {
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const result = await client.query(`
+            UPDATE alerts a
+            SET acknowledged_at = NOW(),
+                acknowledged_by = $2
+            FROM hosts h
+            WHERE a.id = ANY($1::integer[])
+              AND a.host_id = h.id
+              AND h.user_id = $2
+              AND a.resolved_at IS NULL
+              AND a.acknowledged_at IS NULL
+            RETURNING
+                a.id,
+                a.acknowledged_at,
+                a.acknowledged_by,
+                (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
+                    AS acknowledged_by_email
+        `, [alertIds, userId]);
+
+        await client.query('COMMIT');
+        return result.rows;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 module.exports = {
     decodeCursor,
     fetchAlerts,
@@ -312,5 +535,6 @@ module.exports = {
     fetchAlertHistoryVersion,
     fetchAlertFilterOptions,
     fetchAlertEvents,
-    acknowledgeAlert
+    acknowledgeAlert,
+    acknowledgeAlerts
 };

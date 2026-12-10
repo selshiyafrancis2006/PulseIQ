@@ -14,7 +14,8 @@ const {
     postRulePreview,
     putRule,
     deleteRuleController,
-    postAcknowledgeAlert
+    postAcknowledgeAlert,
+    postBulkAcknowledgeAlerts
 } = require('../controllers/alerts.controller');
 
 const {
@@ -117,6 +118,7 @@ router.get('/alerts/history/filters', getAlertHistoryFilters);
 router.get('/alerts/history/version', getAlertHistoryVersion);
 router.get('/alerts/:id/events', getAlertEvents);
 router.get('/alerts', getAlerts);
+router.post('/alerts/acknowledge/bulk', postBulkAcknowledgeAlerts);
 router.post('/alerts/:id/acknowledge', postAcknowledgeAlert);
 
 router.get('/alert-rules', getRules);

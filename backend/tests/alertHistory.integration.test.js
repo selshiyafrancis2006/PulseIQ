@@ -145,6 +145,142 @@ describe('GET /api/alerts/history', () => {
         expect(new Set(seen).size).toBe(5);
     });
 
+    test('sorts alerts oldest first', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'sort-oldest');
+
+        const newerId = await addAlert(hostId);
+        const olderId = await addAlert(hostId);
+
+        await pool.query(
+            `UPDATE alerts SET timestamp = CASE
+                WHEN id = $1 THEN NOW() - INTERVAL '1 hour'
+                WHEN id = $2 THEN NOW() - INTERVAL '2 hours'
+             END WHERE id IN ($1, $2)`,
+            [newerId, olderId]
+        );
+
+        const response = await history(user, '?sort=oldest');
+
+        expect(response.status).toBe(200);
+        expect(response.body.alerts.slice(0, 2).map((a) => a.id))
+            .toEqual([olderId, newerId]);
+    });
+
+    test('sorts alerts by severity, then newest first', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'sort-severity');
+
+        const warningId = await addAlert(hostId, { severity: 'Warning' });
+        const criticalId = await addAlert(hostId, { severity: 'Critical' });
+        const infoId = await addAlert(hostId, { severity: 'Info' });
+
+        const response = await history(user, '?sort=severity');
+
+        expect(response.status).toBe(200);
+        expect(response.body.alerts.slice(0, 3).map((a) => a.id))
+            .toEqual([criticalId, warningId, infoId]);
+    });
+
+    test('sorts longest-open alerts first and preserves order across pages', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'sort-longest-open');
+
+        const oldestOpenId = await addAlert(hostId);
+        const newerOpenId = await addAlert(hostId);
+        const resolvedId = await addAlert(hostId, { resolved: true });
+
+        await pool.query(
+            `UPDATE alerts SET timestamp = CASE
+                WHEN id = $1 THEN NOW() - INTERVAL '2 hours'
+                WHEN id = $2 THEN NOW() - INTERVAL '1 hour'
+                WHEN id = $3 THEN NOW() - INTERVAL '3 hours'
+             END WHERE id IN ($1, $2, $3)`,
+            [oldestOpenId, newerOpenId, resolvedId]
+        );
+
+        const first = await history(user, '?sort=longest_open&limit=2');
+
+        expect(first.status).toBe(200);
+        expect(first.body.alerts.map((a) => a.id))
+            .toEqual([oldestOpenId, newerOpenId]);
+        expect(first.body.next_cursor).toBeTruthy();
+
+        const second = await history(
+            user,
+            `?sort=longest_open&limit=2&cursor=${first.body.next_cursor}`
+        );
+
+        expect(second.status).toBe(200);
+        expect(second.body.alerts.map((a) => a.id)).toEqual([resolvedId]);
+        expect(second.body.next_cursor).toBeNull();
+    });
+    test('filters alerts by relative and custom time ranges', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'time-range');
+
+        const recentId = await addAlert(hostId);
+        const oldId = await addAlert(hostId);
+        const veryOldId = await addAlert(hostId);
+
+        await pool.query(
+            `UPDATE alerts SET timestamp = CASE
+                WHEN id = $1 THEN NOW() - INTERVAL '30 minutes'
+                WHEN id = $2 THEN NOW() - INTERVAL '2 hours'
+                WHEN id = $3 THEN NOW() - INTERVAL '2 days'
+             END WHERE id IN ($1, $2, $3)`,
+            [recentId, oldId, veryOldId]
+        );
+
+        const oneHour = await history(user, '?range=1h');
+        expect(oneHour.status).toBe(200);
+        expect(oneHour.body.alerts.map((a) => a.id)).toContain(recentId);
+        expect(oneHour.body.alerts.map((a) => a.id)).not.toContain(oldId);
+
+        const sevenDays = await history(user, '?range=7d');
+        expect(sevenDays.status).toBe(200);
+        expect(sevenDays.body.alerts.map((a) => a.id))
+            .toEqual(expect.arrayContaining([recentId, oldId, veryOldId]));
+
+        const from = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+        const to = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const custom = await history(
+            user,
+            `?range=custom&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+        );
+
+        expect(custom.status).toBe(200);
+        expect(custom.body.alerts.map((a) => a.id)).toContain(oldId);
+        expect(custom.body.alerts.map((a) => a.id)).not.toContain(recentId);
+    });
+
+    test('rejects invalid custom ranges and cursor sort mismatches', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'invalid-range');
+
+        for (let i = 0; i < 3; i += 1) {
+            await addAlert(hostId);
+        }
+
+        const missingDates = await history(user, '?range=custom');
+        expect(missingDates.status).toBe(400);
+
+        const reversedDates = await history(
+            user,
+            '?range=custom&from=2026-12-10T12:00:00Z&to=2026-12-10T10:00:00Z'
+        );
+        expect(reversedDates.status).toBe(400);
+
+        const firstPage = await history(user, '?limit=1&sort=newest');
+        expect(firstPage.status).toBe(200);
+        expect(firstPage.body.next_cursor).toBeTruthy();
+
+        const mismatch = await history(
+            user,
+            `?sort=oldest&cursor=${encodeURIComponent(firstPage.body.next_cursor)}`
+        );
+        expect(mismatch.status).toBe(400);
+    });
     test('stores severity lowercase and rejects unknown values', async () => {
         const user = await createUser();
         const hostId = await registerHost(user, 'web');
@@ -218,7 +354,7 @@ describe('GET /api/alerts/history', () => {
 
         await addAlert(web, { metric_name: 'cpu_usage', severity: 'Critical' });
         await addAlert(web, { metric_name: 'cpu_usage', severity: 'Warning', resolved: true });
-        await addAlert(web, { metric_name: 'memory_usage', severity: 'Warning' });
+        await addAlert(web, { metric_name: 'memory_usage', severity: 'Info' });
         await addAlert(db, { metric_name: 'cpu_usage', severity: 'Critical', resolved: true });
 
         expect((await history(user, `?host_id=${db}`)).body.total).toBe(1);
@@ -284,6 +420,178 @@ describe('GET /api/alerts/history', () => {
         expect(filters.body.metrics).toEqual(['host_offline']);
     });
 
+    test('filters alerts by all five kinds', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'kind-host');
+
+        await addAlert(hostId, { metric_name: 'cpu_usage' });
+
+        const noDataId = await addAlert(hostId, { metric_name: 'network_in' });
+        await pool.query(
+            `UPDATE alerts SET kind = 'no_data' WHERE id = $1`,
+            [noDataId]
+        );
+
+        await addAlert(hostId, { metric_name: 'apm_p95_ms' });
+        await addAlert(hostId, { metric_name: 'process_cpu' });
+        await addAlert(hostId, { metric_name: 'host_offline' });
+
+        const cases = [
+            ['threshold', 'cpu_usage'],
+            ['no_data', 'network_in'],
+            ['apm', 'apm_p95_ms'],
+            ['process', 'process_cpu'],
+            ['host_offline', 'host_offline']
+        ];
+
+        for (const [kind, metricName] of cases) {
+            const response = await history(user, `?kind=${kind}`);
+
+            expect(response.status).toBe(200);
+            expect(response.body.total).toBe(1);
+            expect(response.body.alerts.map(alert => alert.metric_name))
+                .toEqual([metricName]);
+        }
+    });
+
+    test('filters acknowledged and unacknowledged alerts', async () => {
+        const user = await createUser();
+        const hostId = await registerHost(user, 'ack-filter-host');
+
+        const acknowledgedId = await addAlert(hostId, {
+            metric_name: 'cpu_usage'
+        });
+        await addAlert(hostId, { metric_name: 'memory_usage' });
+
+        await pool.query(
+            `UPDATE alerts
+             SET acknowledged_at = NOW(), acknowledged_by = $2
+             WHERE id = $1`,
+            [acknowledgedId, user.id]
+        );
+
+        const acknowledged = await history(
+            user,
+            '?acknowledgement=acknowledged'
+        );
+        const unacknowledged = await history(
+            user,
+            '?acknowledgement=unacknowledged'
+        );
+
+        expect(acknowledged.status).toBe(200);
+        expect(acknowledged.body.total).toBe(1);
+        expect(acknowledged.body.alerts[0].metric_name).toBe('cpu_usage');
+
+        expect(unacknowledged.status).toBe(200);
+        expect(unacknowledged.body.total).toBe(1);
+        expect(unacknowledged.body.alerts[0].metric_name).toBe('memory_usage');
+    });
+
+    test('filters typed rules and exposes only the current user rules', async () => {
+        const user = await createUser();
+        const otherUser = await createUser();
+        const hostId = await registerHost(user, 'rule-filter-host');
+        const otherHostId = await registerHost(otherUser, 'other-rule-host');
+
+        const alertRuleResult = await pool.query(
+            `INSERT INTO alert_rules
+                (user_id, host_id, metric_name, operator, threshold)
+             VALUES ($1, $2, 'cpu_usage', '>', 80)
+             RETURNING id`,
+            [user.id, hostId]
+        );
+        const alertRuleId = alertRuleResult.rows[0].id;
+
+        const processRuleResult = await pool.query(
+            `INSERT INTO watched_process_rules
+                (user_id, host_id, process_name, metric_name, operator, threshold)
+             VALUES ($1, $2, 'node', 'cpu', '>', 80)
+             RETURNING id`,
+            [user.id, hostId]
+        );
+        const processRuleId = processRuleResult.rows[0].id;
+
+        const otherAlertRuleResult = await pool.query(
+            `INSERT INTO alert_rules
+                (user_id, host_id, metric_name, operator, threshold)
+             VALUES ($1, $2, 'memory_usage', '>', 80)
+             RETURNING id`,
+            [otherUser.id, otherHostId]
+        );
+        const otherAlertRuleId = otherAlertRuleResult.rows[0].id;
+
+        const otherProcessRuleResult = await pool.query(
+            `INSERT INTO watched_process_rules
+                (user_id, host_id, process_name, metric_name, operator, threshold)
+             VALUES ($1, $2, 'python', 'memory_mb', '>', 500)
+             RETURNING id`,
+            [otherUser.id, otherHostId]
+        );
+        const otherProcessRuleId = otherProcessRuleResult.rows[0].id;
+
+        const standardAlertId = await addAlert(hostId, {
+            metric_name: 'cpu_usage'
+        });
+        const processAlertId = await addAlert(hostId, {
+            metric_name: 'process_cpu'
+        });
+
+        await pool.query(
+            `UPDATE alerts SET rule_id = $2 WHERE id = $1`,
+            [standardAlertId, alertRuleId]
+        );
+        await pool.query(
+            `UPDATE alerts SET rule_id = $2 WHERE id = $1`,
+            [processAlertId, processRuleId]
+        );
+
+        const standardResponse = await history(
+            user,
+            `?rule=alert:${alertRuleId}`
+        );
+        const processResponse = await history(
+            user,
+            `?rule=process:${processRuleId}`
+        );
+
+        expect(standardResponse.status).toBe(200);
+        expect(standardResponse.body.total).toBe(1);
+        expect(standardResponse.body.alerts[0].metric_name).toBe('cpu_usage');
+
+        expect(processResponse.status).toBe(200);
+        expect(processResponse.body.total).toBe(1);
+        expect(processResponse.body.alerts[0].metric_name).toBe('process_cpu');
+
+        const foreignAlertResponse = await history(
+            user,
+            `?rule=alert:${otherAlertRuleId}`
+        );
+        const foreignProcessResponse = await history(
+            user,
+            `?rule=process:${otherProcessRuleId}`
+        );
+
+        expect(foreignAlertResponse.status).toBe(200);
+        expect(foreignAlertResponse.body.total).toBe(0);
+        expect(foreignProcessResponse.status).toBe(200);
+        expect(foreignProcessResponse.body.total).toBe(0);
+
+        const options = await request(app)
+            .get('/api/alerts/history/filters')
+            .set(authHeader(user.token));
+
+        expect(options.status).toBe(200);
+        expect(options.body.rules.map(rule => rule.value))
+            .toEqual(expect.arrayContaining([
+                `alert:${alertRuleId}`,
+                `process:${processRuleId}`
+            ]));
+        expect(options.body.rules.map(rule => rule.value))
+            .not.toContain(`alert:${otherAlertRuleId}`);
+        expect(options.body.rules.map(rule => rule.value))
+            .not.toContain(`process:${otherProcessRuleId}`);
+    });
     test('says who acknowledged an alert', async () => {
         const user = await createUser();
         const web = await registerHost(user, 'web');
@@ -355,7 +663,12 @@ describe('GET /api/alerts/history', () => {
         ['offset=20'],
         ['cursor=nonsense'],
         ['limit=1.5'],
-        ['metric=']
+        ['metric='],
+        ['kind=invalid'],
+        ['acknowledgement=pending'],
+        ['rule=bogus:1'],
+        ['rule=alert:0'],
+        ['rule=process:9007199254740992']
     ])('rejects invalid query %s', async (query) => {
         const user = await createUser();
         const response = await history(user, `?${query}`);

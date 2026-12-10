@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import Apm from './Apm'
@@ -78,6 +79,14 @@ const findRoutesRow = async (route = '/orders') =>
 
 const callsTo = (url) => api.get.mock.calls.filter(([called]) => called === url)
 
+function renderApm(url = '/apm') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Apm />
+    </MemoryRouter>
+  )
+}
+
 beforeEach(() => {
   api.get.mockReset()
   useHosts.mockReturnValue({
@@ -92,10 +101,30 @@ afterEach(() => {
 })
 
 describe('Apm page', () => {
+  test('restores host and service from a shared alert URL', async () => {
+    const setSelectedHostId = vi.fn()
+    useHosts.mockReturnValue({
+      hosts: [{ id: 1, name: 'web-1' }, { id: 2, name: 'web-2' }],
+      selectedHostId: 2,
+      setSelectedHostId
+    })
+    api.get.mockImplementation(respond({ services: [{ service_name: 'billing' }] }))
+
+    renderApm('/apm?host=2&service=billing')
+
+    await waitFor(() => {
+      expect(callsTo('/apm/traces/summary').some(([, config]) =>
+        config.params.host_id === 2 && config.params.service === 'billing'
+      )).toBe(true)
+    })
+
+    expect(await screen.findByRole('combobox', { name: 'Service' })).toHaveValue('billing')
+  })
+
   test('requests every endpoint with the default 1h range', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     await findRoutesRow()
 
@@ -107,7 +136,7 @@ describe('Apm page', () => {
   test('shows percentiles and a 5xx-based error rate per route and overall', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     const row = await findRoutesRow()
 
@@ -124,7 +153,7 @@ describe('Apm page', () => {
   test('draws latency, throughput and error-rate charts, leaving gaps for empty buckets', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     await findRoutesRow()
 
@@ -143,7 +172,7 @@ describe('Apm page', () => {
   test('re-requests with the chosen range and updates the heading', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     await findRoutesRow()
 
@@ -172,7 +201,7 @@ describe('Apm page', () => {
       return respond()(url, config)
     })
 
-    render(<Apm />)
+    renderApm()
 
     // switch away while the 1h summary is still in flight
     fireEvent.click(screen.getByRole('button', { name: '6h' }))
@@ -194,7 +223,7 @@ describe('Apm page', () => {
       points: []
     }))
 
-    render(<Apm />)
+    renderApm()
 
     expect(await screen.findByText(/No requests recorded for this host in the last hour/)).toBeInTheDocument()
     expect(screen.queryByTestId('line-chart')).not.toBeInTheDocument()
@@ -203,7 +232,7 @@ describe('Apm page', () => {
   test('opens a route drill-down and returns to the route list', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     fireEvent.click(await screen.findByRole('button', { name: '/orders' }))
 
@@ -237,7 +266,7 @@ describe('Apm page', () => {
   test('closes the drill-down when the host changes', async () => {
     api.get.mockImplementation(respond())
 
-    const { rerender } = render(<Apm />)
+    const { rerender } = renderApm()
 
     fireEvent.click(await screen.findByRole('button', { name: '/orders' }))
     await screen.findByRole('button', { name: 'â† All routes' })
@@ -248,7 +277,7 @@ describe('Apm page', () => {
       setSelectedHostId: vi.fn()
     })
 
-    rerender(<Apm />)
+    rerender(<MemoryRouter><Apm /></MemoryRouter>)
 
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'â† All routes' })).not.toBeInTheDocument()
@@ -259,7 +288,7 @@ describe('Apm page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     api.get.mockRejectedValue(new Error('boom'))
 
-    render(<Apm />)
+    renderApm()
 
     expect(await screen.findByText(/Couldn't load APM data/)).toBeInTheDocument()
   })
@@ -282,7 +311,7 @@ describe('Apm page services', () => {
   test('lists the host services with health, environment and version', async () => {
     api.get.mockImplementation(respond({ services }))
 
-    render(<Apm />)
+    renderApm()
 
     const billing = (await screen.findByRole('button', { name: 'billing' })).closest('tr')
 
@@ -303,7 +332,7 @@ describe('Apm page services', () => {
   test('choosing a service filters every APM request to it', async () => {
     api.get.mockImplementation(respond({ services }))
 
-    render(<Apm />)
+    renderApm()
 
     fireEvent.change(await screen.findByRole('combobox', { name: 'Service' }), {
       target: { value: 'billing' }
@@ -326,7 +355,7 @@ describe('Apm page services', () => {
   test('clicking the selected service in the table clears the filter', async () => {
     api.get.mockImplementation(respond({ services }))
 
-    render(<Apm />)
+    renderApm()
 
     fireEvent.click(await screen.findByRole('button', { name: 'orders' }))
 
@@ -351,7 +380,7 @@ describe('Apm page services', () => {
   test('the service filter is scoped to the route drill-down', async () => {
     api.get.mockImplementation(respond({ services }))
 
-    render(<Apm />)
+    renderApm()
 
     fireEvent.click(await screen.findByRole('button', { name: 'billing' }))
     fireEvent.click(await screen.findByRole('button', { name: '/orders' }))
@@ -370,7 +399,7 @@ describe('Apm page services', () => {
   test('switching host clears the chosen service', async () => {
     api.get.mockImplementation(respond({ services }))
 
-    const { rerender } = render(<Apm />)
+    const { rerender } = renderApm()
 
     fireEvent.click(await screen.findByRole('button', { name: 'billing' }))
 
@@ -384,7 +413,7 @@ describe('Apm page services', () => {
       setSelectedHostId: vi.fn()
     })
 
-    rerender(<Apm />)
+    rerender(<MemoryRouter><Apm /></MemoryRouter>)
 
     await waitFor(() => {
       const hostTwoCalls = callsTo('/apm/traces/summary').filter(([, c]) => c.params.host_id === 2)
@@ -403,7 +432,7 @@ describe('Apm page services', () => {
         : respond()(url, config)
     )
 
-    render(<Apm />)
+    renderApm()
 
     expect(await findRoutesRow()).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Service' })).not.toBeInTheDocument()
@@ -412,7 +441,7 @@ describe('Apm page services', () => {
   test('shows no selector or services table for a host without services', async () => {
     api.get.mockImplementation(respond())
 
-    render(<Apm />)
+    renderApm()
 
     await findRoutesRow()
 

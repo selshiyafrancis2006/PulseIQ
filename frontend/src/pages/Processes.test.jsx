@@ -407,6 +407,16 @@ describe('Processes page', () => {
     expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/2\/processes$/)
   })
 
+  test('opens and highlights the PID named in the URL', async () => {
+    respondWith(snapshot({ host_id: 2 }))
+
+    render(<Processes />, { url: '/processes?host=2&pid=22' })
+
+    await findInTable('cron')
+    expect(screen.getByPlaceholderText(/Search PID or Process/i)).toHaveValue('22')
+    expect(inTable().queryByText('nginx')).not.toBeInTheDocument()
+    expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/2\/processes$/)
+  })
   test('judges offline by the linked host, not the default one', async () => {
     useHosts.mockReturnValue(
       hostsState({

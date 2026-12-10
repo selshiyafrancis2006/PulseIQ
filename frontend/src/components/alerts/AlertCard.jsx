@@ -1,4 +1,27 @@
 import { severityConfig } from "../../config/alertSeverity";
+import { useEffect, useState } from "react";
+
+function formatAlertDuration(startTimestamp, endTimestamp) {
+  const start = Date.parse(startTimestamp);
+  const end =
+    typeof endTimestamp === "number"
+      ? endTimestamp
+      : Date.parse(endTimestamp);
+
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return "";
+  }
+
+  const totalMinutes = Math.floor((end - start) / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return "<1m";
+}
 
 const APM_LABELS = {
   apm_p95_ms: "APM P95 LATENCY",
@@ -24,17 +47,53 @@ const PROCESS_UNITS = {
   process_memory_mb: "MB",
 };
 
+function getSafePositiveId(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
 export default function AlertCard({
   alert,
   onAcknowledge,
   isAcknowledging = false,
   acknowledgementError,
+  selectable = false,
+  selected = false,
+  onSelect,
 }) {
+  const timestampMs = Date.parse(alert.timestamp);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (alert.resolved_at || !Number.isFinite(timestampMs)) {
+      return undefined;
+    }
+
+    const interval = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, [alert.resolved_at, timestampMs]);
+
+  const resolvedAtMs = alert.resolved_at
+    ? Date.parse(alert.resolved_at)
+    : null;
+  const duration = formatAlertDuration(
+    alert.timestamp,
+    alert.resolved_at ? resolvedAtMs : now
+  );
+  const resolvedAtLabel =
+    Number.isFinite(resolvedAtMs)
+      ? new Date(resolvedAtMs).toLocaleString()
+      : "";
+
   const severity =
     severityConfig[(alert.severity || "info").toLowerCase()] ||
     severityConfig.info;
 
   const metricName = alert.metric_name || "";
+  const hostId = getSafePositiveId(alert.host_id);
+  const processPid = getSafePositiveId(alert.process_pid);
+  const ruleId = getSafePositiveId(alert.rule_id);
+  const ruleKind = metricName.startsWith("process_") ? "process" : "alert";
   const isHostOffline = metricName === "host_offline";
   const isApmAlert = metricName.startsWith("apm_");
   const isProcessAlert = metricName.startsWith("process_");
@@ -84,12 +143,43 @@ export default function AlertCard({
         </span>
       </div>
 
+      {duration && (
+        <p className="mt-2 text-sm text-gray-400">
+          {alert.resolved_at ? `Duration: ${duration}` : `Open for ${duration}`}
+        </p>
+      )}
+
+      {alert.resolved_at && resolvedAtLabel && (
+        <p className="mt-1 text-sm text-gray-400">
+          Resolved: {resolvedAtLabel}
+        </p>
+      )}
       <p className="mt-2 text-sm text-gray-400">
         Host:{" "}
-        <span className="font-medium text-gray-200">
-          {alert.host_name || "Unknown host"}
-        </span>
+        {hostId ? (
+          <a
+            href={`/hosts/${hostId}`}
+            className="font-medium text-gray-200 hover:text-emerald-400 underline underline-offset-2"
+          >
+            {alert.host_name || "Unknown host"}
+          </a>
+        ) : (
+          <span className="font-medium text-gray-200">
+            {alert.host_name || "Unknown host"}
+          </span>
+        )}
       </p>
+      {ruleId && (
+        <p className="mt-1 text-sm text-gray-400">
+          Rule:{" "}
+          <a
+            href={`/alerts?rule=${ruleKind}:${ruleId}`}
+            className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
+          >
+            Rule #{ruleId}
+          </a>
+        </p>
+      )}
 
       {alert.escalated_at && (
         <p className="mt-1 text-sm text-gray-400">
@@ -108,7 +198,7 @@ export default function AlertCard({
           </p>
           <p className={`font-semibold text-sm mt-2 ${statusColor}`}>
             {alert.resolved_at
-              ? `Back online · ${new Date(alert.resolved_at).toLocaleString()}`
+              ? "Back online"
               : "Still offline"}
           </p>
         </div>
@@ -152,7 +242,21 @@ export default function AlertCard({
 
           {isProcessAlert && (
             <div className="mt-3 text-gray-400 text-sm space-y-1">
-              {alert.process_name && <p>Process: {alert.process_name}</p>}
+              {alert.process_name && (
+                <p>
+                  Process:{" "}
+                  {hostId && processPid ? (
+                    <a
+                      href={`/processes?host=${hostId}&pid=${processPid}`}
+                      className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
+                    >
+                      {alert.process_name}
+                    </a>
+                  ) : (
+                    alert.process_name
+                  )}
+                </p>
+              )}
               {alert.process_pid != null && <p>PID: {alert.process_pid}</p>}
               {alert.process_started_at && (
                 <p>Started: {new Date(alert.process_started_at).toLocaleString()}</p>
@@ -163,7 +267,19 @@ export default function AlertCard({
           {isApmAlert && (alert.service_name || alert.route) && (
             <div className="mt-3 text-gray-400 text-sm space-y-1">
               {alert.service_name && (
-                <p>Service: {alert.service_name}</p>
+                <p>
+                  Service:{" "}
+                  {hostId ? (
+                    <a
+                      href={`/apm?host=${hostId}&service=${encodeURIComponent(alert.service_name)}`}
+                      className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
+                    >
+                      {alert.service_name}
+                    </a>
+                  ) : (
+                    alert.service_name
+                  )}
+                </p>
               )}
               {alert.route && <p>Route: {alert.route}</p>}
             </div>
@@ -177,7 +293,19 @@ export default function AlertCard({
         </p>
       )}
 
-      <div className="mt-4 flex items-center justify-end">
+      <div className="mt-4 flex items-center justify-between gap-3">
+        {selectable && !alert.acknowledged_at && !alert.resolved_at && (
+          <label className="flex items-center gap-2 text-sm text-gray-300">
+            <input
+              type="checkbox"
+              aria-label={`Select alert ${alert.id}`}
+              checked={selected}
+              onChange={(event) => onSelect?.(alert.id, event.target.checked)}
+              className="h-4 w-4 accent-emerald-500"
+            />
+            Select
+          </label>
+        )}
         {alert.acknowledged_at ? (
           <span className="text-emerald-400 text-sm">
             Acknowledged

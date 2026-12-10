@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import AlertRules from './AlertRules'
 import { getAlertRules, createAlertRule, updateAlertRule, deleteAlertRule, getProcessRules } from '../services/alert.service'
 
@@ -62,8 +63,12 @@ const rules = [
   },
 ]
 
-function renderPage() {
-  return render(<AlertRules />)
+function renderPage(url = '/alerts') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <AlertRules />
+    </MemoryRouter>
+  )
 }
 
 function getRuleNames(container) {
@@ -594,4 +599,33 @@ describe('AlertRules page', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('opens the matching standard rule from a shared URL', async () => {
+    renderPage('/alerts?rule=alert:2')
+
+    const thresholdInput = await screen.findByLabelText(/Threshold/)
+
+    expect(thresholdInput).toHaveValue(70)
+  })
+
+  it('opens the matching watched-process rule from a shared URL', async () => {
+    getProcessRules.mockResolvedValue([
+      {
+        id: 12,
+        process_name: 'node',
+        metric_name: 'cpu',
+        operator: '>',
+        threshold: 80,
+        is_active: true,
+      },
+    ])
+
+    renderPage('/alerts?rule=process:12')
+
+    const processNameInput = await screen.findByLabelText('Process name')
+
+    expect(processNameInput).toHaveValue('node')
+    expect(
+      screen.getByRole('heading', { name: 'Edit Watched Process Rule' })
+    ).toBeInTheDocument()
+  })
 })

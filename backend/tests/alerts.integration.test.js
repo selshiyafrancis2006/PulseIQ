@@ -237,6 +237,120 @@ test('acknowledgement returns 404 for an alert that does not exist', async () =>
 });
 
 
+test('bulk acknowledgement updates only eligible owned alerts', async () => {
+    const user = await createUser();
+    const otherUser = await createUser();
+
+    const host = await registerHost(user.token, 'bulk-ack-host');
+    const otherHost = await registerHost(otherUser.token, 'bulk-ack-other-host');
+
+    await insertAlerts(host.id, 3);
+    await insertAlerts(otherHost.id, 1);
+
+    const ownResult = await pool.query(
+        'SELECT id FROM alerts WHERE host_id = $1 ORDER BY id ASC',
+        [host.id]
+    );
+    const otherResult = await pool.query(
+        'SELECT id FROM alerts WHERE host_id = $1 ORDER BY id ASC',
+        [otherHost.id]
+    );
+    const userResult = await pool.query(
+        'SELECT id FROM users WHERE email = $1',
+        [user.email]
+    );
+
+    const [activeId, resolvedId, acknowledgedId] =
+        ownResult.rows.map((row) => row.id);
+    const otherAlertId = otherResult.rows[0].id;
+    const userId = userResult.rows[0].id;
+
+    await pool.query(
+        'UPDATE alerts SET resolved_at = NOW() WHERE id = $1',
+        [resolvedId]
+    );
+
+    await pool.query(
+        `UPDATE alerts
+         SET acknowledged_at = NOW(), acknowledged_by = $2
+         WHERE id = $1`,
+        [acknowledgedId, userId]
+    );
+
+    const response = await request(app)
+        .post('/api/alerts/acknowledge/bulk')
+        .set(authHeader(user.token))
+        .send({
+            ids: [
+                activeId,
+                resolvedId,
+                acknowledgedId,
+                otherAlertId,
+                2147483000
+            ]
+        });
+
+    expect(response.status).toBe(200);
+    expect(response.body.requestedCount).toBe(5);
+    expect(response.body.acknowledgedCount).toBe(1);
+    expect(response.body.skippedCount).toBe(4);
+    expect(response.body.alerts).toHaveLength(1);
+    expect(response.body.alerts[0].id).toBe(activeId);
+    expect(response.body.alerts[0].acknowledged_at).toBeTruthy();
+    expect(Number(response.body.alerts[0].acknowledged_by))
+        .toBe(Number(userId));
+
+    const states = await pool.query(
+        `SELECT id, acknowledged_at, resolved_at
+         FROM alerts
+         WHERE id = ANY($1::integer[])
+         ORDER BY id ASC`,
+        [[activeId, resolvedId, acknowledgedId, otherAlertId]]
+    );
+
+    const byId = new Map(states.rows.map((row) => [row.id, row]));
+
+    expect(byId.get(activeId).acknowledged_at).toBeTruthy();
+    expect(byId.get(resolvedId).acknowledged_at).toBeNull();
+    expect(byId.get(acknowledgedId).acknowledged_at).toBeTruthy();
+    expect(byId.get(otherAlertId).acknowledged_at).toBeNull();
+
+    const eventsResponse = await request(app)
+        .get(`/api/alerts/${activeId}/events`)
+        .set(authHeader(user.token));
+
+    expect(eventsResponse.status).toBe(200);
+    expect(eventsResponse.body.events.map((event) => event.type))
+        .toContain('acknowledge');
+
+    const acknowledgementEvents = eventsResponse.body.events.filter(
+        (event) => event.type === 'acknowledge'
+    );
+    expect(acknowledgementEvents).toHaveLength(1);
+    expect(acknowledgementEvents[0].user_email).toBe(user.email);
+});
+
+test.each([
+    ['missing IDs', {}],
+    ['empty IDs', { ids: [] }],
+    ['duplicate IDs', { ids: [1, 1] }],
+    ['zero ID', { ids: [0] }],
+    ['negative ID', { ids: [-1] }],
+    ['fractional ID', { ids: [1.5] }],
+    ['string ID', { ids: ['1'] }],
+    ['unsafe ID', { ids: [9007199254740992] }],
+    ['more than 20 IDs', { ids: Array.from({ length: 21 }, (_, i) => i + 1) }]
+])('bulk acknowledgement rejects %s', async (_description, body) => {
+    const user = await createUser();
+
+    const response = await request(app)
+        .post('/api/alerts/acknowledge/bulk')
+        .set(authHeader(user.token))
+        .send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toEqual(expect.any(String));
+});
 describe('alert rule CRUD API', () => {
     async function createRule(token, overrides = {}) {
         return request(app)

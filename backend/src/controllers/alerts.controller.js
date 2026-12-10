@@ -13,7 +13,8 @@ const {
     fetchAlertHistoryVersion,
     fetchAlertFilterOptions,
     fetchAlertEvents,
-    acknowledgeAlert
+    acknowledgeAlert,
+    acknowledgeAlerts
 } = require('../services/alertHistory.service');
 
 const { previewRule } = require('../services/alertRulePreview.service');
@@ -341,10 +342,17 @@ const getAlerts = async (req, res) => {
 const getAlertHistory = async (req, res) => {
     try {
         const query = req.query;
+        const singleValueKeys = [
+            'host_id', 'metric', 'status', 'severity', 'limit',
+            'cursor', 'offset', 'range', 'from', 'to', 'sort',
+            'kind', 'rule', 'acknowledgement'
+        ];
 
-        for (const key of ['host_id', 'metric', 'status', 'severity', 'limit', 'cursor', 'offset']) {
+        for (const key of singleValueKeys) {
             if (Array.isArray(query[key])) {
-                return res.status(400).json({ error: `${key} must be provided once` });
+                return res.status(400).json({
+                    error: `${key} must be provided once`
+                });
             }
         }
 
@@ -366,7 +374,69 @@ const getAlertHistory = async (req, res) => {
 
         if (query.severity !== undefined &&
             !['warning', 'critical', 'info'].includes(query.severity)) {
-            return res.status(400).json({ error: 'severity must be warning, critical or info' });
+            return res.status(400).json({
+                error: 'severity must be warning, critical or info'
+            });
+        }
+        const allowedKinds = [
+            'threshold', 'no_data', 'apm', 'process', 'host_offline'
+        ];
+
+        if (query.kind !== undefined && !allowedKinds.includes(query.kind)) {
+            return res.status(400).json({ error: 'Invalid alert kind' });
+        }
+
+        if (query.acknowledgement !== undefined &&
+            !['acknowledged', 'unacknowledged'].includes(query.acknowledgement)) {
+            return res.status(400).json({ error: 'Invalid acknowledgement filter' });
+        }
+
+        let rule = null;
+
+        if (query.rule !== undefined) {
+            const match = /^(alert|process):([1-9]\d*)$/.exec(query.rule);
+
+            if (!match || !Number.isSafeInteger(Number(match[2]))) {
+                return res.status(400).json({ error: 'Invalid rule filter' });
+            }
+
+            rule = query.rule;
+        }
+
+        const range = query.range ?? 'all';
+        const sort = query.sort ?? 'newest';
+
+        if (!['all', '1h', '24h', '7d', 'custom'].includes(range)) {
+            return res.status(400).json({ error: 'Invalid time range' });
+        }
+
+        if (!['newest', 'oldest', 'severity', 'longest_open'].includes(sort)) {
+            return res.status(400).json({ error: 'Invalid sort order' });
+        }
+
+        let from = null;
+        let to = null;
+
+        if (range === 'custom') {
+            const hasTimezone = value =>
+                typeof value === 'string' &&
+                /(Z|[+-]\d{2}:\d{2})$/i.test(value);
+
+            if (!hasTimezone(query.from) || !hasTimezone(query.to) ||
+                !Number.isFinite(Date.parse(query.from)) ||
+                !Number.isFinite(Date.parse(query.to)) ||
+                Date.parse(query.from) >= Date.parse(query.to)) {
+                return res.status(400).json({
+                    error: 'Custom range requires valid from and to timestamps, with from before to'
+                });
+            }
+
+            from = query.from;
+            to = query.to;
+        } else if (query.from !== undefined || query.to !== undefined) {
+            return res.status(400).json({
+                error: 'from and to are only supported with range=custom'
+            });
         }
 
         const limit = query.limit === undefined ? 20 : Number(query.limit);
@@ -381,9 +451,12 @@ const getAlertHistory = async (req, res) => {
             });
         }
 
-        const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor);
+        const cursor = query.cursor === undefined
+            ? null
+            : decodeCursor(query.cursor);
 
-        if (query.cursor !== undefined && !cursor) {
+        if (query.cursor !== undefined &&
+            (!cursor || cursor.sort !== sort)) {
             return res.status(400).json({ error: 'A valid cursor is required' });
         }
 
@@ -392,14 +465,21 @@ const getAlertHistory = async (req, res) => {
             metric: query.metric ?? null,
             status: query.status ?? null,
             severity: query.severity ?? null,
+            kind: query.kind ?? null,
+            rule,
+            acknowledgement: query.acknowledgement ?? null,
+            range,
+            from,
+            to,
+            sort,
             limit,
             cursor
         });
 
         return res.json(result);
     } catch (err) {
-        // A well-formed cursor can still name an impossible date.
-        if (req.query.cursor !== undefined && ['22007', '22008'].includes(err.code)) {
+        if (req.query.cursor !== undefined &&
+            ['22007', '22008', 'INVALID_CURSOR'].includes(err.code)) {
             return res.status(400).json({ error: 'A valid cursor is required' });
         }
 
@@ -696,6 +776,42 @@ const postAcknowledgeAlert = async (req, res) => {
         res.status(500).json({ error: 'Failed to acknowledge alert' });
     }
 };
+const postBulkAcknowledgeAlerts = async (req, res) => {
+    try {
+        const ids = req.body?.ids;
+
+        if (
+            !Array.isArray(ids) ||
+            ids.length < 1 ||
+            ids.length > 20 ||
+            ids.some((id) =>
+                !Number.isSafeInteger(id) ||
+                id < 1 ||
+                id > 2147483647
+            ) ||
+            new Set(ids).size !== ids.length
+        ) {
+            return res.status(400).json({
+                error: 'Provide 1 to 20 unique valid alert IDs'
+            });
+        }
+
+        const acknowledged = await acknowledgeAlerts(ids, req.user.id);
+
+        return res.json({
+            message: 'Bulk acknowledgement completed',
+            requestedCount: ids.length,
+            acknowledgedCount: acknowledged.length,
+            skippedCount: ids.length - acknowledged.length,
+            alerts: acknowledged
+        });
+    } catch (err) {
+        console.error('Failed to bulk acknowledge alerts:', err);
+        return res.status(500).json({
+            error: 'Failed to acknowledge alerts'
+        });
+    }
+};
 const getAlertHistoryVersion = async (req, res) => {
     try {
         return res.json({ version: await fetchAlertHistoryVersion(req.user.id) });
@@ -726,4 +842,4 @@ const getAlertEvents = async (req, res) => {
     }
 };
 
-module.exports = { getAlertHistory, getAlertHistoryVersion, getAlertEvents, getAlertHistoryFilters, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert };
+module.exports = { getAlertHistory, getAlertHistoryVersion, getAlertEvents, getAlertHistoryFilters, getAlerts, getRules, postRule, postRulePreview, putRule, deleteRuleController, postAcknowledgeAlert, postBulkAcknowledgeAlerts };
