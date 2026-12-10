@@ -137,6 +137,8 @@ delivers the messages every minute:
 
 ## Alert History
 
+
+This section is an overview. The full reference (filters, links, export, retention) is in [alert-history.md](alert-history.md).
 `GET /api/alerts/history` returns one page of alerts, newest first (`limit` 1
 to 100, default 20), filtered by `host_id`, `metric`, `status` (`active` or
 `resolved`) and `severity` (`warning`, `critical` or `info`). It also returns
@@ -209,7 +211,7 @@ row: their alert is simply resolved.
 
 | Request                             | Body                            | Notes                         |
 |-------------------------------------|---------------------------------|-------------------------------|
-| `POST /api/alerts/:id/acknowledge`  | `{ "note": "..." }` (optional)  | Keeps an earlier acknowledgement and its note |
+| `POST /api/alerts/:id/acknowledge`  | `{ "note": "..." }` (optional)  | Open alerts only (`409` if resolved); keeps an earlier acknowledgement and its note |
 | `POST /api/alerts/acknowledge/bulk` | `{ "ids": [1, 2], "note": "" }` | 1 to 20 ids; skips resolved and acknowledged alerts |
 | `POST /api/alerts/acknowledge/undo` | `{ "ids": [1] }`                | Only your own acknowledgements |
 
