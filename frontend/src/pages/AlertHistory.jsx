@@ -629,9 +629,13 @@ export default function AlertHistory() {
 
   const firstLoad = loading && alerts.length === 0 && !error;
   const newCount = pending.view === viewKey ? pending.count : 0;
-  const announcement = lastUpdated
-    ? `${total} matching alerts. ${counts.active} active, ${counts.resolved} resolved.`
-    : "";
+  // The card numbers ignore status and severity, so they are only announced
+  // when neither is set and they describe the same alerts as the total.
+  const breakdown =
+    filters.status || filters.severity
+      ? ""
+      : ` ${counts.active} active, ${counts.resolved} resolved.`;
+  const announcement = lastUpdated ? `${total} matching alerts.${breakdown}` : "";
   return (
     <div className="text-white">
       <h1 className="text-3xl font-bold mb-1">Alert History</h1>

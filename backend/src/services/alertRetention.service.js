@@ -70,7 +70,10 @@ async function cleanupAlerts({
              WHERE id IN (
                  SELECT a.id
                  FROM alerts a
-                 WHERE a.timestamp < NOW() - make_interval(days => $1)
+                 -- Age counts from when the alert was resolved. Alerts without
+                 -- a resolved_at fall back to when they were triggered.
+                 WHERE COALESCE(a.resolved_at, a.timestamp)
+                           < NOW() - make_interval(days => $1)
                    AND NOT ${OPEN_ALERT}
                  ORDER BY a.id
                  LIMIT $2

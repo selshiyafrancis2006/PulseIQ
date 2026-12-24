@@ -97,12 +97,25 @@ describe('alert retention', () => {
         await addAlert(hostId, 200, {
             metric_name: 'apm_p95_ms',
             rule_id: ruleId,
-            resolved_at: new Date().toISOString()
+            resolved_at: new Date(Date.now() - 100 * 86400000).toISOString()
         });
 
         await cleanupAlerts({ alertRetentionDays: 90 });
 
         expect(await remaining()).toEqual([open]);
+    });
+
+    test('counts the retention period from resolved_at, not the trigger time', async () => {
+        const { hostId } = await createHost();
+        const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+
+        const resolvedYesterday = await addAlert(hostId, 100, { resolved_at: daysAgo(1) });
+        await addAlert(hostId, 200, { resolved_at: daysAgo(100) });
+
+        const result = await cleanupAlerts({ alertRetentionDays: 90 });
+
+        expect(result.alertsDeleted).toBe(1);
+        expect(await remaining()).toEqual([resolvedYesterday]);
     });
 
     test('deletes in batches until nothing old is left', async () => {

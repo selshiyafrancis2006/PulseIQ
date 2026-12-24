@@ -22,8 +22,8 @@
         ))}
       </div>
       <p className="mt-2 text-xs text-gray-400">
-        Total = Active + Resolved, and also Critical + Warnings + Info. The status and
-        severity filters do not change these numbers.
+        Total = Active + Resolved, and also Critical + Warnings + Info. These numbers
+        follow every filter except status and severity.
       </p>
     </div>
   );

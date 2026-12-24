@@ -65,7 +65,10 @@ const createRule = async (user, rule) => {
 // Moves every alert of a host, and its events, past the retention period.
 const age = (hostId, days = 100) =>
     pool.query(
-        `UPDATE alerts SET timestamp = NOW() - make_interval(days => $2)
+        `UPDATE alerts
+         SET timestamp = NOW() - make_interval(days => $2),
+             resolved_at = CASE WHEN resolved_at IS NOT NULL
+                 THEN NOW() - make_interval(days => $2) END
          WHERE host_id = $1`,
         [hostId, days]
     );

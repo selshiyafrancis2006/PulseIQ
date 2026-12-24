@@ -48,8 +48,9 @@ export default function AlertFilters({
   hasActiveFilters = false
 }) {
   // Keep typing local and update the URL only after a 300 ms pause.
-  const [searchText, setSearchText] = useState(filters.search || '')
-  const pushedSearch = useRef(filters.search || '')
+  // `url` is the last URL value seen; `pushed` is the last one typed here.
+  const urlSearch = filters.search || ''
+  const [search, setSearch] = useState({ text: urlSearch, url: urlSearch, pushed: urlSearch })
   const setFilterRef = useRef(setFilter)
 
   useEffect(() => {
@@ -57,27 +58,27 @@ export default function AlertFilters({
   })
 
   // Reflect URL changes, including browser Back/Forward and Clear filters.
+  // Adjusted during render so no extra effect pass is needed.
+  if (urlSearch !== search.url) {
+    setSearch({
+      text: urlSearch === search.pushed ? search.text : urlSearch,
+      url: urlSearch,
+      pushed: urlSearch
+    })
+  }
+
   useEffect(() => {
-    const fromUrl = filters.search || ''
+    const next = search.text.trim()
 
-    if (fromUrl !== pushedSearch.current) {
-      pushedSearch.current = fromUrl
-      setSearchText(fromUrl)
-    }
-  }, [filters.search])
-
-  useEffect(() => {
-    const next = searchText.trim()
-
-    if (next === pushedSearch.current) return undefined
+    if (next === search.pushed) return undefined
 
     const timer = setTimeout(() => {
-      pushedSearch.current = next
+      setSearch((current) => ({ ...current, pushed: next }))
       setFilterRef.current('search', next)
     }, 300)
 
     return () => clearTimeout(timer)
-  }, [searchText])
+  }, [search.text, search.pushed])
 
   return (
     <div className="mb-6 space-y-3">
@@ -111,9 +112,12 @@ export default function AlertFilters({
           type="search"
           aria-label="Search alerts"
           placeholder="Search host, metric, route, process or note"
-          value={searchText}
+          value={search.text}
           maxLength={100}
-          onChange={(event) => setSearchText(event.target.value)}
+          onChange={(event) => {
+            const text = event.target.value
+            setSearch((current) => ({ ...current, text }))
+          }}
           className={`${selectClass} min-w-[16rem]`}
         />
         <select

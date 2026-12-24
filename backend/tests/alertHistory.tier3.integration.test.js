@@ -362,7 +362,7 @@ describe('text search', () => {
         expect((await search(user, 'cpuXusage')).body.total).toBe(0);
     });
 
-    test('narrows the list and total but not the summary counts', async () => {
+    test('narrows the list, total and summary counts', async () => {
         const { user, web, db } = await twoHosts();
 
         await addAlert(web);
@@ -371,7 +371,7 @@ describe('text search', () => {
         const response = await search(user, 'web');
 
         expect(response.body.total).toBe(1);
-        expect(response.body.counts.total).toBe(2);
+        expect(response.body.counts.total).toBe(1);
     });
 
     test('never matches another user’s alerts', async () => {

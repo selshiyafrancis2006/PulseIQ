@@ -129,7 +129,6 @@ const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
 
 // Builds the conditions for one history request. Only the filters in use are
 // added, and each is written so an index can serve it.
-// Builds history filters while preserving host/metric-only summary counts.
 function historyConditions(userId, {
     hostId, metric, status, severity, kind, rule, acknowledgement, search = null
 }) {
@@ -140,11 +139,6 @@ function historyConditions(userId, {
 
     if (hostId !== null) hosts.push(`h.id = ${param(hostId)}`);
     if (metric !== null) alerts.push(`a.metric_name = ${param(metric)}`);
-
-    const base = {
-        where: [...hosts, ...alerts].join(' AND '),
-        params: [...params]
-    };
 
     if (status === 'active') alerts.push('a.resolved_at IS NULL');
     if (status === 'resolved') alerts.push('a.resolved_at IS NOT NULL');
@@ -201,8 +195,6 @@ function historyConditions(userId, {
         alerts.push('a.acknowledged_at IS NULL');
     }
 
-    // Text search narrows the list and total, but not the summary cards.
-    // `base` was captured before this condition is added.
     if (search !== null) {
         const text = param(`%${escapeLike(search)}%`);
         // Metric names use underscores; allow "cpu usage" to find "cpu_usage".
@@ -218,7 +210,7 @@ function historyConditions(userId, {
         )`);
     }
 
-    return { params, param, hosts, alerts, base };
+    return { params, param, hosts, alerts };
 }
 
 // A short token that changes when any of the user's alerts is triggered,
@@ -245,7 +237,7 @@ async function fetchAlertHistoryVersion(userId) {
     return result.rows[0].version;
 }
 
-// Adds the time range. It narrows the list and total, not the summary cards.
+// Adds the time range.
 function addRangeConditions(alerts, param, { range, from, to }) {
     if (range === '1h') alerts.push("a.timestamp >= NOW() - INTERVAL '1 hour'");
     if (range === '24h') alerts.push("a.timestamp >= NOW() - INTERVAL '24 hours'");
@@ -321,12 +313,21 @@ async function fetchAlertHistory(userId, filters = {}) {
         cursor = null
     } = filters;
 
-    const { params, param, hosts, alerts, base } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement, search });
+    const { params, param, hosts, alerts } = historyConditions(userId, { hostId, metric, status, severity, kind, rule, acknowledgement, search });
 
     addRangeConditions(alerts, param, { range, from, to });
 
     const filteredWhere = [...hosts, ...alerts].join(' AND ');
     const filteredParams = [...params];
+
+    // The summary cards break the results down by status and severity, so
+    // they follow every filter except those two.
+    const summary = historyConditions(userId, {
+        hostId, metric, status: null, severity: null,
+        kind, rule, acknowledgement, search
+    });
+
+    addRangeConditions(summary.alerts, summary.param, { range, from, to });
 
     if (cursor) {
         if (cursor.sort !== sort) {
@@ -424,8 +425,8 @@ async function fetchAlertHistory(userId, filters = {}) {
                 COUNT(*) FILTER (WHERE a.severity = 'info')::int AS info
             FROM alerts a
             JOIN hosts h ON h.id = a.host_id
-            WHERE ${base.where}
-        `, base.params)
+            WHERE ${[...summary.hosts, ...summary.alerts].join(' AND ')}
+        `, summary.params)
     ]);
 
     const rows = pageResult.rows.slice(0, limit);

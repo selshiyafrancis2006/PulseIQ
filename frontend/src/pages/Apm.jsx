@@ -66,16 +66,25 @@ export default function Apm() {
     if (linkedHost && linkedHost.id !== selectedHostId) {
       setSelectedHostId(linkedHost.id)
     }
+  }, [hosts, searchParams, selectedHostId, setSelectedHostId])
 
+  // The linked service is chosen once, during render, when the hosts arrive.
+  const [serviceLinkApplied, setServiceLinkApplied] = useState(false)
+
+  if (!serviceLinkApplied && hosts.length > 0) {
+    setServiceLinkApplied(true)
+
+    const requestedHost = searchParams.get('host')
+    const requestedService = searchParams.get('service')
     const targetHostId = requestedHost
-      ? linkedHost?.id
+      ? hosts.find((host) => /^\d+$/.test(requestedHost) && Number(host.id) === Number(requestedHost))?.id
       : selectedHostId ?? hosts[0]?.id
 
-    const requestedService = searchParams.get('service')
     if (targetHostId && requestedService) {
       setServiceChoice({ hostId: targetHostId, service: requestedService })
     }
-  }, [hosts, searchParams, selectedHostId, setSelectedHostId])
+  }
+
   // Services seen on this host in the range (for the selector and the
   // Services table). Tagged like `data` so a slow answer for another host or
   // range is ignored.

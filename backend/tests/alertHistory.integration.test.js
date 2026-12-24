@@ -393,6 +393,32 @@ describe('GET /api/alerts/history', () => {
         expect(onlyDb.body.counts).toEqual({ total: 1, active: 1, resolved: 0, warning: 1, critical: 0, info: 0 });
     });
 
+    test('summary counts follow the time range, kind and acknowledgement filters', async () => {
+        const user = await createUser();
+        const web = await registerHost(user, 'web');
+
+        const recent = await addAlert(web, { severity: 'Critical' });
+        const old = await addAlert(web, { severity: 'Warning' });
+
+        await pool.query(
+            "UPDATE alerts SET timestamp = NOW() - INTERVAL '2 days' WHERE id = $1",
+            [old]
+        );
+        await pool.query(
+            'UPDATE alerts SET timestamp = NOW(), acknowledged_at = NOW() WHERE id = $1',
+            [recent]
+        );
+
+        const countFor = async (query) =>
+            (await history(user, query)).body.counts.total;
+
+        expect(await countFor('?range=1h')).toBe(1);
+        expect(await countFor('?kind=apm')).toBe(0);
+        expect(await countFor('?acknowledgement=unacknowledged')).toBe(1);
+        // Status and severity still leave the cards alone.
+        expect(await countFor('?range=all&severity=critical')).toBe(2);
+    });
+
     test('folds host recovery into the offline alert', async () => {
         const user = await createUser();
         const web = await registerHost(user, 'web');

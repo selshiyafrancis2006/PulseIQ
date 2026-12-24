@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import AlertRuleCard from '../components/alertRules/AlertRuleCard';
@@ -26,7 +26,7 @@ import {
 
 export default function AlertRules() {
   const [searchParams] = useSearchParams();
-  const deepLinkAppliedRef = useRef(false);
+  const [deepLinkApplied, setDeepLinkApplied] = useState(false);
   const [alertRules, setAlertRules] = useState([]);
   const [processRules, setProcessRules] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -89,11 +89,8 @@ export default function AlertRules() {
   }, []);
 
   // Open a rule from a typed Alert History URL once both rule lists load.
-  useEffect(() => {
-    if (loading || deepLinkAppliedRef.current) return;
-
-    deepLinkAppliedRef.current = true;
-
+  // Done during render, once, so the form does not need a second effect pass.
+  const applyRuleDeepLink = () => {
     const token = searchParams.get('rule') || '';
     const match = /^(alert|process):([1-9]\d*)$/.exec(token);
     if (!match) return;
@@ -122,7 +119,12 @@ export default function AlertRules() {
       setEditingProcessRuleId(null);
       setEditingRuleId(linkedRule.id);
     }
-  }, [loading, alertRules, processRules, searchParams]);
+  };
+
+  if (!loading && !deepLinkApplied) {
+    setDeepLinkApplied(true);
+    applyRuleDeepLink();
+  }
   const handleCreateRule = async (payload) => {
     const created = await createAlertRule(payload);
     setAlertRules((prev) => [...prev, created]);
