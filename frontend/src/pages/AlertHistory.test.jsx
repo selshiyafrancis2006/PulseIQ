@@ -18,6 +18,7 @@ const {
   fetchAlertHistory,
   fetchAlertHistoryVersion,
   fetchAlertFilterOptions,
+  fetchAlertDetails,
   unacknowledgeAlerts,
   exportAlertHistory,
 } = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ const {
   fetchAlertHistoryVersion: vi.fn(),
   fetchAlertHistory: vi.fn(),
   fetchAlertFilterOptions: vi.fn(),
+  fetchAlertDetails: vi.fn(),
   unacknowledgeAlerts: vi.fn(),
   exportAlertHistory: vi.fn(),
 }));
@@ -34,6 +36,7 @@ vi.mock('../services/alertHistory.service', () => ({
   fetchAlertHistory,
   fetchAlertFilterOptions,
   fetchAlertHistoryVersion,
+  fetchAlertDetails,
   acknowledgeAlert,
   acknowledgeAlerts,
   unacknowledgeAlerts,
@@ -116,6 +119,14 @@ describe('AlertHistory page', () => {
     mockAlertsResponse();
     mockFilterOptions();
     fetchAlertHistoryVersion.mockResolvedValue('v1');
+    fetchAlertDetails.mockResolvedValue({
+      chart: null,
+      rule: null,
+      rule_source: "current",
+      delivery_tracked: false,
+      deliveries: [],
+      events: [],
+    });
   });
 
   afterEach(() => {
@@ -722,6 +733,135 @@ describe('AlertHistory page', () => {
   });
 
 
+  test('keeps the alert card and open drawer synchronized after unacknowledging', async () => {
+    mockAlertsResponse(
+      alerts.map(alert =>
+        alert.id === 1
+          ? { ...alert, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 }
+          : alert
+      )
+    );
+    unacknowledgeAlerts.mockResolvedValueOnce([1]);
+
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View details of alert 1' })
+    );
+
+    expect(await screen.findByRole('dialog', { name: 'Alert details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unacknowledge alert' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge alert' }));
+
+    await waitFor(() => {
+      expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
+      expect(screen.queryByRole('button', { name: 'Unacknowledge alert' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Acknowledge alert' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Unacknowledge' })).not.toBeInTheDocument();
+  });
+  test('persistently unacknowledges an alert from its card', async () => {
+    mockAlertsResponse(
+      alerts.map(alert =>
+        alert.id === 1
+          ? { ...alert, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 }
+          : alert
+      )
+    );
+    unacknowledgeAlerts.mockResolvedValueOnce([1]);
+
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge' }));
+
+    await waitFor(() => {
+      expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
+      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(4);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Unacknowledge' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+  });
+
+  test('disables the card unacknowledge button while the request is pending', async () => {
+    mockAlertsResponse(
+      alerts.map(alert =>
+        alert.id === 1
+          ? { ...alert, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 }
+          : alert
+      )
+    );
+
+    let resolveRequest;
+    unacknowledgeAlerts.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveRequest = resolve;
+      })
+    );
+
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge' }));
+
+    expect(screen.getByRole('button', { name: 'Unacknowledging...' })).toBeDisabled();
+
+    await act(async () => {
+      resolveRequest([1]);
+    });
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(4);
+    });
+  });
+
+  test('keeps an alert acknowledged when the API returns no reverted IDs', async () => {
+    mockAlertsResponse(
+      alerts.map(alert =>
+        alert.id === 1
+          ? { ...alert, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 }
+          : alert
+      )
+    );
+    unacknowledgeAlerts.mockResolvedValueOnce([]);
+
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This acknowledgement could not be undone.'
+    );
+    expect(screen.getByRole('button', { name: 'Unacknowledge' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 1' })).not.toBeInTheDocument();
+  });
+
+  test('displays an error and keeps the alert acknowledged when unacknowledgement fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockAlertsResponse(
+      alerts.map(alert =>
+        alert.id === 1
+          ? { ...alert, acknowledged_at: '2026-11-01T06:00:00.000Z', acknowledged_by: 42 }
+          : alert
+      )
+    );
+    unacknowledgeAlerts.mockRejectedValueOnce(new Error('Undo request failed'));
+
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Undo request failed');
+    expect(screen.getByRole('button', { name: 'Unacknowledge' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Select alert 1' })).not.toBeInTheDocument();
+  });
   test('allows selection only for active unacknowledged alerts', async () => {
     renderAlertHistory();
     await screen.findByText('CPU USAGE');
@@ -806,6 +946,70 @@ describe('AlertHistory page', () => {
     expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
   });
 
+  test('does not send a banner Undo request while the card unacknowledge request is pending', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    acknowledgeAlert.mockResolvedValueOnce({
+      acknowledged_at: '2026-11-01T06:00:00.000Z',
+    });
+
+    let resolveRequest;
+    unacknowledgeAlerts.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveRequest = resolve;
+      })
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Acknowledge' })[0]);
+    await screen.findByRole('button', { name: 'Unacknowledge' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unacknowledge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(unacknowledgeAlerts).toHaveBeenCalledTimes(1);
+    expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
+
+    resolveRequest([1]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+    });
+  });
+
+  test('disables card unacknowledge while the banner Undo request is pending', async () => {
+    renderAlertHistory();
+    await screen.findByText('CPU USAGE');
+
+    acknowledgeAlert.mockResolvedValueOnce({
+      acknowledged_at: '2026-11-01T06:00:00.000Z',
+    });
+
+    let resolveRequest;
+    unacknowledgeAlerts.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveRequest = resolve;
+      })
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Acknowledge' })[0]);
+    await screen.findByRole('button', { name: 'Undo' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Unacknowledging...' })).toBeDisabled();
+    });
+
+    expect(unacknowledgeAlerts).toHaveBeenCalledTimes(1);
+    expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
+
+    resolveRequest([1]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: 'Select alert 1' })).toBeInTheDocument();
+    });
+  });
   test('exports with the current filters and reports a failure', async () => {
     renderAlertHistory('/alerts/history?severity=critical');
     await screen.findByText('CPU USAGE');
@@ -836,4 +1040,23 @@ describe('AlertHistory page', () => {
     );
     expect(screen.getByRole('searchbox', { name: 'Search alerts' })).toHaveValue('cpu');
   });
-});
+
+  test('replaces browser history while typing in search', async () => {
+    renderAlertHistory();
+
+    const initialHistoryLength = window.history.length;
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search alerts' }), {
+      target: { value: 'cpu' },
+    });
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('?search=cpu');
+    });
+
+    expect(window.history.length).toBe(initialHistoryLength);
+    await waitFor(() => {
+      expect(fetchAlertHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'cpu' })
+      );
+    });
+  });});

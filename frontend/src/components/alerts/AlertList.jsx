@@ -5,6 +5,9 @@ export default function AlertList({
   onAcknowledge,
   acknowledgingIds = [],
   acknowledgementErrors = {},
+  onUnacknowledge,
+  unacknowledgingIds = [],
+  unacknowledgementErrors = {},
   selectedAlertIds = [],
   onSelectAlert,
   onViewDetails,
@@ -18,6 +21,9 @@ export default function AlertList({
           onAcknowledge={onAcknowledge}
           isAcknowledging={acknowledgingIds.includes(alert.id)}
           acknowledgementError={acknowledgementErrors[alert.id]}
+          onUnacknowledge={onUnacknowledge}
+          isUnacknowledging={unacknowledgingIds.includes(alert.id)}
+          unacknowledgementError={unacknowledgementErrors[alert.id]}
           selectable
           selected={selectedAlertIds.includes(alert.id)}
           onSelect={onSelectAlert}

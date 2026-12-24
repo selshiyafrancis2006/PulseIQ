@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render as rtlRender, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import AlertCard from './AlertCard'
+
+const render = (ui) => rtlRender(ui, { wrapper: MemoryRouter })
 
 describe('AlertCard deep links', () => {
   it('links the host name to its detail page', () => {

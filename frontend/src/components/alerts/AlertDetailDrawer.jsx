@@ -97,11 +97,11 @@ function Deliveries({ deliveries, tracked }) {
           <span className={`font-semibold ${STATUS_COLORS[delivery.status] || ""}`}>
             {delivery.status}
           </span>
-          {" · "}
+          {" Â· "}
           {String(delivery.type || "notification").replace(/_/g, " ").toLowerCase()}
-          {" · "}
+          {" Â· "}
           {formatTime(delivery.finished_at || delivery.created_at)}
-          {delivery.attempts > 1 && ` · ${delivery.attempts} attempts`}
+          {delivery.attempts > 1 && ` Â· ${delivery.attempts} attempts`}
           {delivery.last_error && (
             <p className="break-words text-gray-400">{delivery.last_error}</p>
           )}
@@ -111,24 +111,68 @@ function Deliveries({ deliveries, tracked }) {
   );
 }
 
-export default function AlertDetailDrawer({ alert, onClose }) {
+export default function AlertDetailDrawer({
+  alert,
+  onClose,
+  onAcknowledge,
+  isAcknowledging = false,
+  acknowledgementError = "",
+  onUnacknowledge,
+  isUnacknowledging = false,
+  unacknowledgementError = "",
+}) {
   const [result, setResult] = useState({ id: null, data: null, error: "" });
   const [attempt, setAttempt] = useState(0);
   const closeButton = useRef(null);
+  const dialogRef = useRef(null);
   const closeRef = useRef(onClose);
 
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
 
-  // Focus moves into the drawer, and goes back where it was on close.
+  // Keep keyboard focus inside the drawer and restore it when the drawer closes.
   useEffect(() => {
     const previous = document.activeElement;
     closeButton.current?.focus();
 
     const onKeyDown = (event) => {
-      if (event.key === "Escape") closeRef.current();
+      if (event.key === "Escape") {
+        closeRef.current();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const focusable = dialogRef.current?.querySelectorAll(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      const elements = Array.from(focusable || []).filter(
+        (element) => element.getAttribute("aria-hidden") !== "true"
+      );
+
+      if (elements.length === 0) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      const active = document.activeElement;
+
+      if (!dialogRef.current?.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && (active === first || active === dialogRef.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     document.addEventListener("keydown", onKeyDown);
 
     return () => {
@@ -155,7 +199,9 @@ export default function AlertDetailDrawer({ alert, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-label="Alert details"
         onClick={(event) => event.stopPropagation()}
@@ -165,8 +211,43 @@ export default function AlertDetailDrawer({ alert, onClose }) {
           <div>
             <h2 className="text-xl font-bold">{title}</h2>
             <p className="text-sm text-gray-400">
-              {alert.severity} · {alert.host_name || "Unknown host"} · {formatTime(alert.timestamp)}
+              {alert.severity} Â· {alert.host_name || "Unknown host"} Â· {formatTime(alert.timestamp)}
             </p>
+            {!alert.acknowledged_at && !alert.resolved_at && (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => onAcknowledge?.(alert.id)}
+                  disabled={isAcknowledging}
+                  className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 hover:bg-emerald-950 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isAcknowledging ? "Acknowledging..." : "Acknowledge alert"}
+                </button>
+                {acknowledgementError && (
+                  <p role="alert" className="mt-2 text-sm text-red-400">
+                    {acknowledgementError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {alert.acknowledged_at && (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => onUnacknowledge?.(alert.id)}
+                  disabled={isUnacknowledging}
+                  className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge alert"}
+                </button>
+                {unacknowledgementError && (
+                  <p role="alert" className="mt-2 text-sm text-red-400">
+                    {unacknowledgementError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <button
             ref={closeButton}
@@ -217,7 +298,7 @@ export default function AlertDetailDrawer({ alert, onClose }) {
                   <li key={index}>
                     <span className="font-semibold">{EVENT_LABELS[event.type] || event.type}</span>
                     {event.user_email && ` by ${event.user_email}`}
-                    {" · "}
+                    {" Â· "}
                     {formatTime(event.created_at)}
                     {event.note && <p className="break-words text-gray-400">Note: {event.note}</p>}
                   </li>

@@ -61,7 +61,10 @@ export function formatMemory(mb) {
 }
 
 export function formatRate(kbps) {
-  if (kbps == null) return '—'
+  if (kbps == null || kbps === '') return '—'
+
   const n = Number(kbps)
+  if (!Number.isFinite(n)) return '—'
+
   return n >= 1024 ? `${(n / 1024).toFixed(1)} MB/s` : `${n.toFixed(1)} KB/s`
 }

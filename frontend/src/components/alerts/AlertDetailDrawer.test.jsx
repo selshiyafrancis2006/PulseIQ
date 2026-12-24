@@ -63,4 +63,155 @@ describe("AlertDetailDrawer", () => {
 
     expect(onClose).toHaveBeenCalled();
   });
+  it("acknowledges an unresolved alert from the drawer", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+    const onAcknowledge = vi.fn();
+
+    render(
+      <AlertDetailDrawer
+        alert={alert}
+        onClose={() => {}}
+        onAcknowledge={onAcknowledge}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Acknowledge alert" })
+    );
+
+    expect(onAcknowledge).toHaveBeenCalledWith(7);
+  });
+
+  it("disables the acknowledgement button while acknowledging", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+
+    render(
+      <AlertDetailDrawer
+        alert={alert}
+        onClose={() => {}}
+        onAcknowledge={vi.fn()}
+        isAcknowledging
+      />
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Acknowledging..." })
+    ).toBeDisabled();
+  });
+
+  it("does not show acknowledgement for an already acknowledged alert", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+
+    render(
+      <AlertDetailDrawer
+        alert={{ ...alert, acknowledged_at: "2026-12-10T10:05:00Z" }}
+        onClose={() => {}}
+        onAcknowledge={vi.fn()}
+      />
+    );
+
+    await screen.findByText("Note: checking");
+
+    expect(
+      screen.queryByRole("button", { name: "Acknowledge alert" })
+    ).not.toBeInTheDocument();
+  });
+  it("unacknowledges an acknowledged alert from the drawer", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+    const onUnacknowledge = vi.fn();
+
+    render(
+      <AlertDetailDrawer
+        alert={{ ...alert, acknowledged_at: "2026-12-10T10:05:00Z" }}
+        onClose={() => {}}
+        onUnacknowledge={onUnacknowledge}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unacknowledge alert" })
+    );
+
+    expect(onUnacknowledge).toHaveBeenCalledWith(7);
+  });
+
+  it("disables the unacknowledge button while the request is pending", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+
+    render(
+      <AlertDetailDrawer
+        alert={{ ...alert, acknowledged_at: "2026-12-10T10:05:00Z" }}
+        onClose={() => {}}
+        onUnacknowledge={vi.fn()}
+        isUnacknowledging
+      />
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Unacknowledging..." })
+    ).toBeDisabled();
+  });
+
+  it("displays an unacknowledgement error", async () => {
+    vi.mocked(fetchAlertDetails).mockResolvedValue(details);
+
+    render(
+      <AlertDetailDrawer
+        alert={{ ...alert, acknowledged_at: "2026-12-10T10:05:00Z" }}
+        onClose={() => {}}
+        onUnacknowledge={vi.fn()}
+        unacknowledgementError="Could not undo this acknowledgement."
+      />
+    );
+
+    expect(
+      await screen.findByRole("alert")
+    ).toHaveTextContent("Could not undo this acknowledgement.");
+  });
+
+  it("traps forward Tab from the last control to the first", () => {
+    vi.mocked(fetchAlertDetails).mockReturnValue(new Promise(() => {}));
+    render(<AlertDetailDrawer alert={alert} onClose={() => {}} />);
+
+    const acknowledge = screen.getByRole("button", { name: "Acknowledge alert" });
+    const close = screen.getByRole("button", { name: "Close" });
+
+    close.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+
+    expect(document.activeElement).toBe(acknowledge);
+  });
+
+  it("traps reverse Tab from the first control to the last", () => {
+    vi.mocked(fetchAlertDetails).mockReturnValue(new Promise(() => {}));
+    render(<AlertDetailDrawer alert={alert} onClose={() => {}} />);
+
+    const acknowledge = screen.getByRole("button", { name: "Acknowledge alert" });
+    const close = screen.getByRole("button", { name: "Close" });
+
+    acknowledge.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("restores focus to the previously focused element when unmounted", () => {
+    vi.mocked(fetchAlertDetails).mockReturnValue(new Promise(() => {}));
+
+    const trigger = document.createElement("button");
+    trigger.textContent = "Open alert details";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { unmount } = render(
+      <AlertDetailDrawer alert={alert} onClose={() => {}} />
+    );
+
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+
+    unmount();
+
+    expect(trigger).toHaveFocus();
+    trigger.remove();
+  });
 });

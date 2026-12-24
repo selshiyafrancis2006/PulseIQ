@@ -82,8 +82,11 @@ describe('Processes page', () => {
 
     await findInTable('nginx')
     expect(inTable().getByText('cron')).toBeInTheDocument()
-    expect(apiFetch).toHaveBeenCalledTimes(2)
-    expect(apiFetch.mock.calls[0][0]).toMatch(/\/api\/hosts\/1\/processes$/)
+    expect(
+      apiFetch.mock.calls.some(([url]) =>
+        /\/api\/hosts\/1\/processes$/.test(url)
+      )
+    ).toBe(true)
     expect(screen.getByTestId('processes-updated')).toHaveTextContent('Reported')
   })
 

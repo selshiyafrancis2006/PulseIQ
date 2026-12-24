@@ -121,4 +121,11 @@ describe('formatRate', () => {
   ])('formats rate %s', (value, expected) => {
     expect(formatRate(value)).toBe(expected);
   });
+
+  test.each(['invalid', '', NaN, Infinity])(
+    'returns an em dash for invalid rate %s',
+    value => {
+      expect(formatRate(value)).toBe('\u2014');
+    }
+  );
 });

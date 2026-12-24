@@ -26,9 +26,12 @@ describe('formatMetricValue', () => {
     expect(formatMetricValue('memory_usage', 72.5)).toBe('72.50%')
   })
 
-  test('formats network values using the existing KB/s formatter', () => {
+  test('formats network values with KB/s and MB/s units', () => {
     expect(formatMetricValue('network_in', 12)).toBe('12.0 KB/s')
-    expect(formatMetricValue('network_out', 1024)).toBe('1024.0 KB/s')
+    expect(formatMetricValue('network_out', 1023)).toBe('1023.0 KB/s')
+    expect(formatMetricValue('network_in', 1024)).toBe('1.0 MB/s')
+    expect(formatMetricValue('network_out', 2048)).toBe('2.0 MB/s')
+    expect(formatMetricValue('network_in', 5120)).toBe('5.0 MB/s')
   })
 
   test.each([null, undefined, ''])(

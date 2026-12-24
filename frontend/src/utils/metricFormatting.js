@@ -21,7 +21,9 @@ export function formatMetricValue(metricName, value) {
   }
 
   if (metricName === 'network_in' || metricName === 'network_out') {
-    return `${number.toFixed(1)} KB/s`
+    return number >= 1024
+      ? `${(number / 1024).toFixed(1)} MB/s`
+      : `${number.toFixed(1)} KB/s`
   }
 
   const unit = getMetricUnit(metricName)

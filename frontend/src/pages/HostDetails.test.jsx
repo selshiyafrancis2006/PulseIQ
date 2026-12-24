@@ -42,6 +42,7 @@ const host = {
   disk_usage: 70.1,
   network_in: 512,
   network_out: 2048,
+  load_avg: 1.25,
 };
 
 function response(data, status = 200) {
@@ -103,6 +104,10 @@ describe('HostDetails page', () => {
     expect(screen.getByText('192.168.1.10')).toBeInTheDocument();
     expect(screen.getByText('Windows 11')).toBeInTheDocument();
     expect(screen.getByText('Intel Core i7')).toBeInTheDocument();
+    expect(screen.getByText('45.5%')).toBeInTheDocument();
+    expect(screen.getByText('512.0 KB/s')).toBeInTheDocument();
+    expect(screen.getByText('2.0 MB/s')).toBeInTheDocument();
+    expect(screen.getByText('1.3')).toBeInTheDocument();
     expect(screen.getByText('env:prod')).toBeInTheDocument();
     expect(screen.getByText('region:ap-south')).toBeInTheDocument();
 

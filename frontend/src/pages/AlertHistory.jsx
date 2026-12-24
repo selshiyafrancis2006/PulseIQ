@@ -88,6 +88,9 @@ export default function AlertHistory() {
   const [error, setError] = useState("");
   const [acknowledgingIds, setAcknowledgingIds] = useState([]);
   const [acknowledgementErrors, setAcknowledgementErrors] = useState({});
+  const [unacknowledgingIds, setUnacknowledgingIds] = useState([]);
+  const [unacknowledgementErrors, setUnacknowledgementErrors] = useState({});
+  const unacknowledgingRef = useRef(new Set());
   const [selectedAlertIds, setSelectedAlertIds] = useState([]);
   const [bulkAcknowledging, setBulkAcknowledging] = useState(false);
   const [bulkAcknowledgementResult, setBulkAcknowledgementResult] = useState("");
@@ -412,7 +415,7 @@ export default function AlertHistory() {
       }
 
       return params;
-    });
+    }, { replace: name === 'search' });
   };
 
   const clearFilters = () => {
@@ -494,6 +497,17 @@ export default function AlertHistory() {
             : alert
         )
       );
+      setDetailAlert((current) =>
+        current?.id === alertId
+          ? {
+              ...current,
+              acknowledged_at: data.acknowledged_at,
+              acknowledged_by: data.acknowledged_by,
+              acknowledged_by_email: data.acknowledged_by_email,
+              ack_note: data.ack_note,
+            }
+          : current
+      );
     } catch (err) {
       console.error("Failed to acknowledge alert", err);
       setAcknowledgementErrors((current) => ({
@@ -565,34 +579,102 @@ export default function AlertHistory() {
     }
   };
 
-  const handleUndo = async () => {
-    if (undoing || undoIds.length === 0) return;
+  const handleUnacknowledge = async (alertId) => {
+    if (unacknowledgingRef.current.has(alertId)) return;
 
+    unacknowledgingRef.current.add(alertId);
+    setUnacknowledgingIds((current) => [...current, alertId]);
+    setUnacknowledgementErrors((current) => {
+      const next = { ...current };
+      delete next[alertId];
+      return next;
+    });
+
+    try {
+      const reverted = new Set(await unacknowledgeAlerts([alertId]));
+
+      if (!reverted.has(alertId)) {
+        throw new Error(
+          "This acknowledgement could not be undone. It may belong to another user or may already have changed."
+        );
+      }
+
+      const updateAlert = (alert) => ({
+        ...alert,
+        acknowledged_at: null,
+        acknowledged_by: null,
+        acknowledged_by_email: null,
+        ack_note: null,
+      });
+
+      setAlerts((current) =>
+        current.map((alert) =>
+          reverted.has(alert.id) ? updateAlert(alert) : alert
+        )
+      );
+      setDetailAlert((current) =>
+        current && reverted.has(current.id) ? updateAlert(current) : current
+      );
+      setUndoIds((current) => current.filter((id) => !reverted.has(id)));
+    } catch (err) {
+      console.error("Failed to unacknowledge alert", err);
+      setUnacknowledgementErrors((current) => ({
+        ...current,
+        [alertId]: err.message || "Could not unacknowledge this alert. Please try again.",
+      }));
+    } finally {
+      unacknowledgingRef.current.delete(alertId);
+      setUnacknowledgingIds((current) =>
+        current.filter((id) => id !== alertId)
+      );
+    }
+  };
+
+  const handleUndo = async () => {
+    if (undoing) return;
+
+    const idsToUndo = undoIds.filter(
+      (id) => !unacknowledgingRef.current.has(id)
+    );
+
+    if (idsToUndo.length === 0) return;
+
+    idsToUndo.forEach((id) => unacknowledgingRef.current.add(id));
+    setUnacknowledgingIds((current) => [
+      ...new Set([...current, ...idsToUndo]),
+    ]);
     setUndoing(true);
     setUndoError("");
 
     try {
-      const reverted = new Set(await unacknowledgeAlerts(undoIds));
+      const reverted = new Set(await unacknowledgeAlerts(idsToUndo));
+
+      const updateAlert = (alert) => ({
+        ...alert,
+        acknowledged_at: null,
+        acknowledged_by: null,
+        acknowledged_by_email: null,
+        ack_note: null,
+      });
 
       setAlerts((current) =>
         current.map((alert) =>
-          reverted.has(alert.id)
-            ? {
-                ...alert,
-                acknowledged_at: null,
-                acknowledged_by: null,
-                acknowledged_by_email: null,
-                ack_note: null,
-              }
-            : alert
+          reverted.has(alert.id) ? updateAlert(alert) : alert
         )
       );
-      setUndoIds([]);
-      setBulkAcknowledgementResult("");
+      setDetailAlert((current) =>
+        current && reverted.has(current.id) ? updateAlert(current) : current
+      );
+      setUndoIds((current) => current.filter((id) => !reverted.has(id)));
+      if (reverted.size > 0) setBulkAcknowledgementResult("");
     } catch (err) {
       console.error("Failed to undo acknowledgement", err);
       setUndoError(err.message || "Could not undo the acknowledgement.");
     } finally {
+      idsToUndo.forEach((id) => unacknowledgingRef.current.delete(id));
+      setUnacknowledgingIds((current) =>
+        current.filter((id) => !idsToUndo.includes(id))
+      );
       setUndoing(false);
     }
   };
@@ -794,6 +876,9 @@ export default function AlertHistory() {
             onAcknowledge={handleAcknowledge}
             acknowledgingIds={acknowledgingIds}
             acknowledgementErrors={acknowledgementErrors}
+            onUnacknowledge={handleUnacknowledge}
+            unacknowledgingIds={unacknowledgingIds}
+            unacknowledgementErrors={unacknowledgementErrors}
             selectedAlertIds={selectedAlertIds}
             onSelectAlert={handleSelectAlert}
             onViewDetails={openDetails}
@@ -811,7 +896,16 @@ export default function AlertHistory() {
       />
 
       {detailAlert && (
-        <AlertDetailDrawer alert={detailAlert} onClose={closeDetails} />
+        <AlertDetailDrawer
+          alert={detailAlert}
+          onClose={closeDetails}
+          onAcknowledge={handleAcknowledge}
+          isAcknowledging={acknowledgingIds.includes(detailAlert.id)}
+          acknowledgementError={acknowledgementErrors[detailAlert.id]}
+          onUnacknowledge={handleUnacknowledge}
+          isUnacknowledging={unacknowledgingIds.includes(detailAlert.id)}
+          unacknowledgementError={unacknowledgementErrors[detailAlert.id]}
+        />
       )}
     </div>
   );

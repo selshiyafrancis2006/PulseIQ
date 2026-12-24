@@ -1,4 +1,5 @@
 import { severityConfig } from "../../config/alertSeverity";
+import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 
 function formatAlertDuration(startTimestamp, endTimestamp) {
@@ -57,6 +58,9 @@ export default function AlertCard({
   onAcknowledge,
   isAcknowledging = false,
   acknowledgementError,
+  onUnacknowledge,
+  isUnacknowledging = false,
+  unacknowledgementError,
   selectable = false,
   selected = false,
   onSelect,
@@ -161,12 +165,12 @@ export default function AlertCard({
       <p className="mt-2 text-sm text-gray-400">
         Host:{" "}
         {hostId ? (
-          <a
-            href={`/hosts/${hostId}`}
+          <Link
+            to={`/hosts/${hostId}`}
             className="font-medium text-gray-200 hover:text-emerald-400 underline underline-offset-2"
           >
             {alert.host_name || "Unknown host"}
-          </a>
+          </Link>
         ) : (
           <span className="font-medium text-gray-200">
             {alert.host_name || "Unknown host"}
@@ -176,18 +180,18 @@ export default function AlertCard({
       {ruleId && (
         <p className="mt-1 text-sm text-gray-400">
           Rule:{" "}
-          <a
-            href={`/alerts?rule=${ruleKind}:${ruleId}`}
+          <Link
+            to={`/alerts?rule=${ruleKind}:${ruleId}`}
             className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
           >
             Rule #{ruleId}
-          </a>
+          </Link>
         </p>
       )}
 
       {alert.escalated_at && (
         <p className="mt-1 text-sm text-gray-400">
-          Opened as warning, escalated to critical{" · "}
+          Opened as warning, escalated to critical{" Â· "}
           {new Date(alert.escalated_at).toLocaleString()}
         </p>
       )}
@@ -250,12 +254,12 @@ export default function AlertCard({
                 <p>
                   Process:{" "}
                   {hostId && processPid ? (
-                    <a
-                      href={`/processes?host=${hostId}&pid=${processPid}`}
+                    <Link
+                      to={`/processes?host=${hostId}&pid=${processPid}`}
                       className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
                     >
                       {alert.process_name}
-                    </a>
+                    </Link>
                   ) : (
                     alert.process_name
                   )}
@@ -274,12 +278,12 @@ export default function AlertCard({
                 <p>
                   Service:{" "}
                   {hostId ? (
-                    <a
-                      href={`/apm?host=${hostId}&service=${encodeURIComponent(alert.service_name)}`}
+                    <Link
+                      to={`/apm?host=${hostId}&service=${encodeURIComponent(alert.service_name)}`}
                       className="text-gray-200 hover:text-emerald-400 underline underline-offset-2"
                     >
                       {alert.service_name}
-                    </a>
+                    </Link>
                   ) : (
                     alert.service_name
                   )}
@@ -314,6 +318,12 @@ export default function AlertCard({
         </p>
       )}
 
+      {unacknowledgementError && (
+        <p role="alert" className="mt-3 text-red-400 text-sm">
+          {unacknowledgementError}
+        </p>
+      )}
+
       <div className="mt-4 flex items-center justify-between gap-3">
         {selectable && !alert.acknowledged_at && !alert.resolved_at && (
           <label className="flex items-center gap-2 text-sm text-gray-300">
@@ -328,14 +338,24 @@ export default function AlertCard({
           </label>
         )}
         {alert.acknowledged_at ? (
-          <span className="text-emerald-400 text-sm">
-            Acknowledged
-            {alert.acknowledged_by_email
-              ? ` by ${alert.acknowledged_by_email}`
-              : ""}
-            {" · "}
-            {new Date(alert.acknowledged_at).toLocaleString()}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-emerald-400 text-sm">
+              Acknowledged
+              {alert.acknowledged_by_email
+                ? ` by ${alert.acknowledged_by_email}`
+                : ""}
+              {" Â· "}
+              {new Date(alert.acknowledged_at).toLocaleString()}
+            </span>
+            <button
+              type="button"
+              onClick={() => onUnacknowledge?.(alert.id)}
+              disabled={isUnacknowledging}
+              className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge"}
+            </button>
+          </div>
         ) : (
           <button
             type="button"

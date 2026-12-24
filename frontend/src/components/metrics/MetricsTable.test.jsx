@@ -95,7 +95,7 @@ describe('MetricsTable metric status', () => {
       expect(screen.queryByText('Critical')).not.toBeInTheDocument()
       expect(screen.queryByText('Warning')).not.toBeInTheDocument()
       expect(screen.queryByText('Normal')).not.toBeInTheDocument()
-      expect(screen.getByText('1200.0 KB/s')).toBeInTheDocument()
+      expect(screen.getByText('1.2 MB/s')).toBeInTheDocument()
     }
   )
 })

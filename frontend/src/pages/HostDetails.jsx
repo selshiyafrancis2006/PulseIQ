@@ -55,8 +55,17 @@ function KpiCard({ label, value, online }) {
   );
 }
 
-function percent(value) {
-  return value != null ? `${Number(value).toFixed(1)}%` : '—';
+function formatHostMetric(metric, value) {
+  if (value == null || value === '') return '\u2014'
+
+  const number = Number(value)
+  if (!Number.isFinite(number)) return '\u2014'
+
+  if (metric.unit === '%') return `${number.toFixed(1)}%`
+  if (metric.unit === 'KB/s') return formatRate(number)
+  if (metric.unit) return `${number.toFixed(1)} ${metric.unit}`
+
+  return number.toFixed(1)
 }
 
 export default function HostDetails() {
@@ -469,11 +478,7 @@ export default function HostDetails() {
           <KpiCard
             key={metric.name}
             label={metric.label}
-            value={
-              metric.unit === '%'
-                ? percent(host[metric.name])
-                : formatRate(host[metric.name])
-            }
+            value={formatHostMetric(metric, host[metric.name])}
             online={online}
           />
         ))}

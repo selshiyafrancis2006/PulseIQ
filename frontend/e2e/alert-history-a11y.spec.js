@@ -1,11 +1,9 @@
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 const API = 'http://127.0.0.1:5051';
 
 test('alert history has no WCAG A/AA violations (axe)', async ({ page, request }) => {
-    // Optional dependency: npm install -D @axe-core/playwright
-    const axe = await import('@axe-core/playwright').catch(() => null);
-    test.skip(!axe, '@axe-core/playwright is not installed');
 
     const response = await request.post(`${API}/api/auth/register`, {
         data: {
@@ -39,7 +37,6 @@ test('alert history has no WCAG A/AA violations (axe)', async ({ page, request }
     await expect(page.getByRole('button', { name: /^View details of alert/ }))
         .toBeVisible({ timeout: 30000 });
 
-    const AxeBuilder = axe.default ?? axe.AxeBuilder;
     const results = await new AxeBuilder({ page })
         .include('main')
         .withTags(['wcag2a', 'wcag2aa'])
