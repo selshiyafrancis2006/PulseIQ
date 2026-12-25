@@ -34,6 +34,28 @@ function dispatchEscalation(monitor, stage, downForSeconds, result) {
     });
 }
 
+// Seconds of maintenance for monitor $1 between `since` and now.
+// Overlapping windows are merged so no second is counted twice.
+// `since` is a column name from this file, never user input.
+function maintenanceSecondsSql(since) {
+    return `COALESCE((
+        SELECT SUM(EXTRACT(EPOCH FROM (upper(period) - lower(period))))
+        FROM unnest((
+            SELECT range_agg(tstzrange(
+                GREATEST(w.starts_at, ${since}),
+                LEAST(w.ends_at, NOW())
+            ))
+            FROM maintenance_windows w
+            JOIN monitors m
+              ON m.user_id = w.user_id
+             AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+            WHERE m.id = $1
+              AND w.starts_at < NOW()
+              AND w.ends_at > ${since}
+        )) AS period
+    ), 0)`;
+}
+
 async function processEscalation(monitor, result, isFlapping) {
     if (!monitor.user_id) return;
 
@@ -78,14 +100,19 @@ async function processEscalation(monitor, result, isFlapping) {
     }
 
     // Resume the clock by adding the paused duration to the accumulated total.
+    // Maintenance inside the pause is left out here because it is subtracted
+    // from the whole outage below.
     await db.query(
-        `UPDATE monitor_alert_state
+        `UPDATE monitor_alert_state AS s
          SET escalation_paused_seconds = escalation_paused_seconds +
                  CASE
                      WHEN escalation_paused_at IS NULL THEN 0
                      ELSE GREATEST(
                          0,
-                         FLOOR(EXTRACT(EPOCH FROM (NOW() - escalation_paused_at)))
+                         FLOOR(
+                             EXTRACT(EPOCH FROM (NOW() - escalation_paused_at))
+                             - ${maintenanceSecondsSql('s.escalation_paused_at')}
+                         )
                      )::int
                  END,
              escalation_paused_at = NULL,
@@ -101,10 +128,11 @@ async function processEscalation(monitor, result, isFlapping) {
                     FLOOR(
                         EXTRACT(EPOCH FROM (NOW() - outage_started_at))
                         - escalation_paused_seconds
+                        - ${maintenanceSecondsSql('s.outage_started_at')}
                     )
                 )::int AS active_outage_seconds,
                 escalation_stage
-         FROM monitor_alert_state
+         FROM monitor_alert_state s
          WHERE monitor_id = $1`,
         [monitor.id]
     );

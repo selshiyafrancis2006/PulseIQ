@@ -173,3 +173,24 @@ describe('calculateSlo with custom configuration', () => {
         expect(result.status).toBe('within_budget');
     });
 });
+
+describe('calculateSlo with maintenance windows', () => {
+    const at = minutesAgo =>
+        new Date(Date.UTC(2026, 0, 1, 12) - minutesAgo * 60000);
+
+    test('subtracts overlapping windows once, including for open outages', () => {
+        const result = calculateSlo(
+            [{ type: 'DOWN', created_at: at(120) }],
+            {
+                now: at(0),
+                maintenanceWindows: [
+                    { starts_at: at(110), ends_at: at(50) },
+                    { starts_at: at(80), ends_at: at(20) },
+                    { starts_at: at(600), ends_at: at(500) }
+                ]
+            }
+        );
+
+        expect(result.observed_downtime_minutes).toBe(30);
+    });
+});

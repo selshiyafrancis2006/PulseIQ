@@ -23,12 +23,25 @@ async function checkHostStatus() {
             user_id,
             name,
             last_seen_at,
-            (${statusSql('hosts', 1)}) = 'offline' AS is_offline
+            (${statusSql('hosts', 1)}) = 'offline' AS is_offline,
+            EXISTS (
+                SELECT 1
+                FROM maintenance_windows w
+                WHERE w.user_id = hosts.user_id
+                  AND w.monitor_id IS NULL
+                  AND NOW() >= w.starts_at
+                  AND NOW() < w.ends_at
+            ) AS in_maintenance
         FROM hosts
         WHERE last_seen_at IS NOT NULL
     `, [OFFLINE_THRESHOLD_SECONDS]);
 
     for (const host of result.rows) {
+        // An account-wide window mutes host alerts. Nothing is recorded,
+        // so a host that is still offline when it ends is reported then,
+        // and a recovery seen during the window is reported then too.
+        if (host.in_maintenance) continue;
+
         const lastSeenMs = new Date(host.last_seen_at).getTime();
         const isOffline = host.is_offline;
 

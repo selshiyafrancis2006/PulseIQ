@@ -5,6 +5,41 @@ const ALLOWED_DOWNTIME_MINUTES = Number(
     (WINDOW_MINUTES * (1 - SLO_TARGET_PERCENT / 100)).toFixed(2)
 );
 
+// Maintenance windows as sorted, non-overlapping [start, end] pairs in ms,
+// so that overlapping windows are never subtracted twice.
+function mergePeriods(windows) {
+    const periods = windows
+        .map(window => [
+            new Date(window.starts_at).getTime(),
+            new Date(window.ends_at).getTime()
+        ])
+        .filter(([start, end]) => end > start)
+        .sort((a, b) => a[0] - b[0]);
+
+    const merged = [];
+
+    for (const [start, end] of periods) {
+        const last = merged.at(-1);
+
+        if (last && start <= last[1]) {
+            last[1] = Math.max(last[1], end);
+        } else {
+            merged.push([start, end]);
+        }
+    }
+
+    return merged;
+}
+
+// Length of an outage, not counting any part spent in maintenance.
+function downtimeMs(start, end, maintenance) {
+    return maintenance.reduce(
+        (total, [from, to]) =>
+            total - Math.max(0, Math.min(end, to) - Math.max(start, from)),
+        end - start
+    );
+}
+
 function calculateSlo(events, options = {}) {
     const targetPercent = options.targetPercent ?? SLO_TARGET_PERCENT;
     const windowDays = options.windowDays ?? DEFAULT_WINDOW_DAYS;
@@ -74,6 +109,8 @@ function calculateSlo(events, options = {}) {
         }
     }
 
+    const maintenance = mergePeriods(options.maintenanceWindows ?? []);
+
     let state = previousEvent?.type ?? null;
     let observedDowntimeMs = 0;
     let outageStart = state === 'DOWN' ? windowStart : null;
@@ -83,8 +120,11 @@ function calculateSlo(events, options = {}) {
             state = 'DOWN';
             outageStart = event.created_at;
         } else if (event.type === 'UP' && state === 'DOWN') {
-            observedDowntimeMs +=
-                event.created_at.getTime() - outageStart.getTime();
+            observedDowntimeMs += downtimeMs(
+                outageStart.getTime(),
+                event.created_at.getTime(),
+                maintenance
+            );
             outageStart = null;
             state = 'UP';
         } else {
@@ -93,8 +133,11 @@ function calculateSlo(events, options = {}) {
     }
 
     if (state === 'DOWN' && outageStart) {
-        observedDowntimeMs +=
-            now.getTime() - outageStart.getTime();
+        observedDowntimeMs += downtimeMs(
+            outageStart.getTime(),
+            now.getTime(),
+            maintenance
+        );
     }
 
     const observedDowntimeMinutes = Number(

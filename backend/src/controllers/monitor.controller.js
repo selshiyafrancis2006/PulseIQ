@@ -937,7 +937,19 @@ const selectedRangeCoverageResult = await db.query(
             FALSE
         ) AS has_gap,
 
-                COALESCE(
+        -- No recent check (ignoring maintenance) means the data is stale.
+        COALESCE(
+            EXTRACT(
+                EPOCH FROM (NOW() - MAX(checked_at))
+            ) - (
+                SELECT seconds FROM maintenance_overlap
+            ) > (
+                SELECT interval_seconds * 3 FROM monitor_bounds
+            ),
+            TRUE
+        ) AS is_stale,
+
+        COALESCE(
             (
                 EXTRACT(EPOCH FROM (
                     MIN(checked_at) FILTER (WHERE in_window)
@@ -1284,6 +1296,20 @@ const referenceTime =
 const windowStart =
     eventResult.rows[0]?.window_start ?? referenceTime;
 
+// Downtime inside a maintenance window does not spend the error budget.
+const maintenanceResult = await db.query(
+    `SELECT w.starts_at, w.ends_at
+     FROM maintenance_windows w
+     JOIN monitors m
+       ON m.user_id = w.user_id
+      AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+     WHERE m.id = $1
+       AND m.user_id = $2
+       AND w.ends_at > $3
+       AND w.starts_at < $4`,
+    [Number(id), req.user.id, windowStart, referenceTime]
+);
+
 const sloTargetPercent = Number(slo_target_percent);
 const sloWindowDays = Number(slo_window_days);
 
@@ -1310,7 +1336,8 @@ const slo = monitoringCoverageInsufficient
             targetPercent: sloTargetPercent,
             windowDays: sloWindowDays,
             now: referenceTime,
-            windowStart
+            windowStart,
+            maintenanceWindows: maintenanceResult.rows
         }
     );
 
