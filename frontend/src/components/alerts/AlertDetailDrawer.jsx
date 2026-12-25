@@ -97,11 +97,11 @@ function Deliveries({ deliveries, tracked }) {
           <span className={`font-semibold ${STATUS_COLORS[delivery.status] || ""}`}>
             {delivery.status}
           </span>
-          {" Â· "}
+          {" · "}
           {String(delivery.type || "notification").replace(/_/g, " ").toLowerCase()}
-          {" Â· "}
+          {" · "}
           {formatTime(delivery.finished_at || delivery.created_at)}
-          {delivery.attempts > 1 && ` Â· ${delivery.attempts} attempts`}
+          {delivery.attempts > 1 && ` · ${delivery.attempts} attempts`}
           {delivery.last_error && (
             <p className="break-words text-gray-400">{delivery.last_error}</p>
           )}
@@ -211,7 +211,7 @@ export default function AlertDetailDrawer({
           <div>
             <h2 className="text-xl font-bold">{title}</h2>
             <p className="text-sm text-gray-400">
-              {alert.severity} Â· {alert.host_name || "Unknown host"} Â· {formatTime(alert.timestamp)}
+              {alert.severity} · {alert.host_name || "Unknown host"} · {formatTime(alert.timestamp)}
             </p>
             {!alert.acknowledged_at && !alert.resolved_at && (
               <div className="mt-3">
@@ -231,7 +231,7 @@ export default function AlertDetailDrawer({
               </div>
             )}
 
-            {alert.acknowledged_at && (
+            {alert.acknowledged_at && !alert.resolved_at && (
               <div className="mt-3">
                 <button
                   type="button"
@@ -298,7 +298,7 @@ export default function AlertDetailDrawer({
                   <li key={index}>
                     <span className="font-semibold">{EVENT_LABELS[event.type] || event.type}</span>
                     {event.user_email && ` by ${event.user_email}`}
-                    {" Â· "}
+                    {" · "}
                     {formatTime(event.created_at)}
                     {event.note && <p className="break-words text-gray-400">Note: {event.note}</p>}
                   </li>

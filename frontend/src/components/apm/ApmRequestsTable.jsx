@@ -346,7 +346,7 @@ export default function ApmRequestsTable({
                     ) : trace.route}
                   </td>
                   <td className={`px-5 py-4 font-semibold ${statusColor(trace.status_code)}`}>
-                    {trace.status_code ?? 'â€”'}
+                    {trace.status_code ?? '—'}
                   </td>
                   <td className="px-5 py-4 text-gray-400">{formatMs(trace.duration_ms)}</td>
                 </tr>
@@ -359,7 +359,7 @@ export default function ApmRequestsTable({
       {ready && !data.failed && data.total > 0 && (
         <div className="flex items-center justify-between px-5 py-3 border-t border-[#2a2a2a] text-sm text-gray-400">
           <span>
-            Page {data.page} of {data.total_pages} Â· {data.total.toLocaleString()} requests
+            Page {data.page} of {data.total_pages} · {data.total.toLocaleString()} requests
           </span>
 
           <div className="flex gap-2">

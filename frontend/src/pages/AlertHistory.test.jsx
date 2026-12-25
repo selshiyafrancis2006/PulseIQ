@@ -392,7 +392,7 @@ describe('AlertHistory page', () => {
     expect(await screen.findByText('HOST OFFLINE')).toBeInTheDocument();
     expect(screen.getByText('Host went offline')).toBeInTheDocument();
     expect(
-      screen.getByText('No heartbeat received for more than 30 seconds.')
+      screen.getByText('The host stopped sending heartbeats.')
     ).toBeInTheDocument();
   });
 
@@ -682,7 +682,7 @@ describe('AlertHistory page', () => {
 
     expect(
       screen.getAllByRole('button', { name: 'Acknowledge' })
-    ).toHaveLength(3);
+    ).toHaveLength(2);
   });
 
   test('keeps acknowledgement available and displays an error when the request fails', async () => {
@@ -706,7 +706,7 @@ describe('AlertHistory page', () => {
 
     expect(
       screen.getAllByRole('button', { name: 'Acknowledge' })
-    ).toHaveLength(4);
+    ).toHaveLength(3);
   });
 
   test('shows acknowledged status without an acknowledge button for an already acknowledged alert', async () => {
@@ -729,7 +729,7 @@ describe('AlertHistory page', () => {
     expect(screen.getAllByText(/^Acknowledged/).filter((element) => element.tagName === 'SPAN')).toHaveLength(1);
     expect(
       screen.getAllByRole('button', { name: 'Acknowledge' })
-    ).toHaveLength(3);
+    ).toHaveLength(2);
   });
 
 
@@ -781,7 +781,7 @@ describe('AlertHistory page', () => {
 
     await waitFor(() => {
       expect(unacknowledgeAlerts).toHaveBeenCalledWith([1]);
-      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(4);
+      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(3);
     });
 
     expect(screen.queryByRole('button', { name: 'Unacknowledge' })).not.toBeInTheDocument();
@@ -816,7 +816,7 @@ describe('AlertHistory page', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(4);
+      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(3);
     });
   });
 

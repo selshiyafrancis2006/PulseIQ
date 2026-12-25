@@ -94,7 +94,7 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
       onAdd({
         type: 'metric_chart',
         config: { host_id: Number(hostId), metric },
-        title: `${metricLabel} Â· ${selectedHost?.name || 'Host'}`
+        title: `${metricLabel} · ${selectedHost?.name || 'Host'}`
       })
     } else if (widgetType === 'monitor_status') {
       if (!monitorId) return

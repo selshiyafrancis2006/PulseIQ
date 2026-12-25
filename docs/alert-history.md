@@ -39,7 +39,7 @@ All of them need a JWT.
 | `status` | `active`, `resolved` |
 | `kind` | `threshold`, `no_data`, `apm`, `process`, `host_offline` |
 | `acknowledgement` | `acknowledged`, `unacknowledged` |
-| `search` | Text of at most 100 characters. Case-insensitive partial match against host name, metric, service, route, process name or acknowledgement note. Spaces in metric searches also match underscores (for example, `cpu usage` matches `cpu_usage`). Narrows the list, total and export, but not summary counts. |
+| `search` | Text of at most 100 characters. Case-insensitive partial match against host name, metric, service, route, process name or acknowledgement note. Spaces in metric searches also match underscores (for example, `cpu usage` matches `cpu_usage`). Narrows the list, total, summary counts and export. |
 | `range` | `all` (default), `1h`, `24h`, `7d`, `custom` |
 | `from`, `to` | Required with `range=custom`: ISO timestamps with a time zone |
 | `sort` | `newest` (default), `oldest`, `severity`, `longest_open` |
@@ -54,8 +54,8 @@ they cannot drift apart. An invalid value returns `400`.
 
 Pages use a cursor, not an offset, so alerts raised while you browse do not
 shift a page. A cursor only works with the sort it was issued for. The summary
-`counts` follow the host and metric filters but ignore the status and severity
-filters and text search, so the cards still summarise the whole selection.
+`counts` follow every filter except status and severity, which the cards break
+down.
 
 `host_recovered` rows are never listed. A host coming back shows on the
 `host_offline` alert as its `resolved_at` and a `resolve` event.
@@ -133,8 +133,7 @@ filters and sort. The columns are `id`, `triggered_at`, `resolved_at`, `status`,
 
 ## Retention
 
-Resolved alerts, and their timelines, are deleted after `ALERT_RETENTION_DAYS`
-(default 90; `0` keeps them forever). Open alerts are never deleted, whatever
+Resolved alerts, and their timelines, are deleted after `ALERT_RETENTION_DAYS` days from resolution (default 90; `0` keeps them forever). Open alerts are never deleted, whatever
 their age. Notification records that are `sent`, `failed` or `suppressed` are
 deleted after `ALERT_OUTBOX_RETENTION_DAYS` (default 14); `pending` ones never
 are. The cleanup runs daily with the other retention jobs. Deleting a host

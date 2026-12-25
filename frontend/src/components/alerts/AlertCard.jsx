@@ -1,6 +1,7 @@
 import { severityConfig } from "../../config/alertSeverity";
 import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { formatMetricValue } from "../../utils/metricFormatting";
 
 function formatAlertDuration(startTimestamp, endTimestamp) {
   const start = Date.parse(startTimestamp);
@@ -110,6 +111,12 @@ export default function AlertCard({
     PROCESS_LABELS[metricName] ||
     metricName.replace(/_/g, " ").toUpperCase();
 
+  const formatValue = (value) => {
+    if (isApmAlert) return `${value}${apmUnit}`;
+    if (isProcessAlert) return `${value}${processUnit}`;
+    return formatMetricValue(metricName, value);
+  };
+
   const status = alert.resolved_at ? "Resolved" : "Triggered";
   const isNoData = alert.kind === "no_data";
   const statusColor = alert.resolved_at ? "text-emerald-400" : severity.text;
@@ -191,7 +198,7 @@ export default function AlertCard({
 
       {alert.escalated_at && (
         <p className="mt-1 text-sm text-gray-400">
-          Opened as warning, escalated to critical{" Â· "}
+          Opened as warning, escalated to critical{" · "}
           {new Date(alert.escalated_at).toLocaleString()}
         </p>
       )}
@@ -202,7 +209,7 @@ export default function AlertCard({
             Host went offline
           </p>
           <p className="text-gray-400 text-sm mt-1">
-            No heartbeat received for more than 30 seconds.
+            The host stopped sending heartbeats.
           </p>
           <p className={`font-semibold text-sm mt-2 ${statusColor}`}>
             {alert.resolved_at
@@ -229,14 +236,14 @@ export default function AlertCard({
             <div className="bg-[#151515] p-3 rounded-lg">
               <p className="text-gray-400 text-xs">Current Value</p>
               <p className="text-xl font-bold">
-                {alert.current_value}{isApmAlert ? apmUnit : isProcessAlert ? processUnit : ""}
+                {formatValue(alert.current_value)}
               </p>
             </div>
 
             <div className="bg-[#151515] p-3 rounded-lg">
               <p className="text-gray-400 text-xs">Threshold</p>
               <p className="text-xl font-bold">
-                {alert.threshold_value}{isApmAlert ? apmUnit : isProcessAlert ? processUnit : ""}
+                {formatValue(alert.threshold_value)}
               </p>
             </div>
 
@@ -344,19 +351,21 @@ export default function AlertCard({
               {alert.acknowledged_by_email
                 ? ` by ${alert.acknowledged_by_email}`
                 : ""}
-              {" Â· "}
+              {" · "}
               {new Date(alert.acknowledged_at).toLocaleString()}
             </span>
-            <button
-              type="button"
-              onClick={() => onUnacknowledge?.(alert.id)}
-              disabled={isUnacknowledging}
-              className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge"}
-            </button>
+            {!alert.resolved_at && (
+              <button
+                type="button"
+                onClick={() => onUnacknowledge?.(alert.id)}
+                disabled={isUnacknowledging}
+                className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge"}
+              </button>
+            )}
           </div>
-        ) : (
+        ) : !alert.resolved_at && (
           <button
             type="button"
             onClick={() => onAcknowledge?.(alert.id)}

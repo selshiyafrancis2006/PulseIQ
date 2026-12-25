@@ -472,12 +472,14 @@ async function fetchAlertFilterOptions(userId) {
                     'alert:' || ar.id::text AS value,
                     concat_ws(
                         ' · ',
+                        COALESCE(h.name, 'All hosts'),
                         NULLIF(ar.service_name, ''),
                         NULLIF(ar.route, ''),
                         ar.metric_name,
                         ar.operator || ' ' || ar.threshold::text
                     ) AS label
                 FROM alert_rules ar
+                LEFT JOIN hosts h ON h.id = ar.host_id AND h.user_id = $1
                 WHERE ar.user_id = $1
                 ORDER BY label ASC, ar.id ASC
             `, [userId]),
