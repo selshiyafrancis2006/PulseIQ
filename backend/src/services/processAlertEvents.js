@@ -21,6 +21,10 @@ function buildProcessAlertEvent(change, hostName) {
     const subject = `${change.processName} (PID ${change.pid})`;
     let message = `${subject} exceeded its ${change.metricName} threshold on ${hostName}`;
 
+    if (change.delayed) {
+        message += ' (it started during a maintenance window)';
+    }
+
     if (recovered) {
         message = change.reason === 'exited'
             ? `${subject} exited on ${hostName}; its alert is resolved`

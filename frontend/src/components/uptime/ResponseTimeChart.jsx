@@ -2,15 +2,18 @@
 import {
   LineChart,
   Line,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
-  XAxis
+  XAxis,
+  YAxis
 } from 'recharts';
+import { maintenanceRanges } from '../../utils/maintenance';
 
 function ResponseTimeChart({ data }) {
 const chartData = data
     .map((item) => ({
-      time: item.checked_at,
+      time: new Date(item.checked_at).getTime(),
       value: item.response_time_ms == null
         ? null
         : Number(item.response_time_ms),
@@ -20,7 +23,23 @@ const chartData = data
     <div className="w-32 h-10">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData}>
-          <XAxis dataKey="time" hide />
+          <XAxis
+            dataKey="time"
+            type="number"
+            domain={['dataMin', 'dataMax']}
+            hide
+          />
+          <YAxis hide />
+
+          {maintenanceRanges(data).map((range) => (
+            <ReferenceArea
+              key={range.x1}
+              x1={range.x1}
+              x2={range.x2}
+              fill="#38bdf8"
+              fillOpacity={0.2}
+            />
+          ))}
 
           <Tooltip
             formatter={(value) =>

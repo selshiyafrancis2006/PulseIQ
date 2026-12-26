@@ -632,8 +632,18 @@ const getMonitorStatus = async (req, res) => {
                 mr.status_code,
                 mr.certificate_expires_at,
                 mr.certificate_days_remaining,
-                mr.checked_at
+                mr.checked_at,
+                (mw.ends_at IS NOT NULL) AS in_maintenance,
+                mw.ends_at AS maintenance_ends_at
             FROM monitors m
+            LEFT JOIN LATERAL (
+                SELECT MAX(w.ends_at) AS ends_at
+                FROM maintenance_windows w
+                WHERE w.user_id = m.user_id
+                  AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+                  AND NOW() >= w.starts_at
+                  AND NOW() < w.ends_at
+            ) mw ON TRUE
             LEFT JOIN LATERAL (
                 SELECT
                     status,
@@ -689,8 +699,14 @@ if (!Object.hasOwn(windows, range)) {
     });
 }
         const result = await db.query(
-            `WITH ranked_results AS (
+            `WITH bucketed_results AS (
     SELECT
+        mr.id,
+        FLOOR(
+            EXTRACT(EPOCH FROM (NOW() - mr.checked_at))
+            / ($3 * 3600.0 / 200)
+        ) AS bucket,
+        mr.in_maintenance,
         mr.status,
         mr.response_time_ms,
         mr.status_code,
@@ -703,23 +719,35 @@ if (!Object.hasOwn(windows, range)) {
         mr.error_message,
         mr.certificate_expires_at,
         mr.certificate_days_remaining,
-        mr.checked_at,
-        ROW_NUMBER() OVER (
-            PARTITION BY FLOOR(
-                EXTRACT(EPOCH FROM (NOW() - mr.checked_at))
-                / ($3 * 3600.0 / 200)
-            )
-            ORDER BY
-                CASE WHEN mr.status = 'DOWN' THEN 0 ELSE 1 END,
-                mr.checked_at DESC
-        ) AS bucket_rank
+        mr.checked_at
     FROM monitor_results mr
     JOIN monitors m ON mr.monitor_id = m.id
     WHERE mr.monitor_id = $1
       AND m.user_id = $2
       AND mr.checked_at >= NOW() - ($3 * INTERVAL '1 hour')
+),
+ranked_results AS (
+    SELECT
+        b.*,
+        -- TRUE when any check in the bucket ran during maintenance, so a
+        -- short window is not lost by sampling.
+        BOOL_OR(b.in_maintenance) OVER (PARTITION BY b.bucket)
+            AS had_maintenance,
+        -- One sample per bucket. A real check beats a maintenance check, so
+        -- planned downtime is not drawn as an outage.
+        ROW_NUMBER() OVER (
+            PARTITION BY b.bucket
+            ORDER BY
+                b.in_maintenance,
+                CASE WHEN b.status = 'DOWN' THEN 0 ELSE 1 END,
+                b.checked_at DESC,
+                b.id DESC
+        ) AS bucket_rank
+    FROM bucketed_results b
 )
 SELECT
+    in_maintenance,
+    had_maintenance,
     status,
     response_time_ms,
     status_code,

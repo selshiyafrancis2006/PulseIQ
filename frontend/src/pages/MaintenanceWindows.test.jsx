@@ -31,14 +31,28 @@ function reply(data, ok = true) {
 }
 
 // Routes apiFetch calls by URL and method, like a tiny fake server.
-function mockApi({ windows = [], createResult, endResult, deleteResult } = {}) {
+function mockApi({ windows = [], total, createResult, endResult, deleteResult } = {}) {
   apiFetch.mockImplementation(async (url, options = {}) => {
     const method = options.method || 'GET';
 
     if (url.endsWith('/api/monitors')) return reply(MONITORS);
-    if (url.endsWith('/api/maintenance-windows') && method === 'GET') {
-      return reply(windows);
+    if (url.includes('/api/maintenance-windows?') && method === 'GET') {
+      const query = new URL(url, 'http://test').searchParams;
+      const count = (state) =>
+        windows.filter((item) => item.state === state).length;
+      const items = windows.filter((item) => item.state === query.get('state'));
+
+      return reply({
+        items,
+        total: total ?? items.length,
+        counts: {
+          active: count('active'),
+          upcoming: count('upcoming'),
+          ended: count('ended'),
+        },
+      });
     }
+    if (method === 'PATCH') return reply(windowRow());
     if (url.endsWith('/api/maintenance-windows') && method === 'POST') {
       return createResult || reply(windowRow({ id: 99 }), true);
     }
@@ -93,18 +107,18 @@ describe('MaintenanceWindows page', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Upcoming (1)' }));
 
-    expect(screen.getByText('Planned job')).toBeInTheDocument();
+    expect(await screen.findByText('Planned job')).toBeInTheDocument();
     expect(screen.queryByText('Active job')).not.toBeInTheDocument();
   });
 
-  test('shows All monitors for a window without a monitor', async () => {
+  test('shows Everything for a window without a monitor', async () => {
     mockApi({
       windows: [windowRow({ monitor_id: null, monitor_name: null })],
     });
 
     renderPage();
 
-    expect(await screen.findByText('All monitors', { selector: 'span.text-sm' }))
+    expect(await screen.findByText('Everything', { selector: 'span.text-sm' }))
       .toBeInTheDocument();
   });
 
@@ -207,16 +221,17 @@ describe('MaintenanceWindows page', () => {
     renderPage();
     await user.click(await screen.findByRole('tab', { name: 'Upcoming (1)' }));
 
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'End now' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 
   test('deletes a window only after confirmation', async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, 'confirm');
-    mockApi({ windows: [windowRow({ id: 10, state: 'active' })] });
+    mockApi({ windows: [windowRow({ id: 10, state: 'upcoming' })] });
 
     renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'Upcoming (1)' }));
     const deleteButton = await screen.findByRole('button', { name: 'Delete' });
 
     confirmSpy.mockReturnValueOnce(false);
@@ -228,6 +243,51 @@ describe('MaintenanceWindows page', () => {
     await waitFor(() => expect(callsWhere('DELETE', '/10')).toHaveLength(1));
 
     confirmSpy.mockRestore();
+  });
+
+  test('extends an active window and offers no delete', async () => {
+    const user = userEvent.setup();
+    mockApi({ windows: [windowRow()] });
+
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Extend 30 min' }));
+
+    await waitFor(() => expect(callsWhere('PATCH', '/10')).toHaveLength(1));
+    expect(JSON.parse(callsWhere('PATCH', '/10')[0][1].body)).toEqual({
+      ends_at: '2026-11-01T12:30:00.000Z',
+    });
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  test('saves only the fields that were edited', async () => {
+    const user = userEvent.setup();
+    mockApi({ windows: [windowRow()] });
+
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.clear(screen.getByLabelText('New reason'));
+    await user.type(screen.getByLabelText('New reason'), 'Running over');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(callsWhere('PATCH', '/10')).toHaveLength(1));
+    expect(JSON.parse(callsWhere('PATCH', '/10')[0][1].body)).toEqual({
+      reason: 'Running over',
+    });
+  });
+
+  test('requests the next page of a long list', async () => {
+    const user = userEvent.setup();
+    mockApi({ windows: [windowRow()], total: 45 });
+
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByText('Page 2 of 3')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        apiFetch.mock.calls.some(([url]) => url.includes('page=2'))
+      ).toBe(true)
+    );
   });
 
   test('shows an error when the windows cannot be loaded', async () => {

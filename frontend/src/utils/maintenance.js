@@ -70,3 +70,86 @@ export function formatWindowDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
 }
+
+// What each kind of window silences. Shown under the "Applies to" field.
+export const EVERYTHING_MUTES =
+  'Mutes every alert: uptime monitors and SSL certificates, hosts (offline, thresholds and no data), processes, APM, anomalies and API tests.';
+export const ONE_MONITOR_MUTES =
+  "Mutes only this monitor's alerts (down, recovery, escalations and SSL certificate). Everything else keeps alerting.";
+
+// Time ranges to shade on a chart. History APIs may return newest-first,
+// so sort a copy chronologically without changing the caller's data.
+export function maintenanceRanges(samples) {
+  const ordered = [...samples].sort(
+    (a, b) =>
+      new Date(a.checked_at).getTime() - new Date(b.checked_at).getTime()
+  );
+  const times = ordered.map((item) => new Date(item.checked_at).getTime());
+  const ranges = [];
+  let start = null;
+
+  ordered.forEach((item, index) => {
+    if (!item.had_maintenance) return;
+
+    if (start === null) start = index;
+
+    if (ordered[index + 1]?.had_maintenance) return;
+
+    ranges.push({
+      x1: start > 0 ? (times[start - 1] + times[start]) / 2 : times[start],
+      x2:
+        index < ordered.length - 1
+          ? (times[index] + times[index + 1]) / 2
+          : times[index],
+    });
+    start = null;
+  });
+
+  return ranges;
+}
+// Value for a datetime-local input, in the browser's time zone.
+export function toDateTimeInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+export function buildEditForm(item) {
+  return {
+    monitorId: item.monitor_id === null ? '' : String(item.monitor_id),
+    reason: item.reason || '',
+    startsAt: toDateTimeInput(item.starts_at),
+    endsAt: toDateTimeInput(item.ends_at),
+  };
+}
+
+// Sends only what changed: the inputs drop seconds, so resending an untouched
+// time would move it. Returns { ok, payload } or { ok: false, error }.
+export function buildUpdatePayload(form, item) {
+  const original = buildEditForm(item);
+  const payload = {};
+
+  if (form.monitorId !== original.monitorId) {
+    payload.monitor_id = form.monitorId === '' ? null : Number(form.monitorId);
+  }
+
+  const reason = form.reason.trim();
+  if (reason !== original.reason) payload.reason = reason || null;
+
+  for (const [field, key] of [['startsAt', 'starts_at'], ['endsAt', 'ends_at']]) {
+    if (form[field] === original[field]) continue;
+
+    const date = new Date(form[field]);
+    if (Number.isNaN(date.getTime())) {
+      return { ok: false, error: 'Enter a complete date and time.' };
+    }
+    payload[key] = date.toISOString();
+  }
+
+  if (Object.keys(payload).length === 0) {
+    return { ok: false, error: 'Nothing has changed.' };
+  }
+
+  return { ok: true, payload };
+}

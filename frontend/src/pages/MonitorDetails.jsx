@@ -4,6 +4,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,6 +14,8 @@ import { apiFetch } from '../utils/apiFetch';
 import { API_BASE_URL } from '../config/api';
 import MonitorLocationsPanel from '../components/uptime/MonitorLocationsPanel';
 import MonitorNotificationRouting from '../components/uptime/MonitorNotificationRouting';
+import MaintenanceBadge from '../components/uptime/MaintenanceBadge';
+import { maintenanceRanges } from '../utils/maintenance';
 
 const RANGES = [
   { value: '24h', label: '24 hours' },
@@ -214,7 +217,11 @@ useEffect(() => {
   };
 }, [fetchData]);
 
-  const validResponseTimes = history
+  // Averages ignore maintenance checks, like the uptime figure does.
+  const measuredHistory = history.filter((item) => !item.in_maintenance);
+  const maintenanceAreas = maintenanceRanges(history);
+
+  const validResponseTimes = measuredHistory
     .filter((item) => item.response_time_ms != null && Number.isFinite(Number(item.response_time_ms)))
     .map((item) => Number(item.response_time_ms));
 
@@ -224,7 +231,7 @@ useEffect(() => {
 
   const chartData = history.map((item) => ({
     ...item,
-    chartTime: formatTime(item.checked_at),
+    time: new Date(item.checked_at).getTime(),
     response: item.response_time_ms == null ? null : Number(item.response_time_ms),
   }));
 
@@ -237,7 +244,7 @@ useEffect(() => {
   ];
 
   const timingAverages = timingFields.map(([label, field]) => {
-    const values = history
+    const values = measuredHistory
       .filter((item) => item[field] != null && Number.isFinite(Number(item[field])))
       .map((item) => Number(item[field]));
 
@@ -325,6 +332,7 @@ useEffect(() => {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <h1 className="text-3xl font-bold">{monitor.name}</h1>
             <StatusPill status={status} />
+            <MaintenanceBadge monitor={monitor} />
           </div>
           <p className="mt-2 break-all text-sm text-gray-400">
   {monitor.monitor_type === 'DNS'
@@ -511,12 +519,21 @@ const hasCertificateData =
               {history.map((item, index) => {
                 const isUp = item.status === 'UP';
                 const isDown = item.status === 'DOWN';
-                const color = isUp ? 'bg-emerald-400' : isDown ? 'bg-red-500' : 'bg-gray-700';
+                let color = isUp ? 'bg-emerald-400' : isDown ? 'bg-red-500' : 'bg-gray-700';
+                let note = '';
+
+                if (item.in_maintenance) {
+                  color = 'bg-sky-700';
+                  note = ' — in maintenance';
+                } else if (item.had_maintenance) {
+                  color = `${color} border-b-8 border-sky-600`;
+                  note = ' — includes maintenance';
+                }
 
                 return (
                   <div
                     key={`${item.checked_at}-${index}`}
-                    title={`${formatDateTime(item.checked_at)} — ${item.status || 'Unknown'}${item.response_time_ms == null ? '' : ` — ${item.response_time_ms} ms`}`}
+                    title={`${formatDateTime(item.checked_at)} — ${item.status || 'Unknown'}${item.response_time_ms == null ? '' : ` — ${item.response_time_ms} ms`}${note}`}
                     className={`min-w-0 flex-1 rounded-sm ${color}`}
                   />
                 );
@@ -526,13 +543,21 @@ const hasCertificateData =
               <span><span className="mr-2 inline-block h-2 w-2 rounded-sm bg-emerald-400" />UP</span>
               <span><span className="mr-2 inline-block h-2 w-2 rounded-sm bg-red-500" />DOWN</span>
               <span><span className="mr-2 inline-block h-2 w-2 rounded-sm bg-gray-700" />Unknown</span>
+              <span><span className="mr-2 inline-block h-2 w-2 rounded-sm bg-sky-700" />Maintenance</span>
               <span className="ml-auto">{history.length} samples shown</span>
             </div>
           </div>
         )}
       </Panel>
 
-      <Panel title="Response time" subtitle="Response-time measurements from sampled historical checks.">
+      <Panel
+        title="Response time"
+        subtitle={
+          maintenanceAreas.length
+            ? 'Response-time measurements from sampled historical checks. Shaded periods include maintenance.'
+            : 'Response-time measurements from sampled historical checks.'
+        }
+      >
         {chartData.every((item) => item.response == null) ? (
           <p className="py-8 text-center text-sm text-gray-500">No response-time measurements available.</p>
         ) : (
@@ -546,13 +571,30 @@ const hasCertificateData =
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="#252525" strokeDasharray="3 3" />
-                <XAxis dataKey="chartTime" tick={{ fill: '#888', fontSize: 11 }} minTickGap={30} />
+                <XAxis
+                  dataKey="time"
+                  type="number"
+                  domain={['dataMin', 'dataMax']}
+                  tickFormatter={formatTime}
+                  tick={{ fill: '#888', fontSize: 11 }}
+                  minTickGap={30}
+                />
                 <YAxis tick={{ fill: '#888', fontSize: 11 }} unit=" ms" width={70} />
                 <Tooltip
                   contentStyle={{ background: '#111', border: '1px solid #333', borderRadius: 8 }}
                   labelStyle={{ color: '#ccc' }}
+                  labelFormatter={formatTime}
                   formatter={(value) => [value == null ? 'No measurement' : `${value} ms`, 'Response']}
                 />
+                {maintenanceAreas.map((range) => (
+                  <ReferenceArea
+                    key={range.x1}
+                    x1={range.x1}
+                    x2={range.x2}
+                    fill="#38bdf8"
+                    fillOpacity={0.15}
+                  />
+                ))}
                 <Area type="monotone" dataKey="response" stroke="#34d399" fill="url(#responseFill)" connectNulls={false} />
               </AreaChart>
             </ResponsiveContainer>

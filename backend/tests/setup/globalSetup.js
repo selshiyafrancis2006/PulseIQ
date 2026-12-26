@@ -1187,6 +1187,19 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             path.join(__dirname, '../../migrations/20261218_alert_history_tier3.sql'),
             'utf8'
         ));
+
+        // Process alert maintenance notification state (migrations/20261219_process_alert_maintenance.sql)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261219_process_alert_maintenance.sql'),
+            'utf8'
+        ));
+
+        // Maintenance window history (migrations/20261219_maintenance_window_history.sql)
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261219_maintenance_window_history.sql'),
+            'utf8'
+        ));
+
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

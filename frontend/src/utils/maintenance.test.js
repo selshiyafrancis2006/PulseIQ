@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildWindowPayload } from './maintenance';
+import { buildWindowPayload, maintenanceRanges } from './maintenance';
 
 const NOW = new Date('2026-11-01T10:00:00Z').getTime();
 
@@ -107,5 +107,48 @@ describe('buildWindowPayload', () => {
       NOW
     );
     expect(result.payload).not.toHaveProperty('starts_at');
+  });
+});
+describe('maintenanceRanges', () => {
+  const at = (minute, had_maintenance) => ({
+    checked_at: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
+    had_maintenance,
+  });
+  const ms = (minute) => Date.UTC(2026, 0, 1, 0, minute);
+
+  test('reaches halfway to the samples around each run', () => {
+    expect(
+      maintenanceRanges([at(0, false), at(10, true), at(20, true), at(30, false), at(40, true)])
+    ).toEqual([
+      { x1: ms(5), x2: ms(25) },
+      { x1: ms(35), x2: ms(40) },
+    ]);
+  });
+
+  test('is empty without maintenance', () => {
+    expect(maintenanceRanges([at(0, false), at(10, false)])).toEqual([]);
+  });
+  test('handles newest-first history returned by the API', () => {
+    const newestFirst = [
+      at(40, true),
+      at(30, false),
+      at(20, true),
+      at(10, true),
+      at(0, false),
+    ];
+
+    expect(maintenanceRanges(newestFirst)).toEqual([
+      { x1: ms(5), x2: ms(25) },
+      { x1: ms(35), x2: ms(40) },
+    ]);
+
+    // The helper must not mutate the API response array.
+    expect(newestFirst.map((item) => item.checked_at)).toEqual([
+      at(40, true).checked_at,
+      at(30, false).checked_at,
+      at(20, true).checked_at,
+      at(10, true).checked_at,
+      at(0, false).checked_at,
+    ]);
   });
 });

@@ -121,6 +121,69 @@ async function updateConfig(req, res) {
     }
 }
 
+const MAX_UPCOMING_WINDOWS = 10;
+
+// Active and upcoming maintenance windows that touch at least one monitor on
+// this page. A window without a monitor covers all of them. The reason is
+// internal free text, so it is deliberately not selected for the public page.
+async function loadPublicMaintenance(slug) {
+    const result = await db.query(
+        `SELECT
+            w.id,
+            w.starts_at,
+            w.ends_at,
+            (NOW() >= w.starts_at) AS is_active,
+            m.id AS monitor_id,
+            m.name AS monitor_name
+         FROM status_pages sp
+         JOIN status_page_monitors spm ON spm.status_page_id = sp.id
+         JOIN monitors m ON m.id = spm.monitor_id AND m.is_active = TRUE
+         JOIN maintenance_windows w
+           ON w.user_id = sp.user_id
+          AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+         WHERE sp.slug = $1
+           AND sp.is_public = TRUE
+           AND w.ends_at > NOW()
+         ORDER BY w.starts_at, w.id, m.name`,
+        [slug]
+    );
+
+    const windows = new Map();
+    // monitor id -> latest end of the windows covering it right now
+    const inMaintenance = new Map();
+
+    for (const row of result.rows) {
+        if (!windows.has(row.id)) {
+            windows.set(row.id, {
+                starts_at: row.starts_at,
+                ends_at: row.ends_at,
+                is_active: row.is_active,
+                monitors: []
+            });
+        }
+
+        windows.get(row.id).monitors.push(row.monitor_name);
+
+        if (row.is_active) {
+            const current = inMaintenance.get(row.monitor_id);
+
+            if (!current || row.ends_at > current) {
+                inMaintenance.set(row.monitor_id, row.ends_at);
+            }
+        }
+    }
+
+    const list = (active) => [...windows.values()]
+        .filter(window => window.is_active === active)
+        .map(({ is_active, ...window }) => window);
+
+    return {
+        inMaintenance,
+        active: list(true),
+        upcoming: list(false).slice(0, MAX_UPCOMING_WINDOWS)
+    };
+}
+
 async function getPublicPage(req, res) {
     try {
         const result = await db.query(
@@ -171,22 +234,32 @@ async function getPublicPage(req, res) {
         }
 
         const first = result.rows[0];
+        const maintenance = await loadPublicMaintenance(req.params.slug);
         const monitors = result.rows
             .filter(row => row.monitor_id !== null)
-            .map(row => ({
-                id: row.monitor_id,
-                name: row.monitor_name,
-                status: row.status || 'UNKNOWN',
-                response_time_ms: row.response_time_ms,
-                checked_at: row.checked_at
-            }));
+            .map(row => {
+                const until = maintenance.inMaintenance.get(row.monitor_id);
+
+                return {
+                    id: row.monitor_id,
+                    name: row.monitor_name,
+                    status: until ? 'MAINTENANCE' : row.status || 'UNKNOWN',
+                    response_time_ms: until ? null : row.response_time_ms,
+                    checked_at: row.checked_at,
+                    maintenance_ends_at: until || null
+                };
+            });
 
         const states = monitors.map(m => String(m.status).toUpperCase());
+        // A real outage outranks everything, then missing data, then
+        // maintenance.
         let overall = 'OPERATIONAL';
-        if (!monitors.length || states.some(s => s === 'UNKNOWN')) {
-            overall = 'UNKNOWN';
-        } else if (states.some(s => ['DOWN', 'ERROR', 'FAILED'].includes(s))) {
+        if (states.some(s => ['DOWN', 'ERROR', 'FAILED'].includes(s))) {
             overall = 'DEGRADED';
+        } else if (!monitors.length || states.includes('UNKNOWN')) {
+            overall = 'UNKNOWN';
+        } else if (states.includes('MAINTENANCE')) {
+            overall = 'MAINTENANCE';
         }
 
         res.set('Cache-Control', 'no-store');
@@ -195,7 +268,11 @@ async function getPublicPage(req, res) {
             description: first.description,
             slug: first.slug,
             overall_status: overall,
-            monitors
+            monitors,
+            maintenance: {
+                active: maintenance.active,
+                upcoming: maintenance.upcoming
+            }
         });
     } catch (err) {
         console.error('Public status-page error:', err);

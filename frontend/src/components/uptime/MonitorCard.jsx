@@ -3,6 +3,7 @@ import { apiFetch } from '../../utils/apiFetch';
 import { API_BASE_URL } from '../../config/api';
 import ResponseTimeChart from './ResponseTimeChart';
 import MonitorStatusBadge from './MonitorStatusBadge';
+import MaintenanceBadge from './MaintenanceBadge';
 import { Link } from 'react-router-dom';
 function MonitorCard({
 
@@ -157,6 +158,7 @@ onDismissHeartbeatRotationPopup,
         </div>
 
         <div className="relative flex flex-wrap items-center gap-2">
+          <MaintenanceBadge monitor={monitor} />
           <MonitorStatusBadge
             status={monitor.status}
             responseTime={monitor.response_time_ms}

@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+﻿const pool = require('../config/db');
 const { notifyUser } = require('./notification.service');
 const { isUserMuted } = require('./metricAlertNotification.service');
 const { buildProcessAlertEvent } = require('./processAlertEvents');
@@ -383,6 +383,20 @@ async function resolveAlert(client, alertId) {
     );
 }
 
+// A delayed notice is pointless if the alert was closed or already
+// acknowledged by hand in the meantime.
+async function isAlertAwaitingNotice(client, alertId) {
+    if (alertId == null) return false;
+
+    const result = await client.query(
+        `SELECT 1 FROM alerts
+         WHERE id = $1 AND resolved_at IS NULL AND acknowledged_at IS NULL`,
+        [alertId]
+    );
+
+    return result.rows.length > 0;
+}
+
 const deleteState = (client, stateId) =>
     client.query('DELETE FROM process_alert_rule_states WHERE id = $1', [stateId]);
 
@@ -440,6 +454,10 @@ async function evaluateWatchedProcesses(hostId, processes, {
             ORDER BY r.id
             FOR UPDATE OF r
         `, [hostId]);
+
+        // Every rule here belongs to the host's owner.
+        const muted = rulesResult.rows.length > 0 &&
+            await isUserMuted(rulesResult.rows[0].user_id, client);
 
         for (const rule of rulesResult.rows) {
             const ruleName = rule.process_name.toLowerCase();
@@ -501,6 +519,9 @@ async function evaluateWatchedProcesses(hostId, processes, {
                 const breached = matchesCondition(value, rule.operator, Number(rule.threshold));
                 let isBreaching = state.is_breaching;
                 let openAlertId = state.open_alert_id;
+                // FALSE while the open alert has not been announced, because
+                // it started during a maintenance window.
+                let notified = state.trigger_notified !== false;
                 let count = 0;
 
                 if (breached && !isBreaching) {
@@ -533,15 +554,37 @@ async function evaluateWatchedProcesses(hostId, processes, {
                         isBreaching = true;
                         openAlertId = alertResult.rows[0].id;
                         count = 0;
-                        changes.push(buildChange(
-                            'triggered', rule, hostId, pid, startedAt, value, { severity }
-                        ));
+                        notified = !muted;
+
+                        if (!muted) {
+                            changes.push(buildChange(
+                                'triggered', rule, hostId, pid, startedAt, value, { severity }
+                            ));
+                        }
                     }
+                } else if (breached && !notified && !muted) {
+                    // The window is over and the breach is still going on.
+                    if (await isAlertAwaitingNotice(client, openAlertId)) {
+                        changes.push(buildChange(
+                            'triggered', rule, hostId, pid, startedAt, value, {
+                                severity: getProcessSeverity(rule.metric_name, value),
+                                delayed: true
+                            }
+                        ));
+                        notified = true;
+                    }
+
                 } else if (!breached && isBreaching) {
                     await resolveAlert(client, openAlertId);
                     isBreaching = false;
                     openAlertId = null;
-                    changes.push(buildChange('recovered', rule, hostId, pid, startedAt, value));
+
+                    // No recovery message for an alert nobody heard about.
+                    if (notified && !muted) {
+                        changes.push(buildChange('recovered', rule, hostId, pid, startedAt, value));
+                    }
+
+                    notified = true;
                 }
 
                 // The stored start time is not changed, so it cannot creep.
@@ -551,9 +594,10 @@ async function evaluateWatchedProcesses(hostId, processes, {
                         is_breaching = $3,
                         open_alert_id = $4,
                         last_value = $5,
+                        trigger_notified = $6,
                         updated_at = NOW()
                     WHERE id = $1
-                `, [state.id, count, isBreaching, openAlertId, value]);
+                `, [state.id, count, isBreaching, openAlertId, value, notified]);
             }
 
             // What is left was not in this report.
@@ -571,11 +615,14 @@ async function evaluateWatchedProcesses(hostId, processes, {
                 if (exited) {
                     if (state.is_breaching) {
                         await resolveAlert(client, state.open_alert_id);
-                        changes.push(buildChange(
-                            'recovered', rule, hostId, pid,
-                            state.started_at?.toISOString() ?? null,
-                            state.last_value, { reason: 'exited' }
-                        ));
+
+                        if (state.trigger_notified !== false && !muted) {
+                            changes.push(buildChange(
+                                'recovered', rule, hostId, pid,
+                                state.started_at?.toISOString() ?? null,
+                                state.last_value, { reason: 'exited' }
+                            ));
+                        }
                     }
 
                     await deleteState(client, state.id);
@@ -603,8 +650,6 @@ async function evaluateWatchedProcesses(hostId, processes, {
     // Notifications happen after commit and never block process ingestion.
     for (const change of changes) {
         try {
-            if (await isUserMuted(change.userId)) continue;
-
             const hostResult = await pool.query(
                 'SELECT name FROM hosts WHERE id = $1',
                 [change.hostId]

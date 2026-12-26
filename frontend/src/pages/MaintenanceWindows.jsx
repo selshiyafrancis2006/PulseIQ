@@ -1,17 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import {
   DURATION_PRESETS,
+  EVERYTHING_MUTES,
   MAX_DURATION_MINUTES,
   MAX_REASON_LENGTH,
+  ONE_MONITOR_MUTES,
+  buildEditForm,
+  buildUpdatePayload,
   buildWindowPayload,
   formatWindowDate,
 } from '../utils/maintenance';
 
 const WINDOWS_URL = `${API_BASE_URL}/api/maintenance-windows`;
 const REFRESH_MS = 30000;
+const PAGE_SIZE = 20;
+const EXTEND_MINUTES = 30;
+const EMPTY_LIST = {
+  key: '',
+  items: [],
+  total: 0,
+  counts: { active: 0, upcoming: 0, ended: 0 },
+};
 
 const TABS = [
   { key: 'active', label: 'Active' },
@@ -42,7 +54,10 @@ async function readJson(response) {
 }
 
 export default function MaintenanceWindows() {
-  const [windows, setWindows] = useState([]);
+  const [list, setList] = useState(EMPTY_LIST);
+  const [page, setPage] = useState(1);
+  const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState(null);
   const [monitors, setMonitors] = useState([]);
   const [tab, setTab] = useState('active');
   const [form, setForm] = useState(EMPTY_FORM);
@@ -52,10 +67,19 @@ export default function MaintenanceWindows() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  // Ignores responses that arrive after a newer request was started.
+  const requestRef = useRef(0);
+  const listKey = `${tab}:${page}`;
+  const reload = () => setVersion((current) => current + 1);
+
   const loadData = useCallback(async () => {
+    const requestId = ++requestRef.current;
+
     try {
       const [windowsResponse, monitorsResponse] = await Promise.all([
-        apiFetch(WINDOWS_URL),
+        apiFetch(
+          `${WINDOWS_URL}?state=${tab}&page=${page}&limit=${PAGE_SIZE}`
+        ),
         apiFetch(`${API_BASE_URL}/api/monitors`),
       ]);
 
@@ -72,15 +96,32 @@ export default function MaintenanceWindows() {
         throw new Error(monitorsData.message || 'Could not load monitors.');
       }
 
-      setWindows(Array.isArray(windowsData) ? windowsData : []);
+      if (requestId !== requestRef.current) return;
+
+      const total = windowsData.total || 0;
+      const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+      // The last item on this page may have moved to another tab.
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+
+      setList({
+        key: `${tab}:${page}`,
+        items: windowsData.items || [],
+        total,
+        counts: windowsData.counts || EMPTY_LIST.counts,
+      });
       setMonitors(Array.isArray(monitorsData) ? monitorsData : []);
       setError('');
     } catch (err) {
+      if (requestId !== requestRef.current) return;
       setError(err.message || 'Unable to load maintenance windows.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tab, page]);
 
   useEffect(() => {
     void loadData();
@@ -88,7 +129,13 @@ export default function MaintenanceWindows() {
     // Window states change with time, so refresh periodically.
     const timer = setInterval(() => void loadData(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [loadData]);
+  }, [loadData, version]);
+
+  function showTab(key) {
+    setTab(key);
+    setPage(1);
+    setEditing(null);
+  }
 
   const updateForm = (changes) =>
     setForm((current) => ({ ...current, ...changes }));
@@ -121,8 +168,8 @@ export default function MaintenanceWindows() {
 
       setNotice('Maintenance window created.');
       setForm((current) => ({ ...EMPTY_FORM, monitorId: current.monitorId }));
-      setTab(data.state === 'upcoming' ? 'upcoming' : 'active');
-      await loadData();
+      showTab(data.state === 'upcoming' ? 'upcoming' : 'active');
+      reload();
     } catch (err) {
       setError(err.message || 'Could not create the window.');
     } finally {
@@ -146,7 +193,7 @@ export default function MaintenanceWindows() {
       }
 
       setNotice('Maintenance window ended. Alerts are active again.');
-      await loadData();
+      reload();
     } catch (err) {
       setError(err.message || 'Could not end the window.');
     } finally {
@@ -172,7 +219,7 @@ export default function MaintenanceWindows() {
       }
 
       setNotice('Maintenance window deleted.');
-      await loadData();
+      reload();
     } catch (err) {
       setError(err.message || 'Could not delete the window.');
     } finally {
@@ -180,13 +227,67 @@ export default function MaintenanceWindows() {
     }
   }
 
-  const counts = {
-    active: windows.filter((item) => item.state === 'active').length,
-    upcoming: windows.filter((item) => item.state === 'upcoming').length,
-    ended: windows.filter((item) => item.state === 'ended').length,
-  };
+  const { counts } = list;
+  const loadingList = list.key !== listKey;
+  const visible = loadingList ? [] : list.items;
+  const pageCount = Math.max(1, Math.ceil(list.total / PAGE_SIZE));
 
-  const visible = windows.filter((item) => item.state === tab);
+  async function saveChanges(id, payload, message) {
+    setBusyId(id);
+    setError('');
+    setNotice('');
+
+    try {
+      const response = await apiFetch(`${WINDOWS_URL}/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await readJson(response);
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not update the window.');
+      }
+
+      setNotice(message);
+      setEditing(null);
+      reload();
+    } catch (err) {
+      setError(err.message || 'Could not update the window.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function handleExtend(item) {
+    const endsAt = new Date(
+      new Date(item.ends_at).getTime() + EXTEND_MINUTES * 60000
+    ).toISOString();
+
+    return saveChanges(
+      item.id,
+      { ends_at: endsAt },
+      `Window extended by ${EXTEND_MINUTES} minutes.`
+    );
+  }
+
+  function handleSave(event) {
+    event.preventDefault();
+    const built = buildUpdatePayload(editing.form, editing.item);
+
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+
+    void saveChanges(editing.item.id, built.payload, 'Maintenance window updated.');
+  }
+
+  const updateEdit = (changes) =>
+    setEditing((current) => ({
+      ...current,
+      form: { ...current.form, ...changes },
+    }));
 
   if (loading) {
     return (
@@ -204,8 +305,8 @@ export default function MaintenanceWindows() {
           Maintenance windows
         </h1>
         <p className="mt-2 text-sm text-gray-400">
-          Checks keep running during a window, but they send no alerts and do
-          not count against uptime.
+          Checks keep running during a window. What they cover sends no alerts,
+          and monitor checks do not count against uptime.
         </p>
       </header>
 
@@ -233,30 +334,36 @@ export default function MaintenanceWindows() {
       >
         <h2 className="text-lg font-medium text-white">Schedule a window</h2>
 
-        <label className="block text-sm text-gray-300">
-          Applies to
-          <select
-            className={inputClass}
-            value={form.monitorId}
-            onChange={(event) => updateForm({ monitorId: event.target.value })}
-          >
-            <option value="">All my monitors</option>
-            {monitors.map((monitor) => (
-              <option key={monitor.id} value={String(monitor.id)}>
-                {monitor.name}
-              </option>
-            ))}
-          </select>
-          {monitors.length === 0 && (
-            <span className="mt-1 block text-xs text-gray-500">
-              You have no monitors yet. Create one in{' '}
-              <Link to="/uptime" className="text-emerald-400 hover:underline">
-                Uptime Monitoring
-              </Link>
-              .
-            </span>
-          )}
-        </label>
+        <div>
+          <label className="block text-sm text-gray-300">
+            Applies to
+            <select
+              className={inputClass}
+              value={form.monitorId}
+              aria-describedby="maintenance-scope"
+              onChange={(event) => updateForm({ monitorId: event.target.value })}
+            >
+              <option value="">Everything</option>
+              {monitors.map((monitor) => (
+                <option key={monitor.id} value={String(monitor.id)}>
+                  {monitor.name}
+                </option>
+              ))}
+            </select>
+            {monitors.length === 0 && (
+              <span className="mt-1 block text-xs text-gray-500">
+                You have no monitors yet. Create one in{' '}
+                <Link to="/uptime" className="text-emerald-400 hover:underline">
+                  Uptime Monitoring
+                </Link>
+                .
+              </span>
+            )}
+          </label>
+          <p id="maintenance-scope" className="mt-2 text-xs text-gray-400">
+            {form.monitorId === '' ? EVERYTHING_MUTES : ONE_MONITOR_MUTES}
+          </p>
+        </div>
 
         <label className="block text-sm text-gray-300">
           Reason (optional)
@@ -360,7 +467,7 @@ export default function MaintenanceWindows() {
               type="button"
               role="tab"
               aria-selected={tab === item.key}
-              onClick={() => setTab(item.key)}
+              onClick={() => showTab(item.key)}
               className={`rounded-lg px-4 py-2 text-sm transition ${
                 tab === item.key
                   ? 'bg-emerald-500 font-semibold text-black'
@@ -372,7 +479,9 @@ export default function MaintenanceWindows() {
           ))}
         </div>
 
-        {visible.length === 0 ? (
+        {loadingList ? (
+          <p className="p-5 text-sm text-gray-400">Loading windows...</p>
+        ) : visible.length === 0 ? (
           <p className="rounded-lg border border-dashed border-[#333] p-5 text-sm text-gray-400">
             No {tab} maintenance windows.
           </p>
@@ -386,7 +495,7 @@ export default function MaintenanceWindows() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-white">
-                      {item.monitor_name || 'All monitors'}
+                      {item.monitor_name || 'Everything'}
                     </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 text-xs capitalize ${STATE_STYLES[item.state]}`}
@@ -401,6 +510,13 @@ export default function MaintenanceWindows() {
                     {formatWindowDate(item.starts_at)} to{' '}
                     {formatWindowDate(item.ends_at)}
                   </p>
+                  {item.ended_early_at && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Ended early by {item.ended_by_email || 'a deleted user'}
+                      {item.scheduled_ends_at &&
+                        `; was due to end ${formatWindowDate(item.scheduled_ends_at)}`}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex gap-2">
@@ -414,18 +530,148 @@ export default function MaintenanceWindows() {
                       End now
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={busyId === item.id}
-                    onClick={() => handleDelete(item.id)}
-                    className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-                  >
-                    Delete
-                  </button>
+                  {item.state === 'active' && (
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => handleExtend(item)}
+                      className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                    >
+                      Extend {EXTEND_MINUTES} min
+                    </button>
+                  )}
+                  {item.state !== 'ended' && (
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() =>
+                        setEditing({ item, form: buildEditForm(item) })
+                      }
+                      className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {item.state === 'upcoming' && (
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => handleDelete(item.id)}
+                      className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
+
+                {editing?.item.id === item.id && item.state !== 'ended' && (
+                  <form
+                    aria-label="Edit window"
+                    onSubmit={handleSave}
+                    className="grid w-full gap-4 rounded-lg border border-[#303030] p-4 sm:grid-cols-2"
+                  >
+                    {item.state === 'upcoming' && (
+                      <label className="block text-sm text-gray-300">
+                        Monitor
+                        <select
+                          className={inputClass}
+                          value={editing.form.monitorId}
+                          onChange={(event) =>
+                            updateEdit({ monitorId: event.target.value })
+                          }
+                        >
+                          <option value="">All my monitors</option>
+                          {monitors.map((monitor) => (
+                            <option key={monitor.id} value={String(monitor.id)}>
+                              {monitor.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className="block text-sm text-gray-300">
+                      New reason
+                      <input
+                        className={inputClass}
+                        value={editing.form.reason}
+                        maxLength={MAX_REASON_LENGTH}
+                        onChange={(event) =>
+                          updateEdit({ reason: event.target.value })
+                        }
+                      />
+                    </label>
+                    {item.state === 'upcoming' && (
+                      <label className="block text-sm text-gray-300">
+                        New start
+                        <input
+                          type="datetime-local"
+                          className={inputClass}
+                          value={editing.form.startsAt}
+                          onChange={(event) =>
+                            updateEdit({ startsAt: event.target.value })
+                          }
+                        />
+                      </label>
+                    )}
+                    <label className="block text-sm text-gray-300">
+                      New end
+                      <input
+                        type="datetime-local"
+                        className={inputClass}
+                        value={editing.form.endsAt}
+                        onChange={(event) =>
+                          updateEdit({ endsAt: event.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="flex gap-2 sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={busyId === item.id}
+                        className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
+                      >
+                        Save changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(null)}
+                        className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </li>
             ))}
           </ul>
+        )}
+
+        {pageCount > 1 && (
+          <nav
+            aria-label="Pagination"
+            className="mt-4 flex items-center justify-between text-sm text-gray-400"
+          >
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+              className="rounded-lg border border-[#383838] px-4 py-2 text-white disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span>
+              Page {page} of {pageCount}
+            </span>
+            <button
+              type="button"
+              disabled={page >= pageCount}
+              onClick={() => setPage(page + 1)}
+              className="rounded-lg border border-[#383838] px-4 py-2 text-white disabled:opacity-40"
+            >
+              Next
+            </button>
+          </nav>
         )}
       </section>
     </div>

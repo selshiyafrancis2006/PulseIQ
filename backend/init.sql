@@ -1000,6 +1000,13 @@ CREATE INDEX IF NOT EXISTS idx_maintenance_windows_user
 CREATE INDEX IF NOT EXISTS idx_maintenance_windows_monitor
   ON maintenance_windows (monitor_id);
 
+-- Maintenance history: who ended a window early, and when it was due to end.
+ALTER TABLE maintenance_windows
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS ended_early_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS scheduled_ends_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
 -- Results recorded during a maintenance window are flagged, not deleted.
 ALTER TABLE monitor_results
   ADD COLUMN IF NOT EXISTS in_maintenance BOOLEAN NOT NULL DEFAULT false;
@@ -2374,3 +2381,9 @@ END;
 $$ LANGUAGE plpgsql;
 
 COMMIT;
+
+-- (see migrations/20261219_process_alert_maintenance.sql)
+-- Process alerts that start during a maintenance window are announced after it
+-- ends. Existing rows count as already announced, so nothing old is re-sent.
+ALTER TABLE process_alert_rule_states
+    ADD COLUMN IF NOT EXISTS trigger_notified BOOLEAN NOT NULL DEFAULT TRUE;

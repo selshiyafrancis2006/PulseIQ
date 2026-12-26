@@ -403,3 +403,11 @@ psql -d <database> -f backend/migrations/20261214_api_test_scheduling.sql
 
 MIT
 
+
+## Maintenance windows: upgrading
+
+Apply this migration to an existing database **before** starting the new backend:
+
+```bash
+psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261219_process_alert_maintenance.sql
+```

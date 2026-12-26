@@ -18,6 +18,8 @@ function statusStyle(status) {
     case 'FAILED':
     case 'DEGRADED':
       return 'border-red-900 bg-red-950/30 text-red-300';
+    case 'MAINTENANCE':
+      return 'border-sky-900 bg-sky-950/30 text-sky-300';
     default:
       return 'border-amber-900 bg-amber-950/30 text-amber-300';
   }
@@ -34,6 +36,8 @@ function statusLabel(status) {
       return 'Down';
     case 'DEGRADED':
       return 'Degraded';
+    case 'MAINTENANCE':
+      return 'Under maintenance';
     default:
       return 'Unknown';
   }
@@ -97,6 +101,10 @@ export default function PublicStatusPage() {
   }, [slug]);
 
   const overall = data?.overall_status || 'UNKNOWN';
+  const maintenance = [
+    ...(data?.maintenance?.active || []).map((item) => ({ ...item, active: true })),
+    ...(data?.maintenance?.upcoming || []),
+  ];
 
   return (
     <div className="min-h-screen bg-[#0b0b0b] px-4 py-12 text-white sm:px-8">
@@ -130,9 +138,32 @@ export default function PublicStatusPage() {
                   ? 'All selected systems are operational'
                   : overall === 'DEGRADED'
                     ? 'Some systems are experiencing issues'
+                    : overall === 'MAINTENANCE'
+                      ? 'Some systems are under maintenance'
                     : 'Some system statuses are unknown'}
               </p>
             </header>
+
+            {maintenance.length > 0 && (
+              <section className="mt-8 space-y-4">
+                <h2 className="text-lg font-semibold">Scheduled maintenance</h2>
+                <ul className="divide-y divide-[#292929] rounded-xl border border-[#292929] bg-[#141414]">
+                  {maintenance.map((item, index) => (
+                    <li key={`${item.starts_at}-${index}`} className="p-5">
+                      <p className={`text-xs font-semibold uppercase tracking-wide ${item.active ? 'text-sky-300' : 'text-gray-400'}`}>
+                        {item.active ? 'In progress' : 'Upcoming'}
+                      </p>
+                      <p className="mt-1 text-sm text-white">
+                        {formatDate(item.starts_at)} to {formatDate(item.ends_at)}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Affected services: {item.monitors.join(', ')}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             <section className="mt-8 space-y-4">
               <h2 className="text-lg font-semibold">Incident announcements</h2>

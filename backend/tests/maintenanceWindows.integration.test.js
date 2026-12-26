@@ -151,13 +151,14 @@ test('lists only the caller\'s windows and filters by state', async () => {
         .get('/api/maintenance-windows')
         .set(authHeader(user.token));
     expect(all.status).toBe(200);
-    expect(all.body).toHaveLength(2);
+    expect(all.body.items).toHaveLength(2);
+    expect(all.body.counts).toEqual({ active: 1, upcoming: 1, ended: 0 });
 
     const upcoming = await request(app)
         .get('/api/maintenance-windows?state=upcoming')
         .set(authHeader(user.token));
-    expect(upcoming.body).toHaveLength(1);
-    expect(upcoming.body[0].state).toBe('upcoming');
+    expect(upcoming.body.items).toHaveLength(1);
+    expect(upcoming.body.items[0].state).toBe('upcoming');
 
     const invalid = await request(app)
         .get('/api/maintenance-windows?state=nonsense')
@@ -195,7 +196,10 @@ test('owner can delete a window; others get 404', async () => {
     const owner = await createUser();
     const other = await createUser();
 
-    const created = await createWindow(owner.token, { duration_minutes: 30 });
+    const created = await createWindow(owner.token, {
+        starts_at: new Date(Date.now() + 3600000).toISOString(),
+        duration_minutes: 30
+    });
 
     const forbidden = await request(app)
         .delete(`/api/maintenance-windows/${created.body.id}`)
@@ -304,4 +308,164 @@ test('state changes are recorded again once the window has ended', async () => {
         [monitor.id]
     );
     expect(events.rows).toEqual([{ type: 'DOWN' }]);
+});
+
+const HOUR = 60 * 60 * 1000;
+const fromNow = (ms) => new Date(Date.now() + ms).toISOString();
+
+function patchWindow(token, id, body) {
+    return request(app)
+        .patch(`/api/maintenance-windows/${id}`)
+        .set(authHeader(token))
+        .send(body);
+}
+
+function listWindows(token, query = '') {
+    return request(app)
+        .get(`/api/maintenance-windows${query}`)
+        .set(authHeader(token));
+}
+
+test('extends an active window but will not shorten or move it', async () => {
+    const user = await createUser();
+    const monitor = await createMonitor(user.token);
+    const { body: active } = await createWindow(user.token, {
+        duration_minutes: 30
+    });
+    const later = new Date(Date.parse(active.ends_at) + HOUR).toISOString();
+
+    const extended = await patchWindow(user.token, active.id, {
+        ends_at: later,
+        reason: 'Running over'
+    });
+    expect(extended.status).toBe(200);
+    expect(extended.body).toMatchObject({
+        ends_at: later,
+        starts_at: active.starts_at,
+        reason: 'Running over',
+        state: 'active'
+    });
+
+    for (const body of [
+        { ends_at: fromNow(60000) },
+        { starts_at: fromNow(HOUR) },
+        { monitor_id: monitor.id },
+        {}
+    ]) {
+        const rejected = await patchWindow(user.token, active.id, body);
+        expect(rejected.status).toBe(400);
+    }
+});
+
+test('edits an upcoming window, only for its owner', async () => {
+    const user = await createUser();
+    const other = await createUser();
+    const monitor = await createMonitor(user.token);
+    const foreign = await createMonitor(other.token);
+    const { body: created } = await createWindow(user.token, {
+        starts_at: fromNow(HOUR),
+        duration_minutes: 30
+    });
+    const change = {
+        monitor_id: monitor.id,
+        starts_at: fromNow(2 * HOUR),
+        ends_at: fromNow(3 * HOUR)
+    };
+
+    const edited = await patchWindow(user.token, created.id, change);
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ ...change, state: 'upcoming' });
+
+    expect((await patchWindow(other.token, created.id, change)).status).toBe(404);
+    expect((await patchWindow(user.token, created.id, {
+        monitor_id: foreign.id
+    })).status).toBe(404);
+    expect((await patchWindow(user.token, created.id, {
+        starts_at: fromNow(-HOUR)
+    })).status).toBe(400);
+    expect((await patchWindow(user.token, created.id, {
+        ends_at: fromNow(HOUR)
+    })).status).toBe(400);
+});
+
+test('keeps history and records who ended a window early', async () => {
+    const user = await createUser();
+    const { body: active } = await createWindow(user.token, {
+        duration_minutes: 30
+    });
+    const remove = () => request(app)
+        .delete(`/api/maintenance-windows/${active.id}`)
+        .set(authHeader(user.token));
+
+    expect((await remove()).status).toBe(400);
+
+    const end = () => request(app)
+        .post(`/api/maintenance-windows/${active.id}/end`)
+        .set(authHeader(user.token));
+    const responses = await Promise.all([end(), end()]);
+
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 400]);
+    const ended = responses.find((r) => r.status === 200).body;
+    expect(ended).toMatchObject({
+        state: 'ended',
+        ended_by_email: user.email,
+        scheduled_ends_at: active.ends_at
+    });
+    expect(ended.ended_early_at).toBe(ended.ends_at);
+
+    expect((await remove()).status).toBe(400);
+    expect((await patchWindow(user.token, active.id, {
+        ends_at: fromNow(HOUR)
+    })).status).toBe(400);
+});
+
+test('pages through windows without losing old active ones', async () => {
+    const user = await createUser();
+    await createWindow(user.token, {
+        starts_at: fromNow(-24 * HOUR),
+        ends_at: fromNow(24 * HOUR),
+        reason: 'Long running'
+    });
+    await pool.query(
+        `INSERT INTO maintenance_windows (user_id, starts_at, ends_at)
+         SELECT $1, NOW() - (n * INTERVAL '1 minute') - INTERVAL '1 minute',
+                NOW() - (n * INTERVAL '1 minute')
+         FROM generate_series(1, 105) AS n`,
+        [user.id]
+    );
+
+    const active = await listWindows(user.token, '?state=active');
+    expect(active.body.items.map((w) => w.reason)).toEqual(['Long running']);
+    expect(active.body.counts).toEqual({ active: 1, upcoming: 0, ended: 105 });
+
+    const last = await listWindows(user.token, '?state=ended&page=6');
+    expect(last.body).toMatchObject({ total: 105, page: 6, limit: 20 });
+    expect(last.body.items).toHaveLength(5);
+
+    for (const query of ['?page=0', '?limit=101', '?page=abc']) {
+        expect((await listWindows(user.token, query)).status).toBe(400);
+    }
+});
+
+test('requires ISO date-times with a time zone', async () => {
+    const user = await createUser();
+
+    for (const starts_at of [
+        '2099-01-01T10:00:00',
+        '2099-01-01',
+        'January 1, 2099',
+        '2099-02-30T10:00:00Z'
+    ]) {
+        const response = await createWindow(user.token, {
+            starts_at,
+            duration_minutes: 30
+        });
+        expect(response.status).toBe(400);
+    }
+
+    const offset = await createWindow(user.token, {
+        starts_at: fromNow(HOUR).replace('Z', '+00:00'),
+        duration_minutes: 30
+    });
+    expect(offset.status).toBe(201);
 });
