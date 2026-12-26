@@ -2,6 +2,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  CircleDashed,
+  Wrench,
 } from "lucide-react";
 
 export default function ServiceStatusBadge({ status }) {
@@ -24,9 +26,21 @@ export default function ServiceStatusBadge({ status }) {
       className:
         "bg-red-500/10 text-red-400 border border-red-500/20",
     },
+    "No data": {
+      icon: CircleDashed,
+      text: "No data",
+      className:
+        "bg-gray-500/10 text-gray-400 border border-gray-500/20",
+    },
+    Maintenance: {
+      icon: Wrench,
+      text: "Maintenance",
+      className:
+        "bg-sky-500/10 text-sky-400 border border-sky-500/20",
+    },
   };
 
-  const badge = config[status] || config.Down;
+  const badge = config[status] || config["No data"];
   const Icon = badge.icon;
 
   return (

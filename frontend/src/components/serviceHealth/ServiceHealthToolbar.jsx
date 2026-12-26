@@ -1,17 +1,17 @@
-import { Search, RotateCw, Filter } from "lucide-react";
+﻿import { Search, RotateCw, Filter } from "lucide-react";
 
 export default function ServiceHealthToolbar({
   search,
   setSearch,
   statusFilter,
   setStatusFilter,
+  typeFilter,
+  setTypeFilter,
   onRefresh,
 }) {
   return (
-    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-
-      {/* Search */}
-      <div className="relative flex-1 max-w-md">
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+      <div className="relative w-full max-w-md">
         <Search
           size={18}
           className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
@@ -19,6 +19,7 @@ export default function ServiceHealthToolbar({
 
         <input
           type="text"
+          aria-label="Search services"
           placeholder="Search services..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -26,36 +27,48 @@ export default function ServiceHealthToolbar({
         />
       </div>
 
-      <div className="flex items-center gap-3">
-
-        {/* Filter */}
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
           <Filter
             size={16}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
           />
 
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg pl-10 pr-10 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+            className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg pl-10 pr-8 py-2.5 text-white focus:outline-none focus:border-emerald-500"
           >
             <option value="All">All Status</option>
             <option value="Healthy">Healthy</option>
             <option value="Degraded">Degraded</option>
             <option value="Down">Down</option>
+            <option value="No data">No data</option>
+            <option value="Maintenance">Maintenance</option>
           </select>
         </div>
 
-        {/* Refresh */}
+        <select
+          aria-label="Filter by service type"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+        >
+          <option value="All">All Types</option>
+          <option value="monitor">Monitors</option>
+          <option value="apm">APM</option>
+          <option value="host">Hosts</option>
+        </select>
+
         <button
+          type="button"
           onClick={onRefresh}
           className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 rounded-lg transition-colors"
         >
           <RotateCw size={18} />
           Refresh
         </button>
-
       </div>
     </div>
   );

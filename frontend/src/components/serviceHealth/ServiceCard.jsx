@@ -1,117 +1,81 @@
-import {
-  Server,
-  Clock3,
-  AlertTriangle,
-  Activity,
-} from "lucide-react";
+import { Activity, AppWindow, Globe, Server } from "lucide-react";
 import ServiceStatusBadge from "./ServiceStatusBadge";
 import ServiceTimeline from "./ServiceTimeline";
+import { formatMs, formatPercent } from "../../utils/apm";
+
+const TYPES = {
+  monitor: { label: "Monitor", icon: Globe, timeLabel: "Last check", responseLabel: "Response" },
+  apm: { label: "APM", icon: AppWindow, timeLabel: "Last request", responseLabel: "p95 (1h)" },
+  host: { label: "Host", icon: Server, timeLabel: "Last heartbeat" },
+};
+
+function Metric({ label, value }) {
+  return (
+    <div className="bg-[#0D1117] rounded-lg p-4">
+      <dt className="text-gray-400 text-sm">{label}</dt>
+      <dd className="text-lg font-semibold text-white mt-2">{value}</dd>
+    </div>
+  );
+}
 
 export default function ServiceCard({ service }) {
+  const type = TYPES[service.type] || { label: service.type, icon: Activity, timeLabel: "Last seen" };
+  const Icon = type.icon;
+
   return (
     <div className="bg-[#161B22] border border-gray-800 rounded-xl p-6 hover:border-emerald-500 transition-all duration-200">
 
-      {/* Header */}
-      {/* Header */}
-<div className="flex items-start justify-between">
-
-  <div className="flex items-center gap-3">
-    <div className="p-2 rounded-lg bg-emerald-500/10">
-      <Server className="w-5 h-5 text-emerald-400" />
-    </div>
-
-    <div>
-      <h2 className="text-lg font-semibold text-white">
-        {service.name}
-      </h2>
-
-      <p className="text-sm text-gray-400">
-        {service.description}
-      </p>
-    </div>
-  </div>
-
-  <ServiceStatusBadge status={service.status} />
-
-</div>
-
-      {/* Metrics */}
-      <div className="grid grid-cols-2 gap-4 mt-6">
-
-        <div className="bg-[#0D1117] rounded-lg p-4">
-          <div className="flex items-center gap-2 text-gray-400 text-sm">
-            <Activity size={16} />
-            Uptime
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2 rounded-lg bg-emerald-500/10">
+            <Icon className="w-5 h-5 text-emerald-400" />
           </div>
 
-          <p className="text-xl font-semibold text-white mt-2">
-            {service.uptime}
-          </p>
-        </div>
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-white truncate">
+              {service.name}
+            </h2>
 
-        <div className="bg-[#0D1117] rounded-lg p-4">
-          <div className="flex items-center gap-2 text-gray-400 text-sm">
-            <Clock3 size={16} />
-            Response
+            <p className="text-sm text-gray-400 truncate">
+              {type.label} · {service.description}
+            </p>
           </div>
-
-          <p className="text-xl font-semibold text-white mt-2">
-            {service.responseTime}
-          </p>
         </div>
 
-        <div className="bg-[#0D1117] rounded-lg p-4">
-          <div className="flex items-center gap-2 text-gray-400 text-sm">
-            <AlertTriangle size={16} />
-            Error Rate
-          </div>
-
-          <p className="text-xl font-semibold text-white mt-2">
-            {service.errorRate}
-          </p>
-        </div>
-
-        <div className="bg-[#0D1117] rounded-lg p-4">
-          <div className="text-gray-400 text-sm">
-            Last Incident
-          </div>
-
-          <p className="text-lg font-semibold text-white mt-2">
-            {service.lastIncident}
-          </p>
-        </div>
-
+        <ServiceStatusBadge status={service.status} />
       </div>
 
-      {/* Health Timeline */}
+      {service.reason && (
+        <p className="mt-4 text-sm text-gray-300">
+          {service.reason}
+          {service.maintenance_ends_at &&
+            ` until ${new Date(service.maintenance_ends_at).toLocaleString()}`}
+        </p>
+      )}
 
-<div className="mt-6">
-  <ServiceTimeline timeline={service.timeline} />
-</div>
+      <dl className="grid grid-cols-1 sm:grid-cols-4 gap-4 mt-6">
+        <Metric
+          label={service.type === "apm" ? "Success rate (24h)" : "Uptime (24h)"}
+          value={formatPercent(service.uptime_percent)}
+        />
 
-      {/* Footer */}
-      <div className="flex items-center justify-between mt-6 pt-4 border-t border-gray-800">
+        {type.responseLabel && (
+          <Metric label={type.responseLabel} value={formatMs(service.response_time_ms)} />
+        )}
 
-  <div>
-    <p className="text-xs text-gray-500">
-      Health Score
-    </p>
+        {service.type === "apm" && (
+          <Metric label="Error rate (1h)" value={formatPercent(service.error_rate)} />
+        )}
 
-    <p className="text-lg font-semibold text-emerald-400">
-      {service.healthScore}%
-    </p>
-  </div>
+        <Metric
+          label={type.timeLabel}
+          value={service.last_seen_at ? new Date(service.last_seen_at).toLocaleString() : "Never"}
+        />
+      </dl>
 
-  <div className="text-right">
-    <p className="text-xs text-gray-500">
-      Status
-    </p>
-
-    <ServiceStatusBadge status={service.status} />
-  </div>
-
-</div>
-
+      <div className="mt-6">
+        <ServiceTimeline timeline={service.timeline} />
+      </div>
     </div>
   );
 }

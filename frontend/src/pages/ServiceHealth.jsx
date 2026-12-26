@@ -6,7 +6,7 @@ import ServiceHealthSummary from "../components/serviceHealth/ServiceHealthSumma
 import ServiceHealthToolbar from "../components/serviceHealth/ServiceHealthToolbar";
 import ServiceList from "../components/serviceHealth/ServiceList";
 import ServiceSkeleton from "../components/serviceHealth/ServiceSkeleton";
-import ApmServiceHealth from "../components/serviceHealth/ApmServiceHealth";
+import EmptyState from "../components/serviceHealth/EmptyState";
 
 export default function ServiceHealth() {
   const {
@@ -14,85 +14,128 @@ export default function ServiceHealth() {
     summary,
     loading,
     error,
+    updatedAt,
     refresh,
   } = useServiceHealth();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
 
   const filteredServices = useMemo(() => {
+    const normalizedSearch = search.trim().toLowerCase();
+
     return services.filter((service) => {
-      const matchesSearch = service.name
-        .toLowerCase()
-        .includes(search.toLowerCase());
+      const searchableText = [
+        service.name,
+        service.description,
+        service.type,
+      ].filter(Boolean).join(" ").toLowerCase();
 
+      const matchesSearch = searchableText.includes(normalizedSearch);
       const matchesStatus =
-        statusFilter === "All" ||
-        service.status === statusFilter;
+        statusFilter === "All" || service.status === statusFilter;
+      const matchesType =
+        typeFilter === "All" || service.type === typeFilter;
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesType;
     });
-  }, [services, search, statusFilter]);
+  }, [services, search, statusFilter, typeFilter]);
 
-  if (error) {
+  if (loading && services.length === 0) {
     return (
-      <div className="text-red-400 text-center py-10">
-        {error}
+      <div className="space-y-6 text-white">
+        <div>
+          <h1 className="text-3xl font-bold">Service Health</h1>
+          <p className="text-gray-400 mt-1">
+            Current health of your monitors, application services and hosts.
+          </p>
+        </div>
+
+        <div className="space-y-5">
+          {[...Array(4)].map((_, index) => (
+            <ServiceSkeleton key={index} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error && services.length === 0) {
+    return (
+      <div className="space-y-4 text-white">
+        <h1 className="text-3xl font-bold">Service Health</h1>
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-300">
+          <p>Failed to load service health.</p>
+          <button
+            type="button"
+            onClick={refresh}
+            className="mt-3 text-sm font-semibold underline hover:text-white"
+          >
+            Try again
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-6 text-white">
-
-      {/* Header */}
-
       <div>
-        <h1 className="text-3xl font-bold">
-          Service Health
-        </h1>
-
+        <h1 className="text-3xl font-bold">Service Health</h1>
         <p className="text-gray-400 mt-1">
-          Monitor the health and availability of all backend services.
+          Current health of your monitors, application services and hosts.
         </p>
       </div>
 
-      {/* Summary */}
-
-      <ServiceHealthSummary
-        totalServices={summary.totalServices}
-        healthyServices={summary.healthyServices}
-        degradedServices={summary.degradedServices}
-        downServices={summary.downServices}
-        overallHealth={summary.overallHealth}
-      />
-
-      {/* Toolbar */}
+      <ServiceHealthSummary summary={summary} />
 
       <ServiceHealthToolbar
         search={search}
         setSearch={setSearch}
         statusFilter={statusFilter}
         setStatusFilter={setStatusFilter}
+        typeFilter={typeFilter}
+        setTypeFilter={setTypeFilter}
         onRefresh={refresh}
       />
 
-      {/* Content */}
+      {error && (
+        <div
+          role="status"
+          className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200"
+        >
+          Could not refresh service health. Showing the last successful data.
+        </div>
+      )}
 
-      {loading ? (
+      {updatedAt && (
+        <p className="text-xs text-gray-500">
+          Last updated: {new Date(updatedAt).toLocaleTimeString()}
+        </p>
+      )}
+
+      {loading && services.length === 0 ? (
         <div className="space-y-5">
           {[...Array(4)].map((_, index) => (
             <ServiceSkeleton key={index} />
           ))}
         </div>
+      ) : filteredServices.length === 0 ? (
+        services.length === 0 ? (
+          <EmptyState
+            title="Nothing to show yet"
+            description="Add a monitor, register a host, or add the APM middleware to an app."
+          />
+        ) : (
+          <EmptyState
+            title="No matching services"
+            description="Try changing your search or filters."
+          />
+        )
       ) : (
         <ServiceList services={filteredServices} />
       )}
-
-      {/* APM health of the user's own services */}
-
-      <ApmServiceHealth />
-
     </div>
   );
 }

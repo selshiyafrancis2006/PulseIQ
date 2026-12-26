@@ -1228,6 +1228,7 @@ const fetchServices = async (userId, { hostId = null, rangeSeconds = 3600 } = {}
 
 module.exports = {
     HEALTH_THRESHOLDS,
+    LATENCY_AND_ERROR_COLUMNS,
     classifyServiceHealth,
     fetchServices,
     verifyHostOwnership,

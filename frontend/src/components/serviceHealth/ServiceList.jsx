@@ -6,7 +6,7 @@ export default function ServiceList({ services }) {
     return (
       <EmptyState
         title="No Services Found"
-        description="There are no services available. Try adjusting your filters or add a new service."
+        description="No service matches your search and filter."
       />
     );
   }

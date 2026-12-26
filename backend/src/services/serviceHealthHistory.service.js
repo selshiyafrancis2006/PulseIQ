@@ -1,0 +1,175 @@
+// Stored history for the Service Health timelines: the last 24 hours in
+// hourly buckets. Each loader returns a Map of target -> Map of hour index
+// (0 = oldest) -> { good, total }, leaving out hours with nothing recorded.
+// Time inside a maintenance window is not counted.
+const db = require('../config/db');
+const {
+    LATENCY_AND_ERROR_COLUMNS,
+    classifyServiceHealth
+} = require('./apm.service');
+const { apmStatus } = require('../utils/serviceHealthStatus');
+
+// Which hour of the range a timestamp falls in. $2 is the start of the range.
+const hourSql = column =>
+    `LEAST(23, FLOOR(EXTRACT(EPOCH FROM (${column} - $2::timestamptz)) / 3600))::int`;
+
+function add(map, key, hour, bucket) {
+    if (!map.has(key)) map.set(key, new Map());
+    map.get(key).set(hour, bucket);
+}
+
+// Good = passing checks, the same figure as monitor uptime.
+async function loadMonitorHistory(userId, { start, end }) {
+    const result = await db.query(
+        `SELECT
+             r.monitor_id,
+             ${hourSql('r.checked_at')} AS hour,
+             COUNT(*)::int AS total,
+             COUNT(*) FILTER (WHERE r.status = 'UP')::int AS good
+         FROM monitor_results r
+         JOIN monitors m ON m.id = r.monitor_id AND m.user_id = $1
+         WHERE r.checked_at >= $2
+           AND r.checked_at <= $3
+           AND NOT r.in_maintenance
+         GROUP BY 1, 2`,
+        [userId, start, end]
+    );
+    const history = new Map();
+
+    for (const row of result.rows) {
+        add(history, row.monitor_id, row.hour, { good: row.good, total: row.total });
+    }
+
+    return history;
+}
+
+// Good = requests without a 5xx. The hour's status comes from the same rule as
+// the current status, so it also reflects latency.
+async function loadApmHistory(userId, { start, end }) {
+    const result = await db.query(
+        `SELECT
+             t.host_id,
+             t.service_name,
+             ${hourSql('t.timestamp')} AS hour,
+             ${LATENCY_AND_ERROR_COLUMNS}
+         FROM traces t
+         JOIN hosts h ON h.id = t.host_id AND h.user_id = $1
+         WHERE t.timestamp >= $2
+           AND t.timestamp <= $3
+           AND NOT EXISTS (
+               SELECT 1
+               FROM maintenance_windows w
+               WHERE w.user_id = $1
+                 AND w.monitor_id IS NULL
+                 AND (w.host_id IS NULL OR w.host_id = t.host_id)
+                 AND t.timestamp >= w.starts_at
+                 AND t.timestamp < w.ends_at
+           )
+         GROUP BY 1, 2, 3`,
+        [userId, start, end]
+    );
+    const history = new Map();
+
+    for (const row of result.rows) {
+        const total = Number(row.request_count);
+
+        add(history, `apm:${row.host_id}:${row.service_name}`, row.hour, {
+            good: total - Number(row.error_count),
+            total,
+            status: apmStatus(classifyServiceHealth(row), false)
+        });
+    }
+
+    return history;
+}
+
+// Counted per minute. A minute is up if a metric sample was collected in it,
+// down if a recorded "host offline" outage covers it, and otherwise unknown.
+async function loadHostHistory(userId, { start, end }) {
+    const result = await db.query(
+        `WITH own AS (
+             SELECT id FROM hosts WHERE user_id = $1
+         ),
+         samples AS (
+             SELECT DISTINCT
+                 s.host_id,
+                 FLOOR(EXTRACT(EPOCH FROM (
+                     COALESCE(s.collected_at, s.timestamp) - $2::timestamptz
+                 )) / 60)::int AS minute
+             FROM metrics s
+             JOIN own ON own.id = s.host_id
+             WHERE COALESCE(s.collected_at, s.timestamp) >= $2
+               AND COALESCE(s.collected_at, s.timestamp) <= $3
+         ),
+         outages AS (
+             SELECT
+                 o.host_id,
+                 o.timestamp AS began,
+                 COALESCE(o.resolved_at, (
+                     SELECT MIN(r.timestamp)
+                     FROM alerts r
+                     WHERE r.host_id = o.host_id
+                       AND r.metric_name = 'host_recovered'
+                       AND r.timestamp > o.timestamp
+                 ), $3::timestamptz) AS ended
+             FROM alerts o
+             JOIN own ON own.id = o.host_id
+             WHERE o.metric_name = 'host_offline'
+               AND o.timestamp <= $3
+         ),
+         minutes AS (
+             SELECT
+                 own.id AS host_id,
+                 g.minute,
+                 $2::timestamptz + g.minute * INTERVAL '1 minute' AS at
+             FROM own
+             CROSS JOIN generate_series(0, 1439) AS g(minute)
+         ),
+         counted AS (
+             SELECT
+                 m.host_id,
+                 m.minute / 60 AS hour,
+                 s.minute IS NOT NULL AS up,
+                 s.minute IS NULL AND EXISTS (
+                     SELECT 1 FROM outages o
+                     WHERE o.host_id = m.host_id
+                       AND m.at >= o.began
+                       AND m.at < o.ended
+                 ) AS down
+             FROM minutes m
+             LEFT JOIN samples s
+               ON s.host_id = m.host_id AND s.minute = m.minute
+             WHERE NOT EXISTS (
+                 SELECT 1
+                 FROM maintenance_windows w
+                 WHERE w.user_id = $1
+                   AND w.monitor_id IS NULL
+                   AND (w.host_id IS NULL OR w.host_id = m.host_id)
+                   AND m.at >= w.starts_at
+                   AND m.at < w.ends_at
+             )
+         )
+         SELECT
+             host_id,
+             hour,
+             COUNT(*) FILTER (WHERE up)::int AS good,
+             COUNT(*) FILTER (WHERE up OR down)::int AS total
+         FROM counted
+         GROUP BY host_id, hour
+         HAVING COUNT(*) FILTER (WHERE up OR down) > 0`,
+        [userId, start, end]
+    );
+    const history = new Map();
+
+    for (const row of result.rows) {
+        add(history, row.host_id, row.hour, { good: row.good, total: row.total });
+    }
+
+    return history;
+}
+
+module.exports = {
+    loadMonitorHistory,
+    loadApmHistory,
+    loadHostHistory
+};
