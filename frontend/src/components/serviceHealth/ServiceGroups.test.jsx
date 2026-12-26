@@ -88,6 +88,6 @@ test("shows the host name for APM members", () => {
 
   fireEvent.click(screen.getByRole("button", { name: "New service" }));
 
-  expect(screen.getByText("api (apm · web)")).toBeInTheDocument();
-  expect(screen.getByText("api (apm · worker)")).toBeInTheDocument();
+  expect(screen.getByText("api (apm Â· web)")).toBeInTheDocument();
+  expect(screen.getByText("api (apm Â· worker)")).toBeInTheDocument();
 });
