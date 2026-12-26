@@ -1,0 +1,329 @@
+
+> frontend@0.0.0 test
+> vitest run --run src/pages/ServiceHealth.test.jsx --reporter=verbose
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90mC:/pulseiq/frontend[39m
+
+[90mstderr[2m | src/pages/ServiceHealth.test.jsx[2m > [22m[2mServiceHealth[2m > [22m[2mlists real services and filters them by status
+[22m[39mAn error occurred in the <Link> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+
+[90mstderr[2m | src/pages/ServiceHealth.test.jsx[2m > [22m[2mServiceHealth[2m > [22m[2mfilters services by type
+[22m[39mAn error occurred in the <Link> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+
+ [31m×[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mlists real services and filters them by status[33m 1045[2mms[22m[39m
+[31m   → Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90mstderr[2m | src/pages/ServiceHealth.test.jsx[2m > [22m[2mServiceHealth[2m > [22m[2msearches service names, descriptions and types
+[22m[39mAn error occurred in the <Link> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+
+ [31m×[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mfilters services by type[33m 1024[2mms[22m[39m
+[31m   → Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90mstderr[2m | src/pages/ServiceHealth.test.jsx[2m > [22m[2mServiceHealth[2m > [22m[2mshows a helpful empty state when filters match no services
+[22m[39mAn error occurred in the <Link> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+
+ [31m×[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22msearches service names, descriptions and types[33m 1043[2mms[22m[39m
+[31m   → Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90mstderr[2m | src/pages/ServiceHealth.test.jsx[2m > [22m[2mServiceHealth[2m > [22m[2mkeeps the last successful data visible when refresh fails
+[22m[39mAn error occurred in the <Link> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+
+ [31m×[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mshows a helpful empty state when filters match no services[33m 1044[2mms[22m[39m
+[31m   → Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+ [31m×[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mkeeps the last successful data visible when refresh fails[33m 1026[2mms[22m[39m
+[31m   → Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mshows an error for an unexpected first response[32m 56[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 5 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mlists real services and filters them by status
+[31m[1mTestingLibraryElementError[22m: Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90m [2m❯[22m waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m86:33[22m[39m
+[36m [2m❯[22m src/pages/ServiceHealth.test.jsx:[2m58:25[22m[39m
+    [90m 56|[39m     render(<ServiceHealth />);
+    [90m 57|[39m
+    [90m 58|[39m     expect(await screen.findByRole("heading", { name: "Checkout" })).t…
+    [90m   |[39m                         [31m^[39m
+    [90m 59|[39m     expect(screen.getByRole("heading", { name: "web-1" })).toBeInTheDo…
+    [90m 60|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mfilters services by type
+[31m[1mTestingLibraryElementError[22m: Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90m [2m❯[22m waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m86:33[22m[39m
+[36m [2m❯[22m src/pages/ServiceHealth.test.jsx:[2m79:25[22m[39m
+    [90m 77|[39m     render(<ServiceHealth />);
+    [90m 78|[39m
+    [90m 79|[39m     expect(await screen.findByRole("heading", { name: "Checkout" })).t…
+    [90m   |[39m                         [31m^[39m
+    [90m 80|[39m
+    [90m 81|[39m     fireEvent.change(screen.getByRole("combobox", { name: "Filter by s…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22msearches service names, descriptions and types
+[31m[1mTestingLibraryElementError[22m: Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90m [2m❯[22m waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m86:33[22m[39m
+[36m [2m❯[22m src/pages/ServiceHealth.test.jsx:[2m94:25[22m[39m
+    [90m 92|[39m     render(<ServiceHealth />);
+    [90m 93|[39m
+    [90m 94|[39m     expect(await screen.findByRole("heading", { name: "Checkout" })).t…
+    [90m   |[39m                         [31m^[39m
+    [90m 95|[39m
+    [90m 96|[39m     fireEvent.change(screen.getByRole("textbox", { name: "Search servi…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mshows a helpful empty state when filters match no services
+[31m[1mTestingLibraryElementError[22m: Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90m [2m❯[22m waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m86:33[22m[39m
+[36m [2m❯[22m src/pages/ServiceHealth.test.jsx:[2m109:25[22m[39m
+    [90m107|[39m     render(<ServiceHealth />);
+    [90m108|[39m
+    [90m109|[39m     expect(await screen.findByRole("heading", { name: "Checkout" })).t…
+    [90m   |[39m                         [31m^[39m
+    [90m110|[39m
+    [90m111|[39m     fireEvent.change(screen.getByRole("textbox", { name: "Search servi…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mkeeps the last successful data visible when refresh fails
+[31m[1mTestingLibraryElementError[22m: Unable to find role="heading" and name "Checkout"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div />[31m
+[36m</body>[31m[39m
+[90m [2m❯[22m waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m86:33[22m[39m
+[36m [2m❯[22m src/pages/ServiceHealth.test.jsx:[2m133:25[22m[39m
+    [90m131|[39m     render(<ServiceHealth />);
+    [90m132|[39m
+    [90m133|[39m     expect(await screen.findByRole("heading", { name: "Checkout" })).t…
+    [90m   |[39m                         [31m^[39m
+    [90m134|[39m
+    [90m135|[39m     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Unhandled Errors [49m[22m[31m⎯⎯⎯⎯⎯⎯[39m
+[31m[1m
+Vitest caught 5 unhandled errors during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.[22m[39m
+
+[31m⎯⎯⎯⎯⎯[39m[1m[41m Uncaught Exception [49m[22m[31m⎯⎯⎯⎯⎯[39m
+[31m[1mTypeError[22m: Cannot destructure property 'basename' of 'React10.useContext(...)' as it is null.[39m
+[90m [2m❯[22m LinkWithRef node_modules/react-router/dist/development/chunk-LFPYN7LY.mjs:[2m10031:11[22m[39m
+[90m [2m❯[22m Object.react_stack_bottom_frame node_modules/react-dom/cjs/react-dom-client.development.js:[2m25904:20[22m[39m
+[90m [2m❯[22m renderWithHooks node_modules/react-dom/cjs/react-dom-client.development.js:[2m7662:22[22m[39m
+[90m [2m❯[22m updateForwardRef node_modules/react-dom/cjs/react-dom-client.development.js:[2m9724:19[22m[39m
+[90m [2m❯[22m beginWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m12117:18[22m[39m
+[90m [2m❯[22m runWithFiberInDEV node_modules/react-dom/cjs/react-dom-client.development.js:[2m874:13[22m[39m
+[90m [2m❯[22m performUnitOfWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m17641:22[22m[39m
+[90m [2m❯[22m workLoopSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17469:41[22m[39m
+[90m [2m❯[22m renderRootSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17450:11[22m[39m
+[90m [2m❯[22m performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.development.js:[2m16583:35[22m[39m
+
+[31mThis error originated in "[1msrc/pages/ServiceHealth.test.jsx[22m" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.[39m
+[31mThe last test to run before this error was "[1mlists real services and filters them by status[22m". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.[39m
+
+[31m⎯⎯⎯⎯⎯[39m[1m[41m Uncaught Exception [49m[22m[31m⎯⎯⎯⎯⎯[39m
+[31m[1mTypeError[22m: Cannot destructure property 'basename' of 'React10.useContext(...)' as it is null.[39m
+[90m [2m❯[22m LinkWithRef node_modules/react-router/dist/development/chunk-LFPYN7LY.mjs:[2m10031:11[22m[39m
+[90m [2m❯[22m Object.react_stack_bottom_frame node_modules/react-dom/cjs/react-dom-client.development.js:[2m25904:20[22m[39m
+[90m [2m❯[22m renderWithHooks node_modules/react-dom/cjs/react-dom-client.development.js:[2m7662:22[22m[39m
+[90m [2m❯[22m updateForwardRef node_modules/react-dom/cjs/react-dom-client.development.js:[2m9724:19[22m[39m
+[90m [2m❯[22m beginWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m12117:18[22m[39m
+[90m [2m❯[22m runWithFiberInDEV node_modules/react-dom/cjs/react-dom-client.development.js:[2m874:13[22m[39m
+[90m [2m❯[22m performUnitOfWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m17641:22[22m[39m
+[90m [2m❯[22m workLoopSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17469:41[22m[39m
+[90m [2m❯[22m renderRootSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17450:11[22m[39m
+[90m [2m❯[22m performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.development.js:[2m16583:35[22m[39m
+
+[31mThis error originated in "[1msrc/pages/ServiceHealth.test.jsx[22m" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.[39m
+[31mThe last test to run before this error was "[1mfilters services by type[22m". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.[39m
+
+[31m⎯⎯⎯⎯⎯[39m[1m[41m Uncaught Exception [49m[22m[31m⎯⎯⎯⎯⎯[39m
+[31m[1mTypeError[22m: Cannot destructure property 'basename' of 'React10.useContext(...)' as it is null.[39m
+[90m [2m❯[22m LinkWithRef node_modules/react-router/dist/development/chunk-LFPYN7LY.mjs:[2m10031:11[22m[39m
+[90m [2m❯[22m Object.react_stack_bottom_frame node_modules/react-dom/cjs/react-dom-client.development.js:[2m25904:20[22m[39m
+[90m [2m❯[22m renderWithHooks node_modules/react-dom/cjs/react-dom-client.development.js:[2m7662:22[22m[39m
+[90m [2m❯[22m updateForwardRef node_modules/react-dom/cjs/react-dom-client.development.js:[2m9724:19[22m[39m
+[90m [2m❯[22m beginWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m12117:18[22m[39m
+[90m [2m❯[22m runWithFiberInDEV node_modules/react-dom/cjs/react-dom-client.development.js:[2m874:13[22m[39m
+[90m [2m❯[22m performUnitOfWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m17641:22[22m[39m
+[90m [2m❯[22m workLoopSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17469:41[22m[39m
+[90m [2m❯[22m renderRootSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17450:11[22m[39m
+[90m [2m❯[22m performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.development.js:[2m16583:35[22m[39m
+
+[31mThis error originated in "[1msrc/pages/ServiceHealth.test.jsx[22m" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.[39m
+[31mThe last test to run before this error was "[1msearches service names, descriptions and types[22m". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.[39m
+
+[31m⎯⎯⎯⎯⎯[39m[1m[41m Uncaught Exception [49m[22m[31m⎯⎯⎯⎯⎯[39m
+[31m[1mTypeError[22m: Cannot destructure property 'basename' of 'React10.useContext(...)' as it is null.[39m
+[90m [2m❯[22m LinkWithRef node_modules/react-router/dist/development/chunk-LFPYN7LY.mjs:[2m10031:11[22m[39m
+[90m [2m❯[22m Object.react_stack_bottom_frame node_modules/react-dom/cjs/react-dom-client.development.js:[2m25904:20[22m[39m
+[90m [2m❯[22m renderWithHooks node_modules/react-dom/cjs/react-dom-client.development.js:[2m7662:22[22m[39m
+[90m [2m❯[22m updateForwardRef node_modules/react-dom/cjs/react-dom-client.development.js:[2m9724:19[22m[39m
+[90m [2m❯[22m beginWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m12117:18[22m[39m
+[90m [2m❯[22m runWithFiberInDEV node_modules/react-dom/cjs/react-dom-client.development.js:[2m874:13[22m[39m
+[90m [2m❯[22m performUnitOfWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m17641:22[22m[39m
+[90m [2m❯[22m workLoopSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17469:41[22m[39m
+[90m [2m❯[22m renderRootSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17450:11[22m[39m
+[90m [2m❯[22m performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.development.js:[2m16583:35[22m[39m
+
+[31mThis error originated in "[1msrc/pages/ServiceHealth.test.jsx[22m" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.[39m
+[31mThe last test to run before this error was "[1mshows a helpful empty state when filters match no services[22m". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.[39m
+
+[31m⎯⎯⎯⎯⎯[39m[1m[41m Uncaught Exception [49m[22m[31m⎯⎯⎯⎯⎯[39m
+[31m[1mTypeError[22m: Cannot destructure property 'basename' of 'React10.useContext(...)' as it is null.[39m
+[90m [2m❯[22m LinkWithRef node_modules/react-router/dist/development/chunk-LFPYN7LY.mjs:[2m10031:11[22m[39m
+[90m [2m❯[22m Object.react_stack_bottom_frame node_modules/react-dom/cjs/react-dom-client.development.js:[2m25904:20[22m[39m
+[90m [2m❯[22m renderWithHooks node_modules/react-dom/cjs/react-dom-client.development.js:[2m7662:22[22m[39m
+[90m [2m❯[22m updateForwardRef node_modules/react-dom/cjs/react-dom-client.development.js:[2m9724:19[22m[39m
+[90m [2m❯[22m beginWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m12117:18[22m[39m
+[90m [2m❯[22m runWithFiberInDEV node_modules/react-dom/cjs/react-dom-client.development.js:[2m874:13[22m[39m
+[90m [2m❯[22m performUnitOfWork node_modules/react-dom/cjs/react-dom-client.development.js:[2m17641:22[22m[39m
+[90m [2m❯[22m workLoopSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17469:41[22m[39m
+[90m [2m❯[22m renderRootSync node_modules/react-dom/cjs/react-dom-client.development.js:[2m17450:11[22m[39m
+[90m [2m❯[22m performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.development.js:[2m16583:35[22m[39m
+
+[31mThis error originated in "[1msrc/pages/ServiceHealth.test.jsx[22m" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.[39m
+[31mThe last test to run before this error was "[1mkeeps the last successful data visible when refresh fails[22m". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.[39m
+[31m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m1 passed[39m[22m[90m (6)[39m
+[2m     Errors [22m [1m[31m5 errors[39m[22m
+[2m   Start at [22m 15:00:12
+[2m   Duration [22m 9.38s[2m (tests 61%, environment 32%, setup 4%, import 2%, transform 1%)[22m
+

@@ -1,0 +1,492 @@
+
+> frontend@0.0.0 test
+> vitest run --run --reporter=verbose
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90mC:/pulseiq/frontend[39m
+
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mloads the latest requests for the host and range[33m 1266[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22msubmits HTTP defaults and failure threshold[33m 1804[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows an empty state instead of loading forever when the user has no hosts[33m 504[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows the hosts error when hosts could not be loaded[33m 1645[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows loading while the hosts are still loading[32m 73[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrenders the Alert History heading and description[33m 1606[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22msubmits custom HTTP configuration[33m 859[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mfetches alerts from the API on mount[32m 208[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22mrejects invalid headers JSON[33m 317[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mrestores host and service from a shared alert URL[33m 2088[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mloads the selected host's processes from the per-host endpoint[33m 1737[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows loading, then the anomaly rows[33m 698[2mms[22m[39m
+ [32m✓[39m src/pages/ApiTests.test.jsx[2m > [22mApiTests page[2m > [22mshows schedule state and trends[33m 1309[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22mrejects invalid expected status codes[33m 303[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mshows tab counts and only the windows of the selected tab[33m 2244[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mshows Everything for a window without a monitor[32m 67[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mnever calls the old server-wide endpoint[32m 209[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mexplains when the host has not reported processes yet[32m 86[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrestores filters from a shared URL[33m 333[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows the empty message when the host has no anomalies[32m 134[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mrequests every endpoint with the default 1h range[33m 826[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22msubmits failure threshold for TCP without HTTP settings[33m 360[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrestores kind, rule, and acknowledgement filters from a shared URL[33m 649[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mrenders host list and summary counts[33m 3543[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mwarns when the list is older than three reporting intervals[32m 188[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mcreates an immediate one-hour window for all monitors[33m 463[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22msubmits a custom TCP timeout and rejects one below 1000 ms[33m 457[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22muses the interval the agent reports instead of a fixed two minutes[33m 369[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.1[2m > [22mloads existing HTTP settings when editing[32m 118[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mshows an error state with a retry button when the request fails[33m 714[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mshows percentiles and a 5xx-based error rate per route and overall[33m 714[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfalls back to a 30 second interval for an agent that does not send one[32m 167[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows the loading state[32m 94[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows the empty state when no hosts exist[32m 14[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows a tag-specific empty state[32m 42[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22msubmits the default 60-second heartbeat grace period[32m 127[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mfalls back to a generic message when the error has no response body[32m 118[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows a load error and retries with the current tag filter[33m 315[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msays the host is offline when the host status is offline[32m 155[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22msubmits a custom heartbeat grace period[32m 177[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mdoes not say offline for an online host[32m 166[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mdraws latency, throughput and error-rate charts, leaving gaps for empty buckets[32m 287[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mwrites kind, rule, and acknowledgement selections to the URL and API[33m 713[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mclears the previous host rows while the next host loads[32m 299[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mshows an error and keeps the page usable when the request fails[32m 124[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22mrejects invalid heartbeat grace period -1[32m 211[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mignores a late response for a host that is no longer selected[32m 163[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22mrejects invalid heartbeat grace period 86401[32m 247[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mre-requests with the chosen range and updates the heading[33m 384[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mthe Slowest and Failing views set sort and status[33m 3533[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mignores a slow response for a range that is no longer selected[33m 335[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mshows an empty state naming the range when there is no traffic[32m 75[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mkeeps the rows and shows a banner when a background refresh fails[32m 226[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows refreshing state[32m 207[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfetches the other host when the selection changes[32m 290[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mshows a message and fetches nothing when there are no hosts[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22mrejects invalid heartbeat grace period 1.5[32m 138[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.3 heartbeat grace period[2m > [22mloads the saved heartbeat grace period when editing[32m 65[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mshows the persisted severity, not a score cut-off[32m 196[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mfilters hosts by name without changing the underlying list[33m 631[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mfalls back to a 5σ cut-off when a row has no severity[32m 125[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.4 DNS expected values[2m > [22msubmits trimmed DNS expected values and ignores blank lines[32m 245[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfilters the loaded processes by search text[33m 306[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.4 DNS expected values[2m > [22msubmits an empty array when no DNS expected values are configured[32m 187[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows a message when the name search has no matches[32m 114[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mshows whether it came from the fast path or the hourly rollup[32m 133[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mwrites selected filters to the URL and removes default values[33m 836[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mshows the host's real totals, not the number of listed processes[32m 261[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mapplies method, status, route and minimum duration filters[33m 583[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mshows how long an incident lasted[32m 186[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mapplies a trimmed tag filter[33m 363[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mthe Host filter reaches the API and the URL[33m 4164[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - G5.4 DNS expected values[2m > [22mloads saved DNS expected values when editing[32m 117[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mshows service and route for APM anomalies and the metric label and unit[32m 122[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfalls back to the listed processes when the agent sends no totals[32m 145[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mopens a route drill-down and returns to the route list[33m 667[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msays so when the OS does not report process state[32m 182[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22msubmits the default SLO target and window[32m 244[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mclears the active tag filter[32m 78[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mdoes not send a minimum duration that is not a whole number[32m 259[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mwhat each row shows[2m > [22mmarks a drop below the baseline[32m 241[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mcolours each status pill by state[32m 103[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mdetection status[2m > [22mshows per-metric detection state and the fast path setting[32m 107[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22msubmits custom SLO settings[32m 219[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mcloses the drill-down when the host changes[33m 344[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfilters by the state the OS reported[32m 171[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mthe Metric filter reaches the API and the URL[33m 526[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mdetection status[2m > [22mstill shows the anomalies when the detection status cannot be loaded[32m 120[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO target 89[32m 190[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mvalidates a required host name before registration[33m 351[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mchanging the status[2m > [22msends the new status and updates the row[32m 193[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page[2m > [22mshows an error message when the first load fails[32m 109[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrestores filter selections with browser Back and Forward[33m 1028[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO target 100.01[32m 164[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mclicking a column header sorts by it and flips the direction[33m 471[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mthe Status filter reaches the API and the URL[33m 502[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mchanging the status[2m > [22mkeeps the old status and shows the error when the update fails[32m 122[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mchanging the status[2m > [22mdoes not send a request when the status is unchanged[32m 48[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mlists the host services with health, environment and version[32m 256[2mms[22m[39m
+ [32m✓[39m src/pages/ApiTests.test.jsx[2m > [22mApiTests page[2m > [22m"New test" stays blank and saving creates instead of overwriting[33m 3423[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrestores custom date range values from a shared URL[32m 260[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mmuting[2m > [22mmutes a host metric series for the chosen duration[32m 108[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msorting[2m > [22mstarts with CPU, highest first, and says so in aria-sort[33m 454[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mshows the loading state while rules are being fetched[33m 808[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO target 99.999[32m 184[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mpages through results and returns to page 1 when a filter changes[33m 434[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mmuting[2m > [22mincludes service and route when muting an APM series[32m 88[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO window 0[32m 266[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mfetches and renders alert rules[33m 360[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mshows an empty state when no rules exist[32m 74[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mdisables Next on the last page[32m 169[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mclears alert filters without removing unrelated URL parameters[33m 309[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mshows the error banner, keeps the alerts and recovers on Retry[33m 498[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mmuting[2m > [22mshows the error when muting fails[32m 126[2mms[22m[39m
+[90mstderr[2m | src/pages/Hosts.test.jsx[2m > [22m[2mHosts page[2m > [22m[2mshows a registration API error
+[22m[39mFailed to register host: { response: { data: { error: [32m'Host name already exists'[39m } } }
+
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mchoosing a service filters every APM request to it[33m 361[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mregisters a host with trimmed name and parsed tags[33m 410[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mpinned to a route it hides the method and route filters and always sends them[32m 113[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO window 366[32m 124[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrenders alerts returned by the API[32m 128[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msorting[2m > [22mclicking the active header reverses the direction[33m 448[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mschedules a custom-length window for one monitor[33m 3062[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mrejects invalid SLO window 1.5[32m 181[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorForm.test.jsx[2m > [22mMonitorForm - SLO configuration[2m > [22mloads saved SLO settings when editing[32m 40[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mhandles an API error and exits the loading state[32m 153[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mshows an empty state when nothing matches[32m 99[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22moffers a way back when the current page no longer exists[32m 83[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdisplays summary counts calculated from all alerts[32m 188[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mgoes back one page when the current page empties[32m 259[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows a registration API error[33m 599[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mdisplays statistics calculated from all rules[32m 230[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mclicking the selected service in the table clears the filter[33m 358[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mignores a slow response for filters that are no longer selected[32m 158[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mshows triggered and resolved statuses for regular alerts[32m 136[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mshows placeholders until the first page arrives[32m 137[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mdoes not call the API when the form is invalid[33m 464[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msorting[2m > [22msorts by name (ignoring case) and by PID, smallest first[33m 446[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22msearches rules by metric name[32m 213[2mms[22m[39m
+ [32m✓[39m src/components/apm/ApmRequestsTable.test.jsx[2m > [22mApmRequestsTable[2m > [22mshows an error message when loading fails[32m 83[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mannounces new alerts instead of moving the cards[32m 251[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mcloses the registration result when Done is clicked[33m 443[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mshows the host-offline explanation for offline alerts[32m 110[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mshows an empty result when the search has no matches[32m 219[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mshows the server message when creating fails[32m 276[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mfilters and paging[2m > [22msends the chosen filters and says when nothing matches[32m 158[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mvalidates the host name in the edit form[32m 228[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mfilters alerts by critical severity[33m 389[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mfilters enabled rules[32m 126[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mends an active window right now[32m 196[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mthe service filter is scoped to the route drill-down[33m 571[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mapplies a change that brings no new alert straight away[32m 279[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mshows when the list was last updated[32m 83[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msorting[2m > [22mthe select and the direction button change the sort too[33m 508[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mfilters disabled rules[32m 164[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.tier4.test.jsx[2m > [22mAlertHistory page: filters, errors, paging and updates[2m > [22mmarks the chosen severity as pressed[32m 174[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mswitching host clears the chosen service[32m 260[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msorting[2m > [22mheaders are real buttons, so the keyboard can use them[32m 128[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mfilters rules by severity[32m 128[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22moffers End now only for active windows[32m 271[2mms[22m[39m
+[90mstderr[2m | src/pages/Hosts.test.jsx[2m > [22m[2mHosts page[2m > [22m[2mshows an edit API error
+[22m[39mFailed to update host: { response: { data: { error: [32m'Host update rejected'[39m } } }
+
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mstill shows the routes when the services request fails[32m 136[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mno longer shows a Last Updated column[32m 143[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mshows a skeleton, not zeros, until the first response[32m 37[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mcombines status and severity filters[32m 154[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22msorts rules by metric name[32m 70[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mfilters alerts by warning severity[33m 456[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mupdates a host with trimmed name and parsed tags[33m 333[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mopens the host named in the URL[32m 156[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22msorts rules by highest threshold first[32m 113[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mdeletes a window only after confirmation[32m 265[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows an edit API error[32m 239[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mcancels API-key regeneration without calling the hook[32m 123[2mms[22m[39m
+ [32m✓[39m src/pages/Apm.test.jsx[2m > [22mApm page services[2m > [22mshows no selector or services table for a host without services[32m 260[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mopens and highlights the PID named in the URL[32m 118[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mjudges offline by the linked host, not the default one[32m 49[2mms[22m[39m
+[90mstderr[2m | src/pages/Hosts.test.jsx[2m > [22m[2mHosts page[2m > [22m[2mshows an API-key regeneration error
+[22m[39mFailed to regenerate API key: { response: { data: { error: [32m'Key rotation failed'[39m } } }
+
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22msorts rules by lowest threshold first[32m 140[2mms[22m[39m
+ [32m✓[39m src/pages/ApiTests.test.jsx[2m > [22mApiTests page[2m > [22medits made in the form are what gets saved[33m 2069[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22moffers and applies all severities accepted by the history API[33m 335[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22msays so when the host in the URL does not exist[32m 75[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mextends an active window and offers no delete[33m 346[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mregenerates an API key and displays the one-time result[32m 207[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows an API-key regeneration error[32m 165[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mremembers the filter and sort[32m 229[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22msorts rules by severity[32m 263[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mcancels host deletion without calling the hook[32m 105[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mshows the detail fields of a process when its row is opened[32m 218[2mms[22m[39m
+[90mstderr[2m | src/pages/Hosts.test.jsx[2m > [22m[2mHosts page[2m > [22m[2mshows a host deletion error
+[22m[39mFailed to delete host: { response: { data: { error: [32m'Host deletion failed'[39m } } }
+
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mupdates the filtered summary when a severity filter is applied[32m 260[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mdeletes the selected host after confirmation[32m 227[2mms[22m[39m
+ [32m✓[39m src/pages/Hosts.test.jsx[2m > [22mHosts page[2m > [22mshows a host deletion error[32m 177[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrestores all alerts when the all filter is selected[33m 540[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mgroups by name and expands to the listed members[33m 419[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mfilters and paging[2m > [22mloads the next page on request[33m 2550[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mkeeps summary counts based on all alerts when a filter is applied[33m 451[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mshows no alert cards when the API returns an empty array[32m 53[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mactive mutes[2m > [22mlists a mute and cancels it[32m 202[2mms[22m[39m
+ [32m✓[39m src/pages/Anomalies.test.jsx[2m > [22mAnomalies page[2m > [22mactive mutes[2m > [22mkeeps the mute and shows the error when cancelling fails[32m 110[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mcannot group when the agent sends no groups[32m 186[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mlogs an API error without crashing the page[32m 205[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mfetches again when the live socket announces a new snapshot[32m 202[2mms[22m[39m
+ [32m✓[39m src/pages/ApiTests.test.jsx[2m > [22mApiTests page[2m > [22man incomplete form row blocks saving[33m 1457[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mreloads the list only when the version changes[32m 228[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mreloads the list once a minute even without a version change[32m 72[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mbatched process sparklines[2m > [22mloads one sparkline response for the host and renders per-process trends[32m 297[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22msaves only the fields that were edited[33m 1599[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdoes not poll while the tab is hidden and reloads on return[32m 168[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mexpands and collapses rule details[32m 211[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mrequests the next page of a long list[32m 231[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mMaintenanceWindows page[2m > [22mshows an error when the windows cannot be loaded[32m 19[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mpages forward and back with cursors[32m 295[2mms[22m[39m
+ [32m✓[39m src/pages/ApiTests.test.jsx[2m > [22mApiTests page[2m > [22mJSON mode and form mode show the same steps[33m 744[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mdisables an active rule through the API[33m 1363[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mprocess history drill-down[2m > [22mrenders CPU and memory charts and reloads when the range changes[33m 443[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mloads the filter options once, not with every refresh[32m 80[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mrefreshes the filter options when an alert shows a metric they lack[32m 73[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22menables a disabled rule through the API[32m 152[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mprocess history drill-down[2m > [22mbreaks the history line where no data was recorded[33m 301[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mkeeps showing alerts when the filter options fail to load[32m 157[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mstops polling after the page unmounts[32m 62[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mhost and recurring windows[2m > [22mcreates a window for one host and says what it mutes[33m 434[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mprocess history drill-down[2m > [22mshows an empty state when no history samples exist[32m 276[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mupdates a threshold through the edit form[33m 418[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mprocess history drill-down[2m > [22mshows an error when the history API fails[32m 200[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22macknowledges an alert and updates its card[33m 314[2mms[22m[39m
+ [32m✓[39m src/pages/MaintenanceWindows.test.jsx[2m > [22mhost and recurring windows[2m > [22mcreates a weekly window with a time zone[33m 555[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mkeeps acknowledgement available and displays an error when the request fails[32m 280[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mdoes not call the API for an invalid threshold[33m 390[2mms[22m[39m
+ [32m✓[39m src/pages/Processes.test.jsx[2m > [22mProcesses page[2m > [22mprocess history drill-down[2m > [22mshows a loading state while history is being fetched[32m 181[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mshows acknowledged status without an acknowledge button for an already acknowledged alert[32m 140[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mcreates a rule through the page and displays it[33m 303[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mdeletes a rule after confirmation[32m 241[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mkeeps the page usable when a rule update fails[33m 404[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mkeeps the alert card and open drawer synchronized after unacknowledging[33m 777[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mpersistently unacknowledges an alert from its card[32m 299[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mcreates an APM rule through the page and displays it[33m 460[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdisables the card unacknowledge button while the request is pending[33m 356[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mopens the matching standard rule from a shared URL[32m 159[2mms[22m[39m
+ [32m✓[39m src/pages/AlertRules.test.jsx[2m > [22mAlertRules page[2m > [22mopens the matching watched-process rule from a shared URL[32m 225[2mms[22m[39m
+[90mstderr[2m | src/pages/AlertHistory.test.jsx[2m > [22m[2mAlertHistory page[2m > [22m[2mkeeps an alert acknowledged when the API returns no reverted IDs
+[22m[39mFailed to unacknowledge alert Error: This acknowledgement could not be undone. It may belong to another user or may already have changed.
+    at handleUnacknowledge (C:/pulseiq/frontend/src/pages/AlertHistory.jsx:597:15)
+
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mkeeps an alert acknowledged when the API returns no reverted IDs[33m 719[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdisplays an error and keeps the alert acknowledged when unacknowledgement fails[33m 475[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mallows selection only for active unacknowledged alerts[32m 225[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mselects all eligible alerts visible on the current page[32m 242[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mbulk acknowledges selected alerts and displays the result[33m 350[2mms[22m[39m
+[90mstderr[2m | src/pages/AlertHistory.test.jsx[2m > [22m[2mAlertHistory page[2m > [22m[2mretains selection and displays an error when bulk acknowledgement fails
+[22m[39mFailed to bulk acknowledge alerts Error: Bulk request failed
+    at C:/pulseiq/frontend/src/pages/AlertHistory.test.jsx:917:45
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:2801:20
+
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mretains selection and displays an error when bulk acknowledgement fails[33m 648[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22msends the note and can undo the acknowledgement[33m 397[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdoes not send a banner Undo request while the card unacknowledge request is pending[33m 425[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mshows loading state before host data is available[32m 137[2mms[22m[39m
+[90mstderr[2m | src/pages/AlertHistory.test.jsx[2m > [22m[2mAlertHistory page[2m > [22m[2mexports with the current filters and reports a failure
+[22m[39mFailed to export alerts Error: Too many exports.
+    at C:/pulseiq/frontend/src/pages/AlertHistory.test.jsx:1016:46
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:2801:20
+
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mdisables card unacknowledge while the banner Undo request is pending[33m 424[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mexports with the current filters and reports a failure[32m 170[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mreads search from the URL and passes it to the history API[32m 73[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable timestamps[2m > [22mdisplays collected_at instead of the server receipt timestamp[33m 546[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mloads host details, metrics, and alerts[32m 247[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable timestamps[2m > [22msorts chronologically using collected_at[32m 116[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable timestamps[2m > [22mfalls back to timestamp when collected_at is unavailable[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable timestamps[2m > [22msearches using the collection timestamp[32m 54[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mshows the correct CPU status at 74.99% Normal[32m 16[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mshows offline state and last-known metrics for an offline host[32m 135[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mshows pending state while waiting for the first heartbeat[32m 81[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mshows the correct CPU status at 75% Warning[32m 11[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mshows the correct CPU status at 89.99% Warning[32m 35[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mshows the correct CPU status at 90% Critical[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mdoes not show percentage status badges for network_in[32m 39[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.deeplink.test.jsx[2m > [22mAlert History deep link[2m > [22mopens an alert that is not on the page by fetching it[33m 500[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable metric status[2m > [22mdoes not show percentage status badges for network_out[32m 19[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.test.jsx[2m > [22mAlertHistory page[2m > [22mreplaces browser history while typing in search[33m 520[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable with several selected metrics[2m > [22mshows one column per selected metric, in the selected order[32m 135[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable with several selected metrics[2m > [22mshows each metric value and applies its own status[32m 85[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mrenders offline and recovered alert descriptions[32m 71[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mshows an API error and retries successfully[33m 450[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable with several selected metrics[2m > [22mshows a dash for a metric missing from a row[32m 95[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable with several selected metrics[2m > [22mranks Highest and Lowest by the first selected metric, missing values last[33m 356[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable accessibility and empty states[2m > [22mprovides accessible names for search and sorting controls[32m 27[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable accessibility and empty states[2m > [22mshows an empty state when there are no metrics[32m 10[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricsTable.test.jsx[2m > [22mMetricsTable accessibility and empty states[2m > [22mshows a search-specific empty state when no rows match[32m 24[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mprovides an accessible name for the time-range select[33m 665[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.deeplink.test.jsx[2m > [22mAlert History deep link[2m > [22muses the alert already in the list without another request[33m 321[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22msends warning, critical and recovery thresholds[33m 876[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mchanges the metrics time range and reloads data[33m 446[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mprovides accessible names for metric checkboxes[32m 109[2mms[22m[39m
+ [32m✓[39m src/pages/HostDetails.test.jsx[2m > [22mHostDetails page[2m > [22mloads older alerts and removes duplicate alert IDs[32m 291[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mupdates the selected time range[32m 119[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mrejects levels on the wrong side of the warning threshold[33m 302[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mdisables incompatible steps and P95 for rolled-up ranges[32m 199[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mallows selecting a custom time range[32m 45[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mshows custom date/time inputs and updates their values[32m 43[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.deeplink.test.jsx[2m > [22mAlert History deep link[2m > [22mopening from a card puts the id in the URL and closing removes it[33m 818[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mturns minutes into duration_seconds[32m 154[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector accessibility[2m > [22mdisplays custom range validation errors accessibly[32m 44[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector interactions[2m > [22madds a metric when an unchecked metric is selected[32m 85[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.deeplink.test.jsx[2m > [22mAlert History deep link[2m > [22msays so and drops the link when the alert does not exist[32m 174[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mroutes to selected channels and requires at least one[32m 210[2mms[22m[39m
+ [32m✓[39m src/pages/AlertHistory.deeplink.test.jsx[2m > [22mAlert History deep link[2m > [22mignores a link that is not a valid id[32m 142[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector interactions[2m > [22mremoves a selected metric when another metric remains selected[32m 96[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector interactions[2m > [22mprevents removing the final selected metric[32m 50[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22msends the no-data limit[32m 123[2mms[22m[39m
+ [32m✓[39m src/components/metrics/MetricSelector.test.jsx[2m > [22mMetricSelector interactions[2m > [22mupdates the step and aggregation selections[32m 66[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mclears settings on an existing rule by sending null[32m 155[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mpreviews with only the fields that decide when the rule fires[32m 108[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.tier3.test.jsx[2m > [22mAlertRuleForm tier 3 settings[2m > [22mshows a preview error without crashing[32m 70[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mcreates a global rule with default values[33m 579[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mcreates a host-specific rule[33m 359[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mlinks the host name to its detail page[33m 772[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects percentage thresholds above 100[32m 108[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mlinks a watched process with its host and PID[32m 63[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mlinks an APM service and encodes its name[32m 50[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mlinks a standard alert rule with its typed ID[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mlinks a watched-process rule with its typed ID[32m 58[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertCard.links.test.jsx[2m > [22mAlertCard deep links[2m > [22mkeeps host text non-clickable when the host ID is missing[32m 25[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects negative network thresholds[32m 147[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22mrenders creation form with default values[32m 175[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrequires a host when host-specific scope is selected[32m 134[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22mrejects an empty process name[33m 456[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects invalid consecutive sample count 0[32m 174[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22mrejects a CPU threshold above 100[32m 159[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects invalid consecutive sample count -1[32m 111[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects invalid consecutive sample count 3601[32m 76[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mlists real services and filters them by status[33m 1032[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22mloads the default ALL mode without displaying the channel list[33m 605[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mrejects invalid consecutive sample count 1.5[32m 88[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mexposes only the four supported backend operators[32m 30[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mdoes not offer APM metrics[32m 34[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/AlertRuleForm.test.jsx[2m > [22mAlertRuleForm[2m > [22mloads existing rule values when editing[32m 62[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22msubmits a normalized global process rule[32m 144[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22mrequires a host when host scope is selected[32m 84[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mfilters services by type[32m 288[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22mshows selected channels and allows changing the selection[33m 332[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22msubmits memory rules with the selected host[32m 188[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleForm.test.jsx[2m > [22mProcessRuleForm[2m > [22mloads existing values when editing[32m 52[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22msearches service names, descriptions and types[32m 238[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mshows a helpful empty state when filters match no services[32m 145[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22msaves the selected channel IDs[33m 347[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mkeeps the last successful data visible when refresh fails[32m 266[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22mallows intentionally saving SELECTED mode with no channels[32m 183[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealth.test.jsx[2m > [22mServiceHealth[2m > [22mshows an error for an unexpected first response[32m 98[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22mprevents saving SELECTED mode when channels fail to load[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorNotificationRouting.test.jsx[2m > [22mMonitorNotificationRouting[2m > [22mprevents saving when monitor routing settings fail to load[32m 54[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mdiscovers metrics for the selected host[33m 643[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mqueries the selected metric and renders chart and table[32m 67[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mfetches new observations when the selected metric changes[32m 175[2mms[22m[39m
+ [32m✓[39m src/pages/MonitorDetails.test.jsx[2m > [22mMonitorDetails event acknowledgement[2m > [22macknowledges an incident and displays its acknowledgement timestamp[33m 734[2mms[22m[39m
+ [32m✓[39m src/pages/MonitorDetails.test.jsx[2m > [22mMonitorDetails event acknowledgement[2m > [22mshows a disabled pending state while acknowledgement is processing[33m 310[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mshows an empty state when no custom metrics are discovered[32m 109[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mprompts the user to select a host when no host is selected[32m 36[2mms[22m[39m
+ [32m✓[39m src/components/dashboards/AddWidgetModal.test.jsx[2m > [22mAddWidgetModal APM widget[2m > [22moffers the host services, sorted, after "All services"[33m 900[2mms[22m[39m
+ [32m✓[39m src/pages/MonitorDetails.test.jsx[2m > [22mMonitorDetails event acknowledgement[2m > [22mdisplays an API error and keeps the incident unacknowledged[32m 295[2mms[22m[39m
+ [32m✓[39m src/pages/MonitorDetails.test.jsx[2m > [22mMonitorDetails event acknowledgement[2m > [22mshows the timestamp without an acknowledgement button for an acknowledged incident[32m 62[2mms[22m[39m
+ [32m✓[39m src/components/dashboards/AddWidgetModal.test.jsx[2m > [22mAddWidgetModal APM widget[2m > [22madds a widget for all services by default[32m 289[2mms[22m[39m
+ [32m✓[39m src/components/dashboards/AddWidgetModal.test.jsx[2m > [22mAddWidgetModal APM widget[2m > [22madds a widget pinned to the chosen service[32m 175[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsExplorer.test.jsx[2m > [22mCustomMetricsExplorer[2m > [22mrejects a future custom range without querying observations[33m 648[2mms[22m[39m
+ [32m✓[39m src/components/dashboards/AddWidgetModal.test.jsx[2m > [22mAddWidgetModal APM widget[2m > [22mchanging host clears the service and loads that host's services[32m 244[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mshows loading state while the detail request is pending[33m 799[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mloads service details, metrics, timeline and monitor events[32m 219[2mms[22m[39m
+ [32m✓[39m src/components/dashboards/AddWidgetModal.test.jsx[2m > [22mAddWidgetModal APM widget[2m > [22mstill lets the person add the widget when the services request fails[32m 142[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mrenders host alerts and anomalies with the host resource link[32m 87[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mrenders the APM resource link with its query string[32m 89[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mshows a specific message when the service is not found[32m 23[2mms[22m[39m
+ [32m✓[39m src/pages/ServiceHealthDetails.test.jsx[2m > [22mServiceHealthDetails[2m > [22mshows a general error when the request fails[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mshows the chart, rule, deliveries and timeline[33m 518[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22moffers a retry when loading fails[32m 134[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mcloses with Escape[32m 8[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22macknowledges an unresolved alert from the drawer[32m 99[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mdisables the acknowledgement button while acknowledging[32m 41[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mdoes not show acknowledgement for an already acknowledged alert[32m 210[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - loading data[2m > [22mrequests the last minute for the selected host[32m 207[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22munacknowledges an acknowledged alert from the drawer[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mdisables the unacknowledge button while the request is pending[32m 76[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mdisplays an unacknowledgement error[32m 111[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mtraps forward Tab from the last control to the first[32m 36[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - loading data[2m > [22mdoes not request anything until a host is selected[32m 130[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mtraps reverse Tab from the first control to the last[32m 66[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertDetailDrawer.test.jsx[2m > [22mAlertDetailDrawer[2m > [22mrestores focus to the previously focused element when unmounted[32m 49[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleCard.test.jsx[2m > [22mProcessRuleCard[2m > [22mrenders process rule details and host scope[32m 201[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - loading data[2m > [22mchanging the time range reloads the data and tells the chart[32m 232[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - loading data[2m > [22mgives the stats and the table the selected metric[32m 92[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleCard.test.jsx[2m > [22mProcessRuleCard[2m > [22mcalls onEdit when Edit is clicked[33m 516[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - loading data[2m > [22mignores a slow response for a range that is no longer selected[32m 220[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleCard.test.jsx[2m > [22mProcessRuleCard[2m > [22mdisables a rule and updates local state[32m 124[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleCard.test.jsx[2m > [22mProcessRuleCard[2m > [22mdeletes a rule only after confirmation[32m 289[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ProcessRuleCard.test.jsx[2m > [22mProcessRuleCard[2m > [22mshows an API error when updating fails[32m 172[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - errors[2m > [22mshows the error message sent by the server[33m 822[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mshows the latest UP result of a fresh online agent[33m 513[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mflags a stale result so a dead agent cannot look UP[32m 86[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mshows an offline agent as offline instead of its last status[32m 100[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - errors[2m > [22mshows a generic message when the error body is not JSON[32m 167[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mshows an agent that never reported as awaiting its heartbeat[32m 106[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - errors[2m > [22mshows a message when the server cannot be reached[32m 235[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - errors[2m > [22mrejects a response that is not a list of rows[32m 228[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - errors[2m > [22mshows no error when the request succeeds[32m 188[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - host comparison[2m > [22mqueries comparison hosts while keeping stats scoped to the primary host[33m 1185[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22msaves the selected agents and quorum with a PUT[33m 1904[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - CSV export[2m > [22mthe export button is disabled while there is no data[32m 274[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mlowers the quorum when an agent is unselected[33m 462[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mshows the server message when saving fails[33m 381[2mms[22m[39m
+ [32m✓[39m src/components/uptime/MonitorLocationsPanel.test.jsx[2m > [22mMonitorLocationsPanel[2m > [22mshows an error when the locations cannot be loaded[32m 100[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - CSV export[2m > [22mexports query values without unavailable rollup fields and includes query settings in the filename[33m 448[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ApmRuleForm.test.jsx[2m > [22mApmRuleForm[2m > [22msubmits the chosen scope and thresholds[33m 2789[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - CSV export[2m > [22mexports comparison rows with the correct host names and filename[33m 673[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ApmRuleForm.test.jsx[2m > [22mApmRuleForm[2m > [22mcreates a disabled rule when Enable is unticked[33m 345[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ApmRuleForm.test.jsx[2m > [22mApmRuleForm[2m > [22medits a rule and clears fields with null[32m 271[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page WebSocket live updates[2m > [22mconnects for a short single-host range, merges samples without refetching, and closes on unmount[33m 941[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.behavior.test.jsx[2m > [22mMetrics page - CSV export[2m > [22mraw rows export only the value, using the agent collection time when there is one[32m 225[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ApmRuleForm.test.jsx[2m > [22mApmRuleForm[2m > [22mhides the condition for a throughput drop rule[32m 162[2mms[22m[39m
+ [32m✓[39m src/components/hosts/InstallInstructions.test.jsx[2m > [22mInstallInstructions[2m > [22mshows the agent install command by default[33m 496[2mms[22m[39m
+ [32m✓[39m src/components/hosts/InstallInstructions.test.jsx[2m > [22mInstallInstructions[2m > [22mthe APM tab shows the Express middleware snippet with the host key[33m 1705[2mms[22m[39m
+ [32m✓[39m src/components/alertRules/ApmRuleForm.test.jsx[2m > [22mApmRuleForm[2m > [22mshows the server error and does not close[33m 369[2mms[22m[39m
+ [32m✓[39m src/components/hosts/InstallInstructions.test.jsx[2m > [22mInstallInstructions[2m > [22mswitching back to a platform tab hides the APM snippet[33m 540[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page WebSocket live updates[2m > [22mdiscards an API response started before a newer WebSocket sample[33m 1365[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page WebSocket live updates[2m > [22mignores samples from other hosts and malformed messages[32m 141[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page live connection status[2m > [22mshows connecting and live states[32m 201[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page live connection status[2m > [22mshows reconnecting after an unexpected disconnect[32m 210[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page live connection status[2m > [22mdoes not reconnect after an authentication rejection[32m 170[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page live connection status[2m > [22mpauses while the tab is hidden and reconnects when visible[32m 241[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page HTTP error handling[2m > [22mdisplays the server error without loading failed metrics data[32m 167[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page loading and empty states[2m > [22mshows skeleton while the initial metrics request is pending[32m 130[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics page loading and empty states[2m > [22mshows empty state when the API successfully returns no metrics[32m 188[2mms[22m[39m
+ [32m✓[39m src/pages/Metrics.test.jsx[2m > [22mMetrics custom date range validation[2m > [22maccepts an end time that became valid while the page was open[33m 436[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mloads hosts and selects the first host by default[32m 283[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mkeeps the selected host when it exists in refreshed data[32m 165[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mselects the first available host when the previous selection disappears[32m 129[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mclears the selected host when the response is empty[32m 112[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mreports an API error returned by the backend[32m 106[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts initial loading[2m > [22mrejects a non-array hosts response and exposes a fallback error[32m 109[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts filtering[2m > [22mrequests hosts using the selected tag filter[32m 103[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts host management[2m > [22mregisters a host and marks it pending until its first heartbeat[32m 92[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts host management[2m > [22mselects the registered host when no host is currently selected[32m 104[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts host management[2m > [22mupdates a host and refreshes the host list[32m 86[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts host management[2m > [22mregenerates a host key using the host-specific endpoint[32m 91[2mms[22m[39m
+ [32m✓[39m src/hooks/useHosts.test.js[2m > [22museHosts host management[2m > [22mdeletes a host, clears its selection, and refreshes the list[32m 101[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsTable.test.jsx[2m > [22mCustomMetricsTable[2m > [22mdisplays timestamp, value, unit, dimensions, and sample count[33m 2528[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsTable.test.jsx[2m > [22mCustomMetricsTable[2m > [22mhandles empty dimensions and invalid timestamps safely[33m 360[2mms[22m[39m
+ [32m✓[39m src/components/metrics/CustomMetricsTable.test.jsx[2m > [22mCustomMetricsTable[2m > [22mrenders nothing when there are no observations[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/apm/ErrorGroups.test.jsx[2m > [22mErrorGroups[2m > [22mlists grouped errors with count and a link to the latest trace[33m 2703[2mms[22m[39m
+ [32m✓[39m src/components/apm/ErrorGroups.test.jsx[2m > [22mErrorGroups[2m > [22mexpands a group to show its stack[33m 309[2mms[22m[39m
+[90mstderr[2m | src/components/apm/ErrorGroups.test.jsx[2m > [22m[2mErrorGroups[2m > [22m[2mshows an error state with retry, and resets rows when the host changes
+[22m[39mFailed to fetch APM errors: Error: boom
+    at C:/pulseiq/frontend/src/components/apm/ErrorGroups.test.jsx:80:35
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:1632:35
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:2801:26
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:3338:20
+    at new Promise (<anonymous>)
+    at runWithCancel [90m(file:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:3333:10[90m)[39m
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:3318:20
+    at new Promise (<anonymous>)
+    at runWithTimeout [90m(file:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:3276:10[90m)[39m
+    at [90mfile:///C:/pulseiq/frontend/[39mnode_modules/[4mvitest[24m/dist/chunks/run.BPv-BBRv.js:3904:64
+
+ [32m✓[39m src/components/apm/ErrorGroups.test.jsx[2m > [22mErrorGroups[2m > [22mchanging the range refetches[32m 127[2mms[22m[39m
+ [32m✓[39m src/components/apm/ErrorGroups.test.jsx[2m > [22mErrorGroups[2m > [22mshows an error state with retry, and resets rows when the host changes[32m 293[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mthe Status menu offers exactly the accepted values[33m 2001[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mthe Kind menu offers exactly the accepted values[33m 351[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mthe Acknowledgement menu offers exactly the accepted values[32m 296[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mthe Time range menu offers exactly the accepted values[32m 222[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mthe Sort by menu offers exactly the accepted values[32m 163[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22mhas a button for every accepted severity[32m 150[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends severity under the name the API reads[32m 12[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends status under the name the API reads[32m 3[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends kind under the name the API reads[32m 6[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends acknowledgement under the name the API reads[32m 4[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends range under the name the API reads[32m 1[2mms[22m[39m
+ [32m✓[39m src/components/alerts/AlertFilters.contract.test.jsx[2m > [22mhistory filter contract[2m > [22msends sort under the name the API reads[32m 3[2mms[22m[39m
+Terminate batch job (Y/N)? 
+^C

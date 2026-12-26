@@ -18,6 +18,7 @@ const Metrics = lazy(() => import('./pages/Metrics'))
 const Processes = lazy(() => import('./pages/Processes'))
 const AlertHistory = lazy(() => import('./pages/AlertHistory'))
 const ServiceHealth = lazy(() => import('./pages/ServiceHealth'))
+const ServiceHealthDetails = lazy(() => import('./pages/ServiceHealthDetails'))
 const Logs = lazy(() => import('./pages/Logs'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Hosts = lazy(() => import('./pages/Hosts'))
@@ -154,6 +155,16 @@ export default function App() {
   }
 />
 
+<Route
+  path="/service-health/:serviceId"
+  element={
+    <ProtectedRoute>
+      <DashboardLayout>
+        <ServiceHealthDetails />
+      </DashboardLayout>
+    </ProtectedRoute>
+  }
+/>
 <Route
   path="/service-health"
   element={

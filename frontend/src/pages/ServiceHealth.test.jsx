@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import api from "../services/api";
 import ServiceHealth from "./ServiceHealth";
@@ -53,7 +54,7 @@ describe("ServiceHealth", () => {
   test("lists real services and filters them by status", async () => {
     api.get.mockResolvedValue({ data: response });
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: "Checkout" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "web-1" })).toBeInTheDocument();
@@ -74,7 +75,7 @@ describe("ServiceHealth", () => {
   test("filters services by type", async () => {
     api.get.mockResolvedValue({ data: response });
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: "Checkout" })).toBeInTheDocument();
 
@@ -89,7 +90,7 @@ describe("ServiceHealth", () => {
   test("searches service names, descriptions and types", async () => {
     api.get.mockResolvedValue({ data: response });
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: "Checkout" })).toBeInTheDocument();
 
@@ -104,7 +105,7 @@ describe("ServiceHealth", () => {
   test("shows a helpful empty state when filters match no services", async () => {
     api.get.mockResolvedValue({ data: response });
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: "Checkout" })).toBeInTheDocument();
 
@@ -128,7 +129,7 @@ describe("ServiceHealth", () => {
       .mockResolvedValueOnce({ data: response })
       .mockRejectedValueOnce(new Error("Network unavailable"));
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: "Checkout" })).toBeInTheDocument();
 
@@ -147,7 +148,7 @@ describe("ServiceHealth", () => {
   test("shows an error for an unexpected first response", async () => {
     api.get.mockResolvedValue({ data: {} });
 
-    render(<ServiceHealth />);
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
     expect(await screen.findByText("Failed to load service health.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

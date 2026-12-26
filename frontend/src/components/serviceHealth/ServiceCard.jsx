@@ -1,4 +1,5 @@
-import { Activity, AppWindow, Globe, Server } from "lucide-react";
+﻿import { Activity, AppWindow, Globe, Server } from "lucide-react";
+import { Link } from "react-router-dom";
 import ServiceStatusBadge from "./ServiceStatusBadge";
 import ServiceTimeline from "./ServiceTimeline";
 import { formatMs, formatPercent } from "../../utils/apm";
@@ -23,8 +24,11 @@ export default function ServiceCard({ service }) {
   const Icon = type.icon;
 
   return (
-    <div className="bg-[#161B22] border border-gray-800 rounded-xl p-6 hover:border-emerald-500 transition-all duration-200">
-
+    <Link
+      to={`/service-health/${encodeURIComponent(service.id)}`}
+      aria-label={`View details for ${service.name}`}
+      className="block bg-[#161B22] border border-gray-800 rounded-xl p-6 hover:border-emerald-500 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 rounded-lg bg-emerald-500/10">
@@ -32,10 +36,7 @@ export default function ServiceCard({ service }) {
           </div>
 
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-white truncate">
-              {service.name}
-            </h2>
-
+            <h2 className="text-lg font-semibold text-white truncate">{service.name}</h2>
             <p className="text-sm text-gray-400 truncate">
               {type.label} · {service.description}
             </p>
@@ -76,6 +77,8 @@ export default function ServiceCard({ service }) {
       <div className="mt-6">
         <ServiceTimeline timeline={service.timeline} />
       </div>
-    </div>
+
+      <p className="mt-4 text-xs text-emerald-400">View service details →</p>
+    </Link>
   );
 }
