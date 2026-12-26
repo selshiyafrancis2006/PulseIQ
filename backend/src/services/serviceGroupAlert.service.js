@@ -2,6 +2,7 @@
 // Down. A change must be seen on two runs in a row. "No data" and
 // "Maintenance" never notify and do not replace the last announced status.
 const db = require('../config/db');
+const { HEALTH_THRESHOLDS } = require('./apm.service');
 const { getGroups } = require('./serviceHealthGroups.service');
 const { isUserMuted } = require('./metricAlertNotification.service');
 const {
@@ -11,6 +12,17 @@ const {
 const { buildServiceGroupEvent } = require('./serviceGroupEvents');
 
 const ALERTABLE = ['Healthy', 'Degraded', 'Down'];
+
+// The APM alert metrics matching the figures that made a member unhealthy.
+function failingApmMetrics({ error_rate: errorRate, response_time_ms: p95 }) {
+    const rate = Number(errorRate ?? 0);
+    const latency = Number(p95 ?? 0);
+
+    return [
+        rate > HEALTH_THRESHOLDS.degraded.errorRate && 'apm_error_rate',
+        latency > HEALTH_THRESHOLDS.degraded.p95Ms && 'apm_p95_ms'
+    ].filter(Boolean);
+}
 
 // Whether the member's own alerting has already told the user about it.
 async function hasOwnAlert(client, member) {
@@ -38,15 +50,24 @@ async function hasOwnAlert(client, member) {
             [member.host_id]
         ];
     } else {
-        query = [
-            `SELECT 1 FROM alerts
+        // Every failing figure needs its own open alert for this whole
+        // service. A route alert or a host-wide one does not describe it.
+        const metrics = failingApmMetrics(member.service);
+
+        if (!metrics.length) return false;
+
+        const open = await client.query(
+            `SELECT COUNT(DISTINCT metric_name)::int AS covered
+             FROM alerts
              WHERE host_id = $1
-               AND (service_name IS NULL OR service_name = $2)
-               AND metric_name LIKE 'apm\\_%'
-               AND resolved_at IS NULL
-             LIMIT 1`,
-            [member.host_id, member.service_name]
-        ];
+               AND service_name = $2
+               AND route IS NULL
+               AND metric_name = ANY($3::text[])
+               AND resolved_at IS NULL`,
+            [member.host_id, member.service_name, metrics]
+        );
+
+        return open.rows[0].covered === metrics.length;
     }
 
     const result = await client.query(...query);

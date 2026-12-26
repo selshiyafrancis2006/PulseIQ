@@ -99,3 +99,34 @@ test('accepts the three ranges and rejects others', async () => {
     expect((await get('30d')).status).toBe(400);
     expect((await get('toString')).status).toBe(400);
 });
+
+test.each([
+    ['another route', '/other', 'apm_error_rate'],
+    ['another metric', null, 'apm_p95_ms']
+])('is not silenced by an alert for %s', async (_, route, metric) => {
+    const { hostId } = await setup();
+    await pool.query(
+        `INSERT INTO alerts (metric_name, metric_value, average_value, severity, host_id, service_name, route)
+         VALUES ($1, 100, 5, 'critical', $2, 'api', $3)`,
+        [metric, hostId, route]
+    );
+    await traffic(hostId, 500);
+    await runTwice();
+
+    expect((await outbox()).map(r => r.status)).not.toContain('suppressed');
+    expect(await outbox()).toHaveLength(1);
+});
+
+test('keeps an existing member whose data expired', async () => {
+    const { user, hostId } = await setup();
+    const list = await request(app)
+        .get('/api/service-health/groups').set(authHeader(user.token));
+    const { id } = list.body.groups[0];
+    await pool.query('DELETE FROM traces');
+    const save = service => request(app)
+        .put(`/api/service-health/groups/${id}`).set(authHeader(user.token))
+        .send({ name: 'Renamed', members: [{ type: 'apm', host_id: hostId, service_name: service }] });
+
+    expect((await save('api')).status).toBe(200);
+    expect((await save('never-seen')).status).toBe(400);
+});

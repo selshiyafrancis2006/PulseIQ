@@ -106,7 +106,9 @@ function validateGroupInput(body, partial = false) {
     return null;
 }
 
-async function validateMembers(client, userId, members) {
+// `keptApm` holds "host:service" of APM members already in the group. They
+// stay valid after their stored requests have expired.
+async function validateMembers(client, userId, members, keptApm = new Set()) {
     for (const member of members) {
         if (member.type === 'monitor') {
             const result = await client.query(
@@ -127,7 +129,10 @@ async function validateMembers(client, userId, members) {
                 return 'Every host must belong to your account';
             }
 
-            if (member.type === 'apm') {
+            if (
+                member.type === 'apm' &&
+                !keptApm.has(`${member.host_id}:${member.service_name.trim()}`)
+            ) {
                 const service = await client.query(
                     `SELECT EXISTS (
                         SELECT 1 FROM traces
@@ -320,7 +325,17 @@ async function updateGroup(userId, groupId, input) {
             : null;
 
         if (members !== null) {
-            const memberError = await validateMembers(client, userId, members);
+            const existing = await client.query(
+                `SELECT host_id, service_name FROM service_group_members
+                 WHERE group_id = $1 AND resource_type = 'apm'`,
+                [groupId]
+            );
+            const memberError = await validateMembers(
+                client,
+                userId,
+                members,
+                new Set(existing.rows.map(m => `${m.host_id}:${m.service_name}`))
+            );
 
             if (memberError) {
                 const error = new Error(memberError);

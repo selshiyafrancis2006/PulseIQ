@@ -1,4 +1,4 @@
-﻿import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../services/api";
 import usePolledResource from "./usePolledResource";
 
@@ -36,9 +36,20 @@ export default function useServiceHealth(range = "24h") {
     intervalMs: 30000,
   });
 
+  // Keep the previous range on screen until the new one arrives.
+  const [last, setLast] = useState({ data: null, range });
+
+  useEffect(() => {
+    if (data) setLast({ data, range });
+  }, [data, range]);
+
+  const shown = data ? { data, range } : last;
+
   return {
-    services: data?.services ?? [],
-    summary: data?.summary ?? EMPTY_SUMMARY,
+    services: shown.data?.services ?? [],
+    summary: shown.data?.summary ?? EMPTY_SUMMARY,
+    // The range of the data on screen, for timeline and uptime labels.
+    shownRange: shown.data ? shown.range : range,
     loading,
     error,
     updatedAt,

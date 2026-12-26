@@ -124,7 +124,13 @@ export default function ServiceGroups({ groups, error, refresh, services }) {
           />
           <fieldset className="max-h-56 overflow-y-auto space-y-1">
             <legend className="text-sm text-gray-400 mb-2">Members</legend>
-            {services.map((service) => (
+            {[
+              ...services,
+              // Members with no current data stay listed so they can be removed.
+              ...draft.members
+                .filter((id) => !services.some((service) => service.id === id))
+                .map((id) => ({ id, name: id, type: "unavailable" })),
+            ].map((service) => (
               <label key={service.id} className="flex gap-2 text-sm">
                 <input
                   type="checkbox"

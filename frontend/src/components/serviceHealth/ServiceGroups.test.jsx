@@ -43,3 +43,23 @@ test("asks for confirmation before deleting", async () => {
     expect(api.delete).toHaveBeenCalledWith("/service-health/groups/1"),
   );
 });
+
+test("lets an unavailable member be removed", async () => {
+  api.put.mockResolvedValue({});
+  const group = {
+    id: "1", name: "Shop", status: "No data", reason: "",
+    members: [{ type: "apm", host_id: 2, service_name: "gone", service: null }],
+  };
+  render(<ServiceGroups groups={[group]} services={[]} refresh={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /apm:2:gone/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith("/service-health/groups/1", {
+      name: "Shop",
+      members: [],
+    }),
+  );
+});

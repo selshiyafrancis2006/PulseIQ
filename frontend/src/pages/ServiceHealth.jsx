@@ -18,6 +18,7 @@ export default function ServiceHealth() {
   const {
     services,
     summary,
+    shownRange,
     loading,
     error,
     updatedAt,
@@ -130,6 +131,12 @@ export default function ServiceHealth() {
         </p>
       )}
 
+      {shownRange !== range && !error && (
+        <p role="status" className="text-sm text-gray-400">
+          Loading the selected time range…
+        </p>
+      )}
+
       <ServiceGroups {...groups} services={services} />
 
       {loading && services.length === 0 ? (
@@ -151,7 +158,7 @@ export default function ServiceHealth() {
           />
         )
       ) : (
-        <ServiceList services={filteredServices} range={range} />
+        <ServiceList services={filteredServices} range={shownRange} />
       )}
     </div>
   );

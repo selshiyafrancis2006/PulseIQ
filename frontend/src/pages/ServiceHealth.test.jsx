@@ -193,4 +193,23 @@ describe("ServiceHealth", () => {
       ),
     );
   });
+
+  test("keeps the page on screen while a new range loads", async () => {
+    api.get.mockImplementation((url, options) => {
+      if (url !== "/service-health") return Promise.resolve({ data: { groups: [] } });
+      return options.params.range === "24h"
+        ? Promise.resolve({ data: response })
+        : new Promise(() => {});
+    });
+
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Checkout" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Time range" }), {
+      target: { value: "7d" },
+    });
+
+    expect(screen.getByRole("heading", { name: "Checkout" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Time range" })).toHaveValue("7d");
+    expect(screen.getByText("Loading the selected time range…")).toBeInTheDocument();
+  });
 });
