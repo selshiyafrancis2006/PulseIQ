@@ -1,4 +1,4 @@
-﻿-- Create the service group alert state table if it does not exist.
+-- Create the service group alert state table if it does not exist.
 CREATE TABLE IF NOT EXISTS service_group_alert_state (
     group_id BIGINT PRIMARY KEY
         REFERENCES service_groups(id) ON DELETE CASCADE,

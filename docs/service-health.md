@@ -41,6 +41,7 @@ Detail pages refresh every 30 seconds and have their own time range.
 Checked every minute and sent to all active notification channels.
 
 - A change must be seen twice in a row. From Healthy, any mix of Degraded and Down counts.
+- No data and Maintenance never notify.
 - No recovery is sent while a member that failed has no data (paused monitors excepted).
 - Nothing is sent while an all-resources maintenance window is open.
 - A problem alert is skipped if every member causing it already has its own open
@@ -56,9 +57,10 @@ Checked every minute and sent to all active notification channels.
 
 ## Upgrading an existing database
 
-Run both before starting the backend (safe to run again):
+Run these before starting the backend (safe to run again):
 
 ```bash
 psql -d pulseiq -f backend/migrations/20261221_service_groups.sql
 psql -d pulseiq -f backend/migrations/20261222_service_group_alerts.sql
+psql -d pulseiq -f backend/migrations/20261224_service_group_alert_causes.sql
 ```

@@ -63,3 +63,31 @@ test("lets an unavailable member be removed", async () => {
     }),
   );
 });
+
+test("shows the host name for APM members", () => {
+  render(
+    <ServiceGroups
+      groups={[]}
+      services={[
+        {
+          id: "apm:2:api",
+          type: "apm",
+          name: "api",
+          description: "Application service on web",
+        },
+        {
+          id: "apm:3:api",
+          type: "apm",
+          name: "api",
+          description: "Application service on worker",
+        },
+      ]}
+      refresh={() => {}}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "New service" }));
+
+  expect(screen.getByText("api (apm · web)")).toBeInTheDocument();
+  expect(screen.getByText("api (apm · worker)")).toBeInTheDocument();
+});

@@ -137,7 +137,11 @@ export default function ServiceGroups({ groups, error, refresh, services }) {
                   checked={draft.members.includes(service.id)}
                   onChange={() => toggle(service.id)}
                 />
-                {service.name} ({service.type})
+                {service.name} ({service.type}
+{service.type === "apm" && service.description
+  ? ` · ${service.description.replace(/^Application service on /, "")}`
+  : ""}
+)
               </label>
             ))}
           </fieldset>
