@@ -40,8 +40,8 @@ Detail pages refresh every 30 seconds and have their own time range.
 
 Checked every minute and sent to all active notification channels.
 
-- A change to Degraded or Down, or back to Healthy, must be seen twice in a row.
-- No data and Maintenance never notify.
+- A change must be seen twice in a row. From Healthy, any mix of Degraded and Down counts.
+- No recovery is sent while a member that failed has no data (paused monitors excepted).
 - Nothing is sent while an all-resources maintenance window is open.
 - A problem alert is skipped if every member causing it already has its own open
   alert (monitor down, host offline, APM alert).

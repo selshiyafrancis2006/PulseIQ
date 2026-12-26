@@ -1,4 +1,4 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 const { getServiceHealth, summarize } = require('./serviceHealth.service');
 
 const MAX_MEMBERS = 50;
@@ -175,20 +175,13 @@ function groupStatus(members) {
     if (!members.length) return 'No data';
 
     const statuses = members.map(member => member.service?.status || 'No data');
-
-    if (!statuses.length) return 'No data';
-
     const activeStatuses = statuses.filter(status => status !== 'Maintenance');
 
     // Maintenance applies only when every available member is in maintenance.
     if (!activeStatuses.length) return 'Maintenance';
 
-    const priority = [
-        'Down',
-        'Degraded',
-        'No data',
-        'Healthy'
-    ];
+    // A member with nothing to report does not hide what the others say.
+    const priority = ['Down', 'Degraded', 'Healthy', 'No data'];
 
     return priority.find(status => activeStatuses.includes(status)) || 'No data';
 }
@@ -197,15 +190,20 @@ function groupReason(status, members) {
     if (status === 'No data') return 'No health data is available for this group';
     if (status === 'Maintenance') return 'All group members are in maintenance';
 
-    const affected = members.filter(member =>
-        member.service?.status === status
-    );
+    if (status === 'Healthy') {
+        const unknown = members.filter(member =>
+            (member.service?.status || 'No data') === 'No data'
+        ).length;
 
-    if (status === 'Healthy') return 'All active group members are healthy';
+        return unknown
+            ? `Healthy, but ${unknown} group member(s) have no data`
+            : 'All active group members are healthy';
+    }
+
+    const affected = members.filter(member => member.service?.status === status);
 
     return `${affected.length} group member(s) are ${status.toLowerCase()}`;
 }
-
 // A bucket takes the worst member status that has data, so one quiet member
 // does not blank the whole group.
 const HISTORY_PRIORITY = ['Down', 'Degraded', 'Healthy', 'Maintenance'];
@@ -337,6 +335,7 @@ async function getOverview(userId, options = {}) {
 
 async function createGroup(userId, input) {
     const client = await db.connect();
+    let groupId;
 
     try {
         await client.query('BEGIN');
@@ -357,18 +356,19 @@ async function createGroup(userId, input) {
             [userId, input.name.trim(), input.description?.trim() || null]
         );
 
-        await insertMembers(client, result.rows[0].id, members);
+        groupId = result.rows[0].id;
+        await insertMembers(client, groupId, members);
         await client.query('COMMIT');
-
-        return (await getGroups(userId, result.rows[0].id));
     } catch (error) {
         await client.query('ROLLBACK');
         throw error;
     } finally {
         client.release();
     }
-}
 
+    // Read back only after the connection is returned to the pool.
+    return getGroups(userId, groupId);
+}
 async function updateGroup(userId, groupId, input) {
     const client = await db.connect();
 

@@ -2502,3 +2502,7 @@ CREATE TABLE IF NOT EXISTS service_group_alert_state (
     notified BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Members behind the announced problem of each service group. Safe to run repeatedly.
+ALTER TABLE service_group_alert_state
+    ADD COLUMN IF NOT EXISTS causes TEXT[] NOT NULL DEFAULT '{}';

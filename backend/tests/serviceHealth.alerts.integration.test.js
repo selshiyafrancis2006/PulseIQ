@@ -178,3 +178,70 @@ test('does not count a thin rollup bucket as five minutes up', async () => {
     expect(host.uptime_percent).toBeGreaterThan(4);
     expect(host.uptime_percent).toBeLessThan(6);
 });
+
+// Additional regression coverage for group creation and alert recovery.
+const monitorMember = async (user, groupId, hostId, isActive) => {
+    const { rows } = await pool.query(
+        `INSERT INTO monitors (user_id, name, url, monitor_type, interval_seconds, is_active)
+         VALUES ($1, 'm', 'https://example.com', 'HTTP', 60, $2) RETURNING id`,
+        [user.id, isActive]
+    );
+    return request(app)
+        .put(`/api/service-health/groups/${groupId}`).set(authHeader(user.token))
+        .send({
+            name: 'Shop',
+            members: [
+                { type: 'apm', host_id: hostId, service_name: 'api' },
+                { type: 'monitor', monitor_id: rows[0].id }
+            ]
+        });
+};
+
+const firstGroup = async user => (await request(app)
+    .get('/api/service-health/groups').set(authHeader(user.token))).body.groups[0];
+
+test('creating many groups at once does not exhaust the pool', async () => {
+    const { user, hostId } = await setup();
+    const responses = await Promise.all(Array.from({ length: 12 }, () =>
+        request(app).post('/api/service-health/groups')
+            .set(authHeader(user.token))
+            .send({ name: 'G', members: [{ type: 'host', host_id: hostId }] })
+    ));
+    expect(responses.map(r => r.status)).toEqual(Array(12).fill(201));
+});
+
+test('announces a service alternating between Degraded and Down', async () => {
+    const { hostId } = await setup();
+    await pool.query('UPDATE traces SET duration_ms = 1500');
+    await evaluateGroupAlerts();
+    await traffic(hostId, 500);
+    await evaluateGroupAlerts();
+    expect((await outbox()).map(r => r.event.type)).toEqual(['SERVICE_GROUP_ALERT']);
+});
+
+test('a paused member does not hide the other members', async () => {
+    const { user, hostId } = await setup();
+    const { id } = await firstGroup(user);
+    expect((await monitorMember(user, id, hostId, false)).status).toBe(200);
+    expect((await firstGroup(user)).status).toBe('Healthy');
+});
+
+test('sends no recovery while the failed member is silent', async () => {
+    const { user, hostId } = await setup();
+    const { id } = await firstGroup(user);
+    await monitorMember(user, id, hostId, true);
+    await pool.query(
+        `INSERT INTO monitor_results (monitor_id, status) SELECT id, 'UP' FROM monitors`
+    );
+    await traffic(hostId, 500);
+    await runTwice();
+
+    await pool.query('DELETE FROM traces');
+    await runTwice();
+    expect((await outbox()).map(r => r.event.type)).toEqual(['SERVICE_GROUP_ALERT']);
+
+    await traffic(hostId, 200);
+    await runTwice();
+    expect((await outbox()).map(r => r.event.type))
+        .toEqual(['SERVICE_GROUP_ALERT', 'SERVICE_GROUP_RECOVERED']);
+});

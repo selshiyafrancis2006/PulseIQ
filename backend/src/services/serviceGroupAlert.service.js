@@ -12,6 +12,38 @@ const {
 const { buildServiceGroupEvent } = require('./serviceGroupEvents');
 
 const ALERTABLE = ['Healthy', 'Degraded', 'Down'];
+const PROBLEMS = ['Degraded', 'Down'];
+
+// A change needs two runs. Leaving Healthy, any two problem results in a row
+// count, so a service flipping between Degraded and Down is still announced.
+function isConfirmed(announced, pending, current) {
+    if (pending === current) return true;
+
+    return announced === 'Healthy' &&
+        PROBLEMS.includes(pending) &&
+        PROBLEMS.includes(current);
+}
+
+// The list id of a member, also when it has no health entry.
+function memberId({ type, monitor_id: monitorId, host_id: hostId, service_name: name }) {
+    if (type === 'monitor') return `monitor:${monitorId}`;
+    if (type === 'host') return `host:${hostId}`;
+
+    return `apm:${hostId}:${name}`;
+}
+
+// A member that caused the problem and has since gone quiet has not recovered.
+// A paused monitor was silenced on purpose, so it does not hold recovery back.
+function causeIsSilent(members, causes) {
+    return members.some(member =>
+        causes.includes(memberId(member)) &&
+        // No entry at all means there is nothing left to judge it by.
+        (!member.service || (
+            member.service.status === 'No data' &&
+            member.service.reason !== 'Monitor is paused'
+        ))
+    );
+}
 
 // The APM alert metrics matching the figures that made a member unhealthy.
 function failingApmMetrics({ error_rate: errorRate, response_time_ms: p95 }) {
@@ -96,7 +128,7 @@ async function evaluateGroup(userId, group) {
             [group.id]
         );
         const { rows: [state] } = await client.query(
-            `SELECT announced_status, pending_status, notified
+            `SELECT announced_status, pending_status, notified, causes
              FROM service_group_alert_state
              WHERE group_id = $1
              FOR UPDATE`,
@@ -107,9 +139,19 @@ async function evaluateGroup(userId, group) {
         let pending = null;
         let queued = false;
 
-        if (!ALERTABLE.includes(group.status) || group.status === announced) {
+        // Persist stable member identifiers, not transient service IDs.
+        const failing = group.members
+            .filter(m => PROBLEMS.includes(m.service?.status))
+            .map(memberId);
+
+        if (
+            !ALERTABLE.includes(group.status) ||
+            group.status === announced ||
+            (group.status === 'Healthy' &&
+                causeIsSilent(group.members, state.causes))
+        ) {
             // Nothing to announce.
-        } else if (state.pending_status !== group.status) {
+        } else if (!isConfirmed(announced, state.pending_status, group.status)) {
             pending = group.status;
         } else {
             const causes = group.status === 'Healthy'
@@ -142,12 +184,17 @@ async function evaluateGroup(userId, group) {
             notified = group.status !== 'Healthy' && (notified || queued);
         }
 
+        // Remember every member that failed until the recovery is announced.
+        const remembered = announced === 'Healthy'
+            ? []
+            : [...new Set([...state.causes, ...failing])];
+
         await client.query(
             `UPDATE service_group_alert_state
              SET announced_status = $2, pending_status = $3,
-                 notified = $4, updated_at = NOW()
+                 notified = $4, causes = $5, updated_at = NOW()
              WHERE group_id = $1`,
-            [group.id, announced, pending, notified]
+            [group.id, announced, pending, notified, remembered]
         );
         await client.query('COMMIT');
 
