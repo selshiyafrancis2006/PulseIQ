@@ -125,9 +125,14 @@ describe("ServiceHealth", () => {
     expect(screen.queryByRole("heading", { name: "web-1" })).not.toBeInTheDocument();
   });
   test("keeps the last successful data visible when refresh fails", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: response })
-      .mockRejectedValueOnce(new Error("Network unavailable"));
+    let calls = 0;
+    api.get.mockImplementation((url) => {
+      if (url !== "/service-health") return Promise.resolve({ data: { groups: [] } });
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve({ data: response })
+        : Promise.reject(new Error("Network unavailable"));
+    });
 
     render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
 
@@ -152,5 +157,40 @@ describe("ServiceHealth", () => {
 
     expect(await screen.findByText("Failed to load service health.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  test("sorts worst first and can sort by name", async () => {
+    api.get.mockResolvedValue({ data: response });
+
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Checkout" });
+
+    const names = () =>
+      screen.getAllByRole("heading", { level: 2 })
+        .map((h) => h.textContent)
+        .filter((text) => ["Checkout", "web-1"].includes(text));
+
+    expect(names()).toEqual(["web-1", "Checkout"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort services" }), {
+      target: { value: "name" },
+    });
+    expect(names()).toEqual(["Checkout", "web-1"]);
+  });
+
+  test("requests the selected time range", async () => {
+    api.get.mockResolvedValue({ data: response });
+
+    render(<MemoryRouter><ServiceHealth /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Checkout" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Time range" }), {
+      target: { value: "7d" },
+    });
+
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith(
+        "/service-health",
+        expect.objectContaining({ params: { range: "7d" } }),
+      ),
+    );
   });
 });

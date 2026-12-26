@@ -1,11 +1,22 @@
-﻿const { getServiceHealth } = require("../services/serviceHealth.service.js");
+﻿const {
+    RANGES,
+    getServiceHealth
+} = require("../services/serviceHealth.service.js");
 const {
     getServiceHealthDetails
 } = require("../services/serviceHealthDetails.service.js");
 
 async function getServiceHealthController(req, res) {
+    const range = req.query.range ?? "24h";
+
+    if (typeof range !== "string" || !Object.hasOwn(RANGES, range)) {
+        return res.status(400).json({
+            message: `range must be one of ${Object.keys(RANGES).join(", ")}`
+        });
+    }
+
     try {
-        const data = await getServiceHealth(req.user.id);
+        const data = await getServiceHealth(req.user.id, { range });
         res.status(200).json(data);
     } catch (error) {
         console.error("Service Health Error:", error);

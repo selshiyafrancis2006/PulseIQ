@@ -19,7 +19,7 @@ function Metric({ label, value }) {
   );
 }
 
-export default function ServiceCard({ service }) {
+export default function ServiceCard({ service, range = "24h" }) {
   const type = TYPES[service.type] || { label: service.type, icon: Activity, timeLabel: "Last seen" };
   const Icon = type.icon;
 
@@ -56,7 +56,7 @@ export default function ServiceCard({ service }) {
 
       <dl className="grid grid-cols-1 sm:grid-cols-4 gap-4 mt-6">
         <Metric
-          label={service.type === "apm" ? "Success rate (24h)" : "Uptime (24h)"}
+          label={service.type === "apm" ? `Success rate (${range})` : `Uptime (${range})`}
           value={formatPercent(service.uptime_percent)}
         />
 
@@ -75,7 +75,7 @@ export default function ServiceCard({ service }) {
       </dl>
 
       <div className="mt-6">
-        <ServiceTimeline timeline={service.timeline} />
+        <ServiceTimeline timeline={service.timeline} range={range} />
       </div>
 
       <p className="mt-4 text-xs text-emerald-400">View service details →</p>

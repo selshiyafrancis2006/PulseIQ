@@ -7,6 +7,10 @@ export default function ServiceHealthToolbar({
   setStatusFilter,
   typeFilter,
   setTypeFilter,
+  range,
+  setRange,
+  sort,
+  setSort,
   onRefresh,
 }) {
   return (
@@ -59,6 +63,27 @@ export default function ServiceHealthToolbar({
           <option value="monitor">Monitors</option>
           <option value="apm">APM</option>
           <option value="host">Hosts</option>
+        </select>
+
+        <select
+          aria-label="Time range"
+          value={range}
+          onChange={(e) => setRange(e.target.value)}
+          className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+        >
+          <option value="1h">Last hour</option>
+          <option value="24h">Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+        </select>
+
+        <select
+          aria-label="Sort services"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+        >
+          <option value="worst">Worst first</option>
+          <option value="name">Name</option>
         </select>
 
         <button

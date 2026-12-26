@@ -1,7 +1,7 @@
 import ServiceCard from "./ServiceCard";
 import EmptyState from "./EmptyState";
 
-export default function ServiceList({ services }) {
+export default function ServiceList({ services, range }) {
   if (!services || services.length === 0) {
     return (
       <EmptyState
@@ -17,6 +17,7 @@ export default function ServiceList({ services }) {
         <ServiceCard
           key={service.id}
           service={service}
+          range={range}
         />
       ))}
     </div>

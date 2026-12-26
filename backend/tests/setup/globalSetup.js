@@ -1227,6 +1227,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             'utf8'
         ));
 
+        // Service group alert state.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261222_service_group_alerts.sql'),
+            'utf8'
+        ));
+
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

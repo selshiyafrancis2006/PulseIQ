@@ -1,6 +1,6 @@
-// Stored history for the Service Health timelines: the last 24 hours in
-// hourly buckets. Each loader returns a Map of target -> Map of hour index
-// (0 = oldest) -> { good, total }, leaving out hours with nothing recorded.
+// Stored history for the Service Health timelines, split into the range's
+// buckets. Each loader returns a Map of target -> Map of bucket index
+// (0 = oldest) -> { good, total }, leaving out buckets with nothing recorded.
 // Time inside a maintenance window is not counted.
 const db = require('../config/db');
 const {
@@ -9,9 +9,10 @@ const {
 } = require('./apm.service');
 const { apmStatus } = require('../utils/serviceHealthStatus');
 
-// Which hour of the range a timestamp falls in. $2 is the start of the range.
-const hourSql = column =>
-    `LEAST(23, FLOOR(EXTRACT(EPOCH FROM (${column} - $2::timestamptz)) / 3600))::int`;
+// Which bucket of the range a timestamp falls in. $2 is the start of the
+// range. `count` and `bucketMs` come from the fixed RANGES table.
+const bucketSql = (column, { count, bucketMs }) =>
+    `LEAST(${count - 1}, FLOOR(EXTRACT(EPOCH FROM (${column} - $2::timestamptz)) / ${bucketMs / 1000}))::int`;
 
 function add(map, key, hour, bucket) {
     if (!map.has(key)) map.set(key, new Map());
@@ -19,11 +20,12 @@ function add(map, key, hour, bucket) {
 }
 
 // Good = passing checks, the same figure as monitor uptime.
-async function loadMonitorHistory(userId, { start, end }) {
+async function loadMonitorHistory(userId, range) {
+    const { start, end } = range;
     const result = await db.query(
         `SELECT
              r.monitor_id,
-             ${hourSql('r.checked_at')} AS hour,
+             ${bucketSql('r.checked_at', range)} AS hour,
              COUNT(*)::int AS total,
              COUNT(*) FILTER (WHERE r.status = 'UP')::int AS good
          FROM monitor_results r
@@ -45,12 +47,13 @@ async function loadMonitorHistory(userId, { start, end }) {
 
 // Good = requests without a 5xx. The hour's status comes from the same rule as
 // the current status, so it also reflects latency.
-async function loadApmHistory(userId, { start, end }) {
+async function loadApmHistory(userId, range) {
+    const { start, end } = range;
     const result = await db.query(
         `SELECT
              t.host_id,
              t.service_name,
-             ${hourSql('t.timestamp')} AS hour,
+             ${bucketSql('t.timestamp', range)} AS hour,
              ${LATENCY_AND_ERROR_COLUMNS}
          FROM traces t
          JOIN hosts h ON h.id = t.host_id AND h.user_id = $1
@@ -85,13 +88,17 @@ async function loadApmHistory(userId, { start, end }) {
 
 // Counted per minute. A minute is up if a metric sample was collected in it,
 // down if a recorded "host offline" outage covers it, and otherwise unknown.
-async function loadHostHistory(userId, { start, end }) {
+// Raw samples are pruned after a few days, so 5-minute rollups fill in older
+// minutes.
+async function loadHostHistory(userId, { start, end, count, bucketMs }) {
+    const minutes = (count * bucketMs) / 60000;
+    const perBucket = bucketMs / 60000;
     const result = await db.query(
         `WITH own AS (
              SELECT id FROM hosts WHERE user_id = $1
          ),
          samples AS (
-             SELECT DISTINCT
+             SELECT
                  s.host_id,
                  FLOOR(EXTRACT(EPOCH FROM (
                      COALESCE(s.collected_at, s.timestamp) - $2::timestamptz
@@ -100,6 +107,17 @@ async function loadHostHistory(userId, { start, end }) {
              JOIN own ON own.id = s.host_id
              WHERE COALESCE(s.collected_at, s.timestamp) >= $2
                AND COALESCE(s.collected_at, s.timestamp) <= $3
+             UNION
+             SELECT
+                 r.host_id,
+                 FLOOR(EXTRACT(EPOCH FROM (
+                     r.bucket_start - $2::timestamptz
+                 )) / 60)::int + g.offset_minute AS minute
+             FROM metric_rollups_5m r
+             JOIN own ON own.id = r.host_id
+             CROSS JOIN generate_series(0, 4) AS g(offset_minute)
+             WHERE r.bucket_start >= $2
+               AND r.bucket_start <= $3
          ),
          outages AS (
              SELECT
@@ -123,12 +141,12 @@ async function loadHostHistory(userId, { start, end }) {
                  g.minute,
                  $2::timestamptz + g.minute * INTERVAL '1 minute' AS at
              FROM own
-             CROSS JOIN generate_series(0, 1439) AS g(minute)
+             CROSS JOIN generate_series(0, ${minutes - 1}) AS g(minute)
          ),
          counted AS (
              SELECT
                  m.host_id,
-                 m.minute / 60 AS hour,
+                 m.minute / ${perBucket} AS hour,
                  s.minute IS NOT NULL AS up,
                  s.minute IS NULL AND EXISTS (
                      SELECT 1 FROM outages o

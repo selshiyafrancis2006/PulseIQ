@@ -11,16 +11,19 @@ const EMPTY_SUMMARY = {
   maintenance: 0,
 };
 
-export default function useServiceHealth() {
+export default function useServiceHealth(range = "24h") {
   const fetchServiceHealth = useCallback(async (signal) => {
-    const { data } = await api.get("/service-health", { signal });
+    const { data } = await api.get("/service-health", {
+      signal,
+      params: { range },
+    });
 
     if (!Array.isArray(data?.services) || !data.summary) {
       throw new Error("Unexpected response from the service health endpoint");
     }
 
     return data;
-  }, []);
+  }, [range]);
 
   const {
     data,
@@ -29,7 +32,7 @@ export default function useServiceHealth() {
     updatedAt,
     refetch,
   } = usePolledResource(fetchServiceHealth, {
-    key: "service-health",
+    key: `service-health:${range}`,
     intervalMs: 30000,
   });
 

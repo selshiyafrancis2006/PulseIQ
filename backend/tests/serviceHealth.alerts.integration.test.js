@@ -1,0 +1,101 @@
+const { app, pool, resetDb, createUser, authHeader, request } = require('./helpers');
+const { evaluateGroupAlerts } = require('../src/services/serviceGroupAlert.service');
+
+beforeEach(resetDb);
+afterAll(() => pool.end());
+
+// A user with one service made of one APM service.
+async function setup() {
+    const user = await createUser();
+    const host = await request(app).post('/api/hosts/register')
+        .set(authHeader(user.token)).send({ name: 'web' });
+    const hostId = host.body.id;
+    await traffic(hostId, 200);
+    const group = await request(app).post('/api/service-health/groups')
+        .set(authHeader(user.token))
+        .send({
+            name: 'Shop',
+            members: [{ type: 'apm', host_id: hostId, service_name: 'api' }]
+        });
+    expect(group.status).toBe(201);
+    return { user, hostId };
+}
+
+async function traffic(hostId, statusCode) {
+    await pool.query('DELETE FROM traces');
+    await pool.query(
+        `INSERT INTO traces (host_id, service_name, method, route, status_code, duration_ms)
+         SELECT $1, 'api', 'GET', '/', $2, 100 FROM generate_series(1, 50)`,
+        [hostId, statusCode]
+    );
+}
+
+const outbox = async () => (await pool.query(
+    'SELECT event, status, last_error FROM alert_notification_outbox ORDER BY id'
+)).rows;
+
+const runTwice = async () => {
+    await evaluateGroupAlerts();
+    await evaluateGroupAlerts();
+};
+
+test('announces a confirmed outage once, then the recovery', async () => {
+    const { hostId } = await setup();
+    await runTwice();
+    expect(await outbox()).toHaveLength(0);
+
+    await traffic(hostId, 500);
+    await evaluateGroupAlerts();
+    expect(await outbox()).toHaveLength(0);
+    await runTwice();
+    expect((await outbox()).map(r => r.event.type)).toEqual(['SERVICE_GROUP_ALERT']);
+
+    await traffic(hostId, 200);
+    await runTwice();
+    expect((await outbox()).map(r => r.event.type))
+        .toEqual(['SERVICE_GROUP_ALERT', 'SERVICE_GROUP_RECOVERED']);
+});
+
+test('stays quiet during maintenance', async () => {
+    const { user, hostId } = await setup();
+    await pool.query(
+        `INSERT INTO maintenance_windows (user_id, starts_at, ends_at)
+         VALUES ($1, NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour')`,
+        [user.id]
+    );
+    await traffic(hostId, 500);
+    await runTwice();
+    expect(await outbox()).toHaveLength(0);
+});
+
+test('does not repeat a member alert that is already open', async () => {
+    const { hostId } = await setup();
+    await pool.query(
+        `INSERT INTO alerts (metric_name, metric_value, average_value, severity, host_id, service_name)
+         VALUES ('apm_error_rate', 100, 5, 'critical', $1, 'api')`,
+        [hostId]
+    );
+    await traffic(hostId, 500);
+    await runTwice();
+
+    const rows = await outbox();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe('suppressed');
+});
+
+test('accepts the three ranges and rejects others', async () => {
+    const { user } = await setup();
+    const get = range => request(app)
+        .get(`/api/service-health?range=${range}`).set(authHeader(user.token));
+
+    for (const [range, buckets] of [['1h', 12], ['24h', 24], ['7d', 28]]) {
+        const response = await get(range);
+        expect(response.status).toBe(200);
+        for (const service of response.body.services) {
+            expect(service.timeline).toHaveLength(buckets);
+        }
+    }
+
+    expect((await get('30d')).status).toBe(400);
+    expect((await get('toString')).status).toBe(400);
+});

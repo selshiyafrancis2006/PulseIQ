@@ -170,6 +170,9 @@ await import('./jobs/tracing.job.js');
             await import('./jobs/alertNoData.job.js');
             console.log('Alert no-data job registered');
 
+            await import('./jobs/serviceGroupAlert.job.js');
+            console.log('Service group alert job registered');
+
             await import('./jobs/maintenance.job.js');
             console.log('Recurring maintenance job registered');
         } catch (err) {

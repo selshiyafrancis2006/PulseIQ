@@ -6,15 +6,27 @@ const COLORS = {
   "No data": "bg-gray-700",
 };
 
-const hourLabel = (start) =>
-  new Date(start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const RANGE_LABELS = {
+  "1h": ["Last hour", "1h ago"],
+  "24h": ["Last 24 hours", "24h ago"],
+  "7d": ["Last 7 days", "7d ago"],
+};
 
-export default function ServiceTimeline({ timeline = [] }) {
+const bucketLabel = (start, range) =>
+  new Date(start).toLocaleString([], {
+    ...(range === "7d" && { month: "short", day: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+export default function ServiceTimeline({ timeline = [], range = "24h" }) {
+  const [title, from] = RANGE_LABELS[range];
+
   return (
     <div>
-      <ol aria-label="Last 24 hours" className="flex gap-1">
+      <ol aria-label={title} className="flex gap-1">
         {timeline.map((bucket) => {
-          const label = `${hourLabel(bucket.start)}: ${bucket.status}`;
+          const label = `${bucketLabel(bucket.start, range)}: ${bucket.status}`;
 
           return (
             <li
@@ -28,7 +40,7 @@ export default function ServiceTimeline({ timeline = [] }) {
       </ol>
 
       <div className="flex justify-between mt-2 text-xs text-gray-500">
-        <span>24h ago</span>
+        <span>{from}</span>
         <span>Grey means no data</span>
         <span>Now</span>
       </div>

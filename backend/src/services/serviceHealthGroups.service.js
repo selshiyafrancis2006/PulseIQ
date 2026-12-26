@@ -201,8 +201,8 @@ function groupReason(status, members) {
     return `${affected.length} group member(s) are ${status.toLowerCase()}`;
 }
 
-async function getGroups(userId, groupId = null) {
-    const health = await getServiceHealth(userId);
+async function getGroups(userId, groupId = null, options = {}) {
+    const health = await getServiceHealth(userId, options);
     const services = new Map(health.services.map(service => [service.id, service]));
 
     const groupsResult = await db.query(
@@ -246,7 +246,7 @@ async function getGroups(userId, groupId = null) {
         });
     }
 
-    return groupsResult.rows.map(group => {
+    const groups = groupsResult.rows.map(group => {
         const members = byGroup.get(String(group.id));
         const status = groupStatus(members);
 
@@ -257,6 +257,8 @@ async function getGroups(userId, groupId = null) {
             members
         };
     });
+
+    return groupId === null ? groups : groups[0];
 }
 
 async function createGroup(userId, input) {

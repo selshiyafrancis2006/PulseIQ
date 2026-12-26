@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 
 import useServiceHealth from "../hooks/useServiceHealth";
+import useServiceGroups from "../hooks/useServiceGroups";
+import { sortServices } from "../utils/serviceSort";
+import ServiceGroups from "../components/serviceHealth/ServiceGroups";
 
 import ServiceHealthSummary from "../components/serviceHealth/ServiceHealthSummary";
 import ServiceHealthToolbar from "../components/serviceHealth/ServiceHealthToolbar";
@@ -9,6 +12,9 @@ import ServiceSkeleton from "../components/serviceHealth/ServiceSkeleton";
 import EmptyState from "../components/serviceHealth/EmptyState";
 
 export default function ServiceHealth() {
+  const [range, setRange] = useState("24h");
+  const [sort, setSort] = useState("worst");
+  const groups = useServiceGroups();
   const {
     services,
     summary,
@@ -16,7 +22,12 @@ export default function ServiceHealth() {
     error,
     updatedAt,
     refresh,
-  } = useServiceHealth();
+  } = useServiceHealth(range);
+
+  const refreshAll = () => {
+    refresh();
+    groups.refresh();
+  };
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -25,7 +36,7 @@ export default function ServiceHealth() {
   const filteredServices = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
-    return services.filter((service) => {
+    return sortServices(services, sort).filter((service) => {
       const searchableText = [
         service.name,
         service.description,
@@ -40,7 +51,7 @@ export default function ServiceHealth() {
 
       return matchesSearch && matchesStatus && matchesType;
     });
-  }, [services, search, statusFilter, typeFilter]);
+  }, [services, sort, search, statusFilter, typeFilter]);
 
   if (loading && services.length === 0) {
     return (
@@ -97,7 +108,11 @@ export default function ServiceHealth() {
         setStatusFilter={setStatusFilter}
         typeFilter={typeFilter}
         setTypeFilter={setTypeFilter}
-        onRefresh={refresh}
+        range={range}
+        setRange={setRange}
+        sort={sort}
+        setSort={setSort}
+        onRefresh={refreshAll}
       />
 
       {error && (
@@ -114,6 +129,8 @@ export default function ServiceHealth() {
           Last updated: {new Date(updatedAt).toLocaleTimeString()}
         </p>
       )}
+
+      <ServiceGroups {...groups} services={services} />
 
       {loading && services.length === 0 ? (
         <div className="space-y-5">
@@ -134,7 +151,7 @@ export default function ServiceHealth() {
           />
         )
       ) : (
-        <ServiceList services={filteredServices} />
+        <ServiceList services={filteredServices} range={range} />
       )}
     </div>
   );

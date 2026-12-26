@@ -26,8 +26,15 @@ const {
 // APM health is measured over the last hour.
 const APM_RANGE_SECONDS = 60 * 60;
 
-const HOUR_MS = 60 * 60 * 1000;
-const HISTORY_HOURS = 24;
+const MINUTE_MS = 60 * 1000;
+
+// Timeline length and bucket size of each selectable range.
+const RANGES = Object.freeze({
+    '1h': { count: 12, bucketMs: 5 * MINUTE_MS },
+    '24h': { count: 24, bucketMs: 60 * MINUTE_MS },
+    '7d': { count: 28, bucketMs: 6 * 60 * MINUTE_MS }
+});
+const DEFAULT_RANGE = '24h';
 
 // Every entry has the same fields; a figure a source does not have is null.
 function entry(fields) {
@@ -77,17 +84,17 @@ function maintenanceOf(windows, range, target) {
     };
 }
 
-// The hourly timeline and 24h percentage of one target. `buckets` maps an
-// hour index to { good, total }.
+// The timeline and uptime percentage of one target. `buckets` maps a
+// bucket index to { good, total }.
 function history(windows, range, target, buckets = new Map()) {
     const covering = windows.filter(w => isInMaintenance([w], target));
     let good = 0;
     let total = 0;
 
-    const timeline = Array.from({ length: HISTORY_HOURS }, (_, hour) => {
-        const start = new Date(range.start.getTime() + hour * HOUR_MS);
-        const end = new Date(start.getTime() + HOUR_MS);
-        const bucket = buckets.get(hour);
+    const timeline = Array.from({ length: range.count }, (_, index) => {
+        const start = new Date(range.start.getTime() + index * range.bucketMs);
+        const end = new Date(start.getTime() + range.bucketMs);
+        const bucket = buckets.get(index);
 
         good += bucket?.good ?? 0;
         total += bucket?.total ?? 0;
@@ -137,7 +144,7 @@ async function fetchMonitorEntries(userId, windows, range) {
              ORDER BY m.name, m.id`,
             [userId]
         ),
-        loadMonitorHistory(userId, range)
+        range.withHistory ? loadMonitorHistory(userId, range) : new Map()
     ]);
 
     return result.rows.map(row => {
@@ -184,7 +191,7 @@ async function fetchHostEntries(userId, windows, range) {
              ORDER BY h.name, h.id`,
             [userId, OFFLINE_THRESHOLD_SECONDS]
         ),
-        loadHostHistory(userId, range)
+        range.withHistory ? loadHostHistory(userId, range) : new Map()
     ]);
 
     return result.rows.map(row => {
@@ -237,7 +244,7 @@ async function fetchApmEntries(userId, windows, range) {
     const [known, recent, buckets] = await Promise.all([
         fetchKnownApmServices(userId),
         fetchServices(userId, { rangeSeconds: APM_RANGE_SECONDS }),
-        loadApmHistory(userId, range)
+        range.withHistory ? loadApmHistory(userId, range) : new Map()
     ]);
     const key = service => `apm:${service.host_id}:${service.service_name}`;
     const current = new Map(recent.map(service => [key(service), service]));
@@ -289,13 +296,22 @@ function summarize(services) {
 }
 
 // Monitors, APM services and hosts belonging to one user.
-async function getServiceHealth(userId) {
+// `withHistory: false` skips the timeline queries when only the current
+// status is needed.
+async function getServiceHealth(
+    userId,
+    { range: rangeName = DEFAULT_RANGE, withHistory = true } = {}
+) {
+    const { count, bucketMs } = RANGES[rangeName] || RANGES[DEFAULT_RANGE];
     // The database clock, so ages and history use the same "now".
     const clock = await db.query('SELECT NOW() AS now');
     const end = clock.rows[0].now;
     const range = {
-        start: new Date(end.getTime() - HISTORY_HOURS * HOUR_MS),
-        end
+        start: new Date(end.getTime() - count * bucketMs),
+        end,
+        count,
+        bucketMs,
+        withHistory
     };
     const windows = await fetchWindows(userId, range);
 
@@ -311,5 +327,6 @@ async function getServiceHealth(userId) {
 }
 
 module.exports = {
+    RANGES,
     getServiceHealth
 };
