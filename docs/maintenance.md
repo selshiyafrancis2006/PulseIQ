@@ -15,14 +15,33 @@ collection keep running, and alerts are still recorded in history.
 
 - Monitor checks during a window do not count towards uptime, the failure
   streak, the SLO error budget or escalation timing.
-- Process alerts that start during a window are sent after it ends, if the
-  breach is still going on and nobody has acknowledged it.
+- Threshold, "no data" and process alerts that start during a window are
+  delayed, not dropped. See [Delayed alerts](#delayed-alerts).
 - A host that is still offline when a window ends is reported then.
 - Anomalies detected during a window are not notified later.
 - The public status page shows affected monitors as "Under maintenance" and
   lists upcoming windows. Reasons are never shown publicly. Host windows do not
   appear there.
 - Monitor pages show an "In maintenance" badge and shade history charts.
+
+## Delayed alerts
+
+An alert that starts during a window is saved in history at once, but its first
+notice waits. It is sent after the window ends if the alert is still going on,
+even when reminders are off.
+
+| Alert | When the first notice is sent |
+| --- | --- |
+| Threshold | With the first breaching sample after the window |
+| No data | By the next no-data check (every minute), while the host is online |
+| Process | With the first breaching sample after the window |
+
+Nothing is sent if the alert was resolved or acknowledged in the meantime, and
+no recovery message follows an alert that was never announced. A rule whose
+selected notification channels have all been deleted stays silent.
+
+A threshold alert needs a new sample to confirm the breach. If the metric stops
+arriving, set a "no data" limit on the rule to hear about that.
 
 ## Lifecycle
 
@@ -82,6 +101,7 @@ psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261220_mainten
 | --- | --- |
 | SLO, host offline, escalation, stale coverage (items 1-4) | `maintenanceCorrectness.integration.test.js`, `slo.test.js` |
 | Process alerts and public status page (items 5-6) | `maintenanceVisibility.integration.test.js` |
+| Delayed threshold and no-data alerts | `maintenanceDelayedAlerts.integration.test.js` |
 | Window API | `maintenanceWindows.integration.test.js` |
 | Host and recurring windows | `maintenanceHostsAndSchedules.integration.test.js` |
 | Browser flow | `frontend/e2e/maintenance.spec.js` (`npm run test:e2e`) |

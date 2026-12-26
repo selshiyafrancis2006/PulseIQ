@@ -154,6 +154,60 @@ async function closeNoDataAlert(client, candidate, { announce }) {
     return true;
 }
 
+// Sends the first notice for a "no data" alert that opened during a
+// maintenance window and is still open now that the window is over.
+async function announceNoDataAlert(client, candidate) {
+    const locked = await client.query(`
+        SELECT s.no_data_alert_id
+        FROM alert_rule_states s
+        JOIN alerts a ON a.id = s.no_data_alert_id
+        WHERE s.host_id = $1
+          AND s.rule_id = $2
+          AND s.no_data_notified = FALSE
+          AND a.resolved_at IS NULL
+          AND a.acknowledged_at IS NULL
+        FOR UPDATE OF s
+    `, [candidate.host_id, candidate.rule_id]);
+
+    if (locked.rows.length === 0) return false;
+
+    // A rule whose selected channels were all deleted has nobody to tell.
+    if (candidate.routed_channel_ids?.length === 0) return false;
+
+    if (await isUserMuted(candidate.user_id, client, candidate.host_id)) {
+        return false;
+    }
+
+    const notification = await queueMetricChange(client, {
+        kind: 'no_data',
+        alertId: locked.rows[0].no_data_alert_id,
+        userId: candidate.user_id,
+        ruleId: candidate.rule_id,
+        hostId: candidate.host_id,
+        hostName: candidate.host_name,
+        metricName: candidate.metric_name,
+        value: Math.round(Number(candidate.age_seconds) / 6) / 10,
+        threshold: candidate.threshold,
+        operator: candidate.operator,
+        severity: noDataSeverity(candidate),
+        noDataMinutes: candidate.no_data_minutes,
+        channelIds: candidate.routed_channel_ids
+    }, {
+        hostName: candidate.host_name,
+        muted: false,
+        triggerWasNotified: true
+    });
+
+    await client.query(`
+        UPDATE alert_rule_states
+        SET no_data_notified = $3,
+            updated_at = NOW()
+        WHERE host_id = $1 AND rule_id = $2
+    `, [candidate.host_id, candidate.rule_id, notification.triggerNotified]);
+
+    return notification.queued;
+}
+
 async function inTransaction(work) {
     const client = await pool.connect();
 
@@ -177,7 +231,7 @@ async function inTransaction(work) {
 
 // One pass over every active rule that has a no-data limit. Returns counts.
 async function checkNoData() {
-    const summary = { opened: 0, resumed: 0, cleared: 0 };
+    const summary = { opened: 0, announced: 0, resumed: 0, cleared: 0 };
 
     // Rules whose no-data limit was removed while an alert was open: close it
     // quietly, the same as deleting or disabling a rule does.
@@ -211,6 +265,7 @@ async function checkNoData() {
             h.name AS host_name,
             (${statusSql('h', 1)}) = 'online' AS host_online,
             s.no_data_alert_id,
+            s.no_data_notified,
             EXTRACT(EPOCH FROM (NOW() - latest.last_at)) AS age_seconds,
             CASE
                 WHEN ar.notification_routing = 'SELECTED' THEN COALESCE((
@@ -255,6 +310,12 @@ async function checkNoData() {
             );
 
             if (opened) summary.opened += 1;
+        } else if (stale && open && candidate.no_data_notified === false) {
+            const announced = await inTransaction(client =>
+                announceNoDataAlert(client, candidate)
+            );
+
+            if (announced) summary.announced += 1;
         } else if (!stale && open) {
             const closed = await inTransaction(client =>
                 closeNoDataAlert(client, candidate, { announce: true })
@@ -264,7 +325,7 @@ async function checkNoData() {
         }
     }
 
-    if (summary.opened || summary.resumed) {
+    if (summary.opened || summary.announced || summary.resumed) {
         void processAlertNotificationOutbox();
     }
 

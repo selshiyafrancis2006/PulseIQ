@@ -117,7 +117,8 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                        s.last_notified_at,
                        a.severity AS open_severity,
                        a.acknowledged_at AS open_acknowledged_at,
-                       a.timestamp AS opened_at
+                       a.timestamp AS opened_at,
+                       a.resolved_at AS open_resolved_at
                 FROM alert_rule_states s
                 LEFT JOIN alerts a ON a.id = s.open_alert_id
                 WHERE s.host_id = $1 AND s.rule_id = $2
@@ -313,7 +314,7 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
                     ]);
                 }
 
-                await sendReminderIfDue(client, {
+                await sendNoticeIfDue(client, {
                     rule,
                     row,
                     change,
@@ -352,30 +353,41 @@ async function evaluateAlerts(metric, { recoveryOnly = false } = {}) {
     }
 }
 
-// While an alert stays open, repeats the notification every
-// `renotify_minutes`. A reminder is skipped (not saved as suppressed) while a
-// maintenance window mutes the user, and sent as soon as the window ends. If
-// the original alert was muted, that first message goes out now as a normal
-// alert, which also lets its recovery be announced. Acknowledging the alert
-// stops its reminders.
-async function sendReminderIfDue(client, { rule, row, change, severity, enabled }) {
-    if (!enabled || !rule.renotify_minutes) return;
+// Sends what is due for an alert that is still breaching:
+//
+// - The first notice, if it was held back by a maintenance window. It goes out
+//   with the first breaching sample after the window, whether or not reminders
+//   are on, and lets the recovery be announced too.
+// - A reminder every `renotify_minutes`, if the rule has them. A reminder that
+//   falls inside a window is skipped (not saved as suppressed) and sent as soon
+//   as the window ends.
+//
+// Nothing is sent once the alert is resolved or acknowledged.
+async function sendNoticeIfDue(client, { rule, row, change, severity, enabled }) {
+    if (!enabled || !row.open_alert_id) return;
 
-    if (row.open_acknowledged_at) return;
+    if (row.open_acknowledged_at || row.open_resolved_at) return;
 
-    const lastNotified = toMs(row.last_notified_at) ?? toMs(row.opened_at);
+    // A rule whose selected channels were all deleted has nobody to tell.
+    if (Array.isArray(change.channelIds) && change.channelIds.length === 0) return;
 
-    if (lastNotified === null) return;
-
+    const firstAnnouncement = row.trigger_notified === false;
     const now = Date.now();
 
-    if (now - lastNotified < Number(rule.renotify_minutes) * 60 * 1000) return;
+    if (!firstAnnouncement) {
+        if (!rule.renotify_minutes) return;
+
+        const lastNotified = toMs(row.last_notified_at) ?? toMs(row.opened_at);
+
+        if (lastNotified === null) return;
+
+        if (now - lastNotified < Number(rule.renotify_minutes) * 60 * 1000) return;
+    }
 
     if (await isUserMuted(rule.user_id, client, change.hostId)) return;
 
     const level = severity === 'critical' ? 'critical' : 'warning';
     const crossed = thresholdFor(rule, level);
-    const firstAnnouncement = row.trigger_notified === false;
     const openedMs = toMs(row.opened_at);
 
     const notification = await queueMetricChange(client, {

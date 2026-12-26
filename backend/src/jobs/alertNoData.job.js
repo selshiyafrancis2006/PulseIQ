@@ -6,7 +6,10 @@ async function runAlertNoDataJob() {
     try {
         const summary = await checkNoData();
 
-        if (summary.opened || summary.resumed || summary.cleared) {
+        if (
+            summary.opened || summary.announced ||
+            summary.resumed || summary.cleared
+        ) {
             console.log('Alert no-data check:', summary);
         }
 

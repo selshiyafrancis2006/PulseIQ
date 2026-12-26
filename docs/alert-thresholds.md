@@ -128,7 +128,9 @@ delivers the messages every minute:
   the channels chosen on the rule.
 - **Maintenance windows**: a window that is not tied to one monitor mutes
   metric notifications while it is open. The alert is still saved, so history
-  stays complete; the message is stored as `suppressed`.
+  stays complete; the message is stored as `suppressed`. The first notice is
+  delayed, not dropped: if the alert is still going on after the window, it is
+  sent then, even with reminders off (see [maintenance.md](maintenance.md#delayed-alerts)).
 - **Reminders**: with `renotify_minutes`, an alert that is still open sends a
   reminder when that time has passed since the last message. A reminder that is
   not due, or that falls inside a maintenance window, is skipped rather than
