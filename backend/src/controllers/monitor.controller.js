@@ -640,7 +640,7 @@ const getMonitorStatus = async (req, res) => {
                 SELECT MAX(w.ends_at) AS ends_at
                 FROM maintenance_windows w
                 WHERE w.user_id = m.user_id
-                  AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+                  AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
                   AND NOW() >= w.starts_at
                   AND NOW() < w.ends_at
             ) mw ON TRUE
@@ -906,7 +906,7 @@ const selectedRangeCoverageResult = await db.query(
             CROSS JOIN monitor_bounds b
             JOIN maintenance_windows w
               ON w.user_id = $2
-             AND (w.monitor_id IS NULL OR w.monitor_id = $1)
+             AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = $1)
              AND w.starts_at < b.window_end
              AND w.ends_at > lc.checked_at
             WHERE lc.checked_at IS NOT NULL
@@ -950,7 +950,7 @@ const selectedRangeCoverageResult = await db.query(
                             )
                             FROM maintenance_windows w
                             WHERE w.user_id = $2
-                              AND (
+                              AND w.host_id IS NULL AND (
                                   w.monitor_id IS NULL
                                   OR w.monitor_id = $1
                               )
@@ -1012,7 +1012,7 @@ const selectedRangeCoverageResult = await db.query(
                         FROM maintenance_windows w
                         CROSS JOIN monitor_bounds b
                         WHERE w.user_id = $2
-                          AND (
+                          AND w.host_id IS NULL AND (
                               w.monitor_id IS NULL
                               OR w.monitor_id = $1
                           )
@@ -1127,7 +1127,7 @@ const coverageResult = await db.query(
             CROSS JOIN bounds b
             JOIN maintenance_windows w
               ON w.user_id = $2
-             AND (w.monitor_id IS NULL OR w.monitor_id = $1)
+             AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = $1)
              AND w.starts_at < b.window_end
              AND w.ends_at > lc.checked_at
             WHERE lc.checked_at IS NOT NULL
@@ -1172,7 +1172,7 @@ const coverageResult = await db.query(
                             )
                             FROM maintenance_windows w
                             WHERE w.user_id = $2
-                              AND (
+                              AND w.host_id IS NULL AND (
                                   w.monitor_id IS NULL
                                   OR w.monitor_id = $1
                               )
@@ -1234,7 +1234,7 @@ const coverageResult = await db.query(
                         FROM maintenance_windows w
                         CROSS JOIN bounds b
                         WHERE w.user_id = $2
-                          AND (
+                          AND w.host_id IS NULL AND (
                               w.monitor_id IS NULL
                               OR w.monitor_id = $1
                           )
@@ -1330,7 +1330,7 @@ const maintenanceResult = await db.query(
      FROM maintenance_windows w
      JOIN monitors m
        ON m.user_id = w.user_id
-      AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+      AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
      WHERE m.id = $1
        AND m.user_id = $2
        AND w.ends_at > $3

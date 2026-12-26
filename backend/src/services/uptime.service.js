@@ -39,7 +39,7 @@ async function saveCheckResult(monitor, result) {
                 FROM maintenance_windows w
                 JOIN monitors m ON m.id = $1
                 WHERE w.user_id = m.user_id
-                  AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+                  AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
                   AND NOW() >= w.starts_at
                   AND NOW() < w.ends_at
             )
@@ -403,7 +403,7 @@ async function checkMonitor(monitor) {
             FROM maintenance_windows w
             JOIN monitors m ON m.id = $1
             WHERE w.user_id = m.user_id
-              AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+              AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
               AND NOW() >= w.starts_at
               AND NOW() < w.ends_at
         ) AS in_maintenance`,

@@ -29,6 +29,7 @@ async function checkHostStatus() {
                 FROM maintenance_windows w
                 WHERE w.user_id = hosts.user_id
                   AND w.monitor_id IS NULL
+                  AND (w.host_id IS NULL OR w.host_id = hosts.id)
                   AND NOW() >= w.starts_at
                   AND NOW() < w.ends_at
             ) AS in_maintenance
@@ -37,7 +38,7 @@ async function checkHostStatus() {
     `, [OFFLINE_THRESHOLD_SECONDS]);
 
     for (const host of result.rows) {
-        // An account-wide window mutes host alerts. Nothing is recorded,
+        // Account-wide and host windows mute host alerts. Nothing is recorded,
         // so a host that is still offline when it ends is reported then,
         // and a recovery seen during the window is reported then too.
         if (host.in_maintenance) continue;

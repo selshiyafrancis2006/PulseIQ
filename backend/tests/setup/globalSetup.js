@@ -1200,6 +1200,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             'utf8'
         ));
 
+        // Host windows and recurring schedules
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261220_maintenance_hosts_and_schedules.sql'),
+            'utf8'
+        ));
+
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

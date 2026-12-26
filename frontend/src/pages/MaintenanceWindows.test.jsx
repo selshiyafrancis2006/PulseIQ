@@ -36,6 +36,11 @@ function mockApi({ windows = [], total, createResult, endResult, deleteResult } 
     const method = options.method || 'GET';
 
     if (url.endsWith('/api/monitors')) return reply(MONITORS);
+    if (url.endsWith('/api/hosts')) return reply([{ id: 7, name: 'db-01' }]);
+    if (url.endsWith('/schedules') && method === 'GET') return reply([]);
+    if (url.endsWith('/schedules') && method === 'POST') {
+      return reply({ id: 5 });
+    }
     if (url.includes('/api/maintenance-windows?') && method === 'GET') {
       const query = new URL(url, 'http://test').searchParams;
       const count = (state) =>
@@ -302,5 +307,53 @@ describe('MaintenanceWindows page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Failed to fetch maintenance windows'
     );
+  });
+});
+describe('host and recurring windows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('creates a window for one host and says what it mutes', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+
+    await screen.findByRole('option', { name: 'db-01' });
+    await user.selectOptions(screen.getByLabelText(/applies to/i), 'host:7');
+    expect(screen.getByText(/only this server's alerts/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create window' }));
+
+    await waitFor(() =>
+      expect(callsWhere('POST', '/api/maintenance-windows')).toHaveLength(1)
+    );
+    const [, options] = callsWhere('POST', '/api/maintenance-windows')[0];
+    expect(JSON.parse(options.body)).toEqual({
+      monitor_id: null,
+      host_id: 7,
+      duration_minutes: 60,
+    });
+  });
+
+  test('creates a weekly window with a time zone', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+
+    await user.click(await screen.findByLabelText('Repeats weekly'));
+    await user.selectOptions(screen.getByLabelText('Time zone'), 'UTC');
+    await user.click(screen.getByRole('button', { name: 'Create window' }));
+
+    await waitFor(() =>
+      expect(callsWhere('POST', '/schedules')).toHaveLength(1)
+    );
+    const [, options] = callsWhere('POST', '/schedules')[0];
+    expect(JSON.parse(options.body)).toEqual({
+      monitor_id: null,
+      duration_minutes: 60,
+      weekdays: [0],
+      start_time: '02:00',
+      timezone: 'UTC',
+    });
   });
 });

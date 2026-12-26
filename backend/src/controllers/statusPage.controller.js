@@ -140,7 +140,7 @@ async function loadPublicMaintenance(slug) {
          JOIN monitors m ON m.id = spm.monitor_id AND m.is_active = TRUE
          JOIN maintenance_windows w
            ON w.user_id = sp.user_id
-          AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+          AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
          WHERE sp.slug = $1
            AND sp.is_public = TRUE
            AND w.ends_at > NOW()

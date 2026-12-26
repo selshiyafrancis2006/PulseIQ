@@ -457,7 +457,7 @@ async function evaluateWatchedProcesses(hostId, processes, {
 
         // Every rule here belongs to the host's owner.
         const muted = rulesResult.rows.length > 0 &&
-            await isUserMuted(rulesResult.rows[0].user_id, client);
+            await isUserMuted(rulesResult.rows[0].user_id, client, hostId);
 
         for (const rule of rulesResult.rows) {
             const ruleName = rule.process_name.toLowerCase();

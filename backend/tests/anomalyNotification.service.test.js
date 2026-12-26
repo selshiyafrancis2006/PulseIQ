@@ -144,7 +144,9 @@ describe('anomaly notification lifecycle', () => {
 
         expect(summary.sent).toBe(1);
         expect(summary.failed).toBe(0);
-        expect(isUserMuted).toHaveBeenCalledWith(anomaly.user_id);
+        expect(isUserMuted).toHaveBeenCalledWith(
+            anomaly.user_id, undefined, anomaly.host_id
+        );
         expect(buildAnomalyEvent).toHaveBeenCalledWith(anomaly);
         expect(notifyUser).toHaveBeenCalledWith(anomaly.user_id, event);
         expect(db.query.mock.calls[2][0]).toContain('SET notified_at = NOW()');

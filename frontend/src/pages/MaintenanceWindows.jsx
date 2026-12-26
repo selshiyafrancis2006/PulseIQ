@@ -7,12 +7,20 @@ import {
   EVERYTHING_MUTES,
   MAX_DURATION_MINUTES,
   MAX_REASON_LENGTH,
+  ONE_HOST_MUTES,
   ONE_MONITOR_MUTES,
+  WEEKDAYS,
   buildEditForm,
+  buildSchedulePayload,
   buildUpdatePayload,
   buildWindowPayload,
   formatWindowDate,
+  localTimeZone,
+  scopeName,
+  timeZoneOptions,
 } from '../utils/maintenance';
+import RecurringSchedules from '../components/maintenance/RecurringSchedules';
+import ScopeOptions from '../components/maintenance/ScopeOptions';
 
 const WINDOWS_URL = `${API_BASE_URL}/api/maintenance-windows`;
 const REFRESH_MS = 30000;
@@ -47,7 +55,12 @@ const EMPTY_FORM = {
   startsAt: '',
   durationChoice: '60',
   customMinutes: '',
+  weekdays: [0],
+  startTime: '02:00',
+  timezone: localTimeZone(),
 };
+
+const TIME_ZONES = timeZoneOptions();
 
 async function readJson(response) {
   return response.json().catch(() => ({}));
@@ -59,6 +72,7 @@ export default function MaintenanceWindows() {
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState(null);
   const [monitors, setMonitors] = useState([]);
+  const [hosts, setHosts] = useState([]);
   const [tab, setTab] = useState('active');
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
@@ -76,11 +90,15 @@ export default function MaintenanceWindows() {
     const requestId = ++requestRef.current;
 
     try {
-      const [windowsResponse, monitorsResponse] = await Promise.all([
+      const [windowsResponse, monitorsResponse, hostsData] = await Promise.all([
         apiFetch(
           `${WINDOWS_URL}?state=${tab}&page=${page}&limit=${PAGE_SIZE}`
         ),
         apiFetch(`${API_BASE_URL}/api/monitors`),
+        // Hosts only add choices, so a failure must not break the page.
+        apiFetch(`${API_BASE_URL}/api/hosts`)
+          .then((response) => (response.ok ? response.json() : []))
+          .catch(() => []),
       ]);
 
       const windowsData = await readJson(windowsResponse);
@@ -114,6 +132,7 @@ export default function MaintenanceWindows() {
         counts: windowsData.counts || EMPTY_LIST.counts,
       });
       setMonitors(Array.isArray(monitorsData) ? monitorsData : []);
+      setHosts(Array.isArray(hostsData) ? hostsData : []);
       setError('');
     } catch (err) {
       if (requestId !== requestRef.current) return;
@@ -145,7 +164,10 @@ export default function MaintenanceWindows() {
     setError('');
     setNotice('');
 
-    const built = buildWindowPayload(form);
+    const recurring = form.startMode === 'weekly';
+    const built = recurring
+      ? buildSchedulePayload(form)
+      : buildWindowPayload(form);
 
     if (!built.ok) {
       setError(built.error);
@@ -155,7 +177,8 @@ export default function MaintenanceWindows() {
     setSubmitting(true);
 
     try {
-      const response = await apiFetch(WINDOWS_URL, {
+      const url = recurring ? `${WINDOWS_URL}/schedules` : WINDOWS_URL;
+      const response = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(built.payload),
@@ -166,9 +189,11 @@ export default function MaintenanceWindows() {
         throw new Error(data.message || 'Could not create the window.');
       }
 
-      setNotice('Maintenance window created.');
+      setNotice(
+        recurring ? 'Recurring window created.' : 'Maintenance window created.'
+      );
       setForm((current) => ({ ...EMPTY_FORM, monitorId: current.monitorId }));
-      showTab(data.state === 'upcoming' ? 'upcoming' : 'active');
+      showTab(recurring || data.state === 'upcoming' ? 'upcoming' : 'active');
       reload();
     } catch (err) {
       setError(err.message || 'Could not create the window.');
@@ -201,8 +226,11 @@ export default function MaintenanceWindows() {
     }
   }
 
-  async function handleDelete(id) {
-    if (!window.confirm('Delete this maintenance window?')) return;
+  async function handleDelete({ id, schedule_id: scheduleId }) {
+    const question = scheduleId
+      ? 'Skip this occurrence? The recurring window stays in place.'
+      : 'Delete this maintenance window?';
+    if (!window.confirm(question)) return;
 
     setBusyId(id);
     setError('');
@@ -343,12 +371,7 @@ export default function MaintenanceWindows() {
               aria-describedby="maintenance-scope"
               onChange={(event) => updateForm({ monitorId: event.target.value })}
             >
-              <option value="">Everything</option>
-              {monitors.map((monitor) => (
-                <option key={monitor.id} value={String(monitor.id)}>
-                  {monitor.name}
-                </option>
-              ))}
+              <ScopeOptions monitors={monitors} hosts={hosts} />
             </select>
             {monitors.length === 0 && (
               <span className="mt-1 block text-xs text-gray-500">
@@ -361,7 +384,11 @@ export default function MaintenanceWindows() {
             )}
           </label>
           <p id="maintenance-scope" className="mt-2 text-xs text-gray-400">
-            {form.monitorId === '' ? EVERYTHING_MUTES : ONE_MONITOR_MUTES}
+            {form.monitorId === ''
+              ? EVERYTHING_MUTES
+              : form.monitorId.startsWith('host:')
+                ? ONE_HOST_MUTES
+                : ONE_MONITOR_MUTES}
           </p>
         </div>
 
@@ -399,7 +426,74 @@ export default function MaintenanceWindows() {
               />
               Schedule for later
             </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="startMode"
+                className="accent-emerald-500"
+                checked={form.startMode === 'weekly'}
+                onChange={() => updateForm({ startMode: 'weekly' })}
+              />
+              Repeats weekly
+            </label>
           </div>
+
+          {form.startMode === 'weekly' && (
+            <div className="space-y-3">
+              <div
+                role="group"
+                aria-label="Days of the week"
+                className="flex flex-wrap gap-4 text-sm text-white"
+              >
+                {WEEKDAYS.map((name, day) => (
+                  <label key={name} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="accent-emerald-500"
+                      checked={form.weekdays.includes(day)}
+                      onChange={(event) =>
+                        updateForm({
+                          weekdays: event.target.checked
+                            ? [...form.weekdays, day]
+                            : form.weekdays.filter((value) => value !== day),
+                        })
+                      }
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm text-gray-300">
+                  Start time
+                  <input
+                    type="time"
+                    className={inputClass}
+                    value={form.startTime}
+                    onChange={(event) =>
+                      updateForm({ startTime: event.target.value })
+                    }
+                  />
+                </label>
+                <label className="block text-sm text-gray-300">
+                  Time zone
+                  <select
+                    className={inputClass}
+                    value={form.timezone}
+                    onChange={(event) =>
+                      updateForm({ timezone: event.target.value })
+                    }
+                  >
+                    {TIME_ZONES.map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
 
           {form.startMode === 'later' && (
             <label className="block text-sm text-gray-300">
@@ -459,6 +553,12 @@ export default function MaintenanceWindows() {
         </button>
       </form>
 
+      <RecurringSchedules
+        url={`${WINDOWS_URL}/schedules`}
+        version={version}
+        onChanged={reload}
+      />
+
       <section className="rounded-xl border border-[#292929] bg-[#141414] p-6">
         <div role="tablist" className="mb-4 flex flex-wrap gap-2">
           {TABS.map((item) => (
@@ -495,13 +595,16 @@ export default function MaintenanceWindows() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-white">
-                      {item.monitor_name || 'Everything'}
+                      {scopeName(item)}
                     </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 text-xs capitalize ${STATE_STYLES[item.state]}`}
                     >
                       {item.state}
                     </span>
+                    {item.schedule_id && (
+                      <span className="text-xs text-gray-500">Repeats weekly</span>
+                    )}
                   </div>
                   {item.reason && (
                     <p className="mt-1 text-sm text-gray-300">{item.reason}</p>
@@ -556,7 +659,7 @@ export default function MaintenanceWindows() {
                     <button
                       type="button"
                       disabled={busyId === item.id}
-                      onClick={() => handleDelete(item.id)}
+                      onClick={() => handleDelete(item)}
                       className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
                     >
                       Delete
@@ -572,7 +675,7 @@ export default function MaintenanceWindows() {
                   >
                     {item.state === 'upcoming' && (
                       <label className="block text-sm text-gray-300">
-                        Monitor
+                        Applies to
                         <select
                           className={inputClass}
                           value={editing.form.monitorId}
@@ -580,12 +683,7 @@ export default function MaintenanceWindows() {
                             updateEdit({ monitorId: event.target.value })
                           }
                         >
-                          <option value="">All my monitors</option>
-                          {monitors.map((monitor) => (
-                            <option key={monitor.id} value={String(monitor.id)}>
-                              {monitor.name}
-                            </option>
-                          ))}
+                          <ScopeOptions monitors={monitors} hosts={hosts} />
                         </select>
                       </label>
                     )}

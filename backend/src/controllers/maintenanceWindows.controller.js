@@ -58,6 +58,9 @@ const WINDOW_SELECT = `
         w.id,
         w.monitor_id,
         m.name AS monitor_name,
+        w.host_id,
+        h.name AS host_name,
+        w.schedule_id,
         w.reason,
         w.starts_at,
         w.ends_at,
@@ -73,6 +76,7 @@ const WINDOW_SELECT = `
         END AS state
     FROM maintenance_windows w
     LEFT JOIN monitors m ON m.id = w.monitor_id
+    LEFT JOIN hosts h ON h.id = w.host_id
     LEFT JOIN users u ON u.id = w.ended_by`;
 
 // undefined leaves the field to the caller; null or blank clears it.
@@ -84,12 +88,37 @@ function parseReason(reason) {
     return { ok: true, value: reason.trim() || null };
 }
 
-async function ownsMonitor(executor, monitorId, userId) {
-    const owned = await executor.query(
-        'SELECT id FROM monitors WHERE id = $1 AND user_id = $2',
-        [monitorId, userId]
-    );
-    return owned.rows.length > 0;
+const isId = (value) => Number.isInteger(value) && value > 0;
+
+// The shape of the scope fields. At most one of them may be set.
+function scopeError(monitorId, hostId) {
+    if (monitorId !== null && !isId(monitorId)) {
+        return 'monitor_id must be a positive integer or null';
+    }
+    if (hostId !== null && !isId(hostId)) {
+        return 'host_id must be a positive integer or null';
+    }
+    if (monitorId !== null && hostId !== null) {
+        return 'Choose a monitor or a host, not both';
+    }
+    return null;
+}
+
+// Returns 'Monitor' or 'Host' when the caller does not own the target.
+async function findMissingTarget(executor, { monitorId, hostId }, userId) {
+    for (const [id, table, label] of [
+        [monitorId, 'monitors', 'Monitor'],
+        [hostId, 'hosts', 'Host']
+    ]) {
+        if (id === null) continue;
+
+        const owned = await executor.query(
+            `SELECT id FROM ${table} WHERE id = $1 AND user_id = $2`,
+            [id, userId]
+        );
+        if (!owned.rows.length) return label;
+    }
+    return null;
 }
 
 const createWindow = async (req, res) => {
@@ -103,21 +132,21 @@ const createWindow = async (req, res) => {
             duration_minutes
         } = body;
 
-        // Scope: one monitor the caller owns, or null for all of them.
-        let monitorId = null;
+        // Scope: one monitor or host the caller owns, or neither for all.
+        const monitorId = monitor_id ?? null;
+        const hostId = body.host_id ?? null;
+        const invalidScope = scopeError(monitorId, hostId);
 
-        if (monitor_id !== undefined && monitor_id !== null) {
-            if (!Number.isInteger(monitor_id) || monitor_id <= 0) {
-                return res.status(400).json({
-                    message: 'monitor_id must be a positive integer or null'
-                });
-            }
+        if (invalidScope) {
+            return res.status(400).json({ message: invalidScope });
+        }
 
-            if (!(await ownsMonitor(db, monitor_id, req.user.id))) {
-                return res.status(404).json({ message: 'Monitor not found' });
-            }
+        const missing = await findMissingTarget(
+            db, { monitorId, hostId }, req.user.id
+        );
 
-            monitorId = monitor_id;
+        if (missing) {
+            return res.status(404).json({ message: `${missing} not found` });
         }
 
         let cleanReason = null;
@@ -211,10 +240,11 @@ const createWindow = async (req, res) => {
 
         const inserted = await db.query(
             `INSERT INTO maintenance_windows
-                (user_id, monitor_id, reason, starts_at, ends_at)
+                (user_id, monitor_id, host_id, reason, starts_at, ends_at)
              SELECT
                 $1::int,
                 $2::int,
+                $7::int,
                 $3::varchar,
                 s.starts_at,
                 COALESCE(
@@ -231,7 +261,8 @@ const createWindow = async (req, res) => {
                 cleanReason,
                 start ? start.toISOString() : null,
                 end ? end.toISOString() : null,
-                duration
+                duration,
+                hostId
             ]
         );
 
@@ -332,6 +363,7 @@ function planUpdate(current, body, now) {
     const fail = (error) => ({ status: 400, error });
     const next = {
         monitorId: current.monitor_id,
+        hostId: current.host_id,
         reason: current.reason,
         startsAt: current.starts_at,
         endsAt: current.ends_at
@@ -351,18 +383,26 @@ function planUpdate(current, body, now) {
         next.reason = parsed.value;
     }
 
-    if (body.monitor_id !== undefined && body.monitor_id !== current.monitor_id) {
-        if (
-            body.monitor_id !== null &&
-            (!Number.isInteger(body.monitor_id) || body.monitor_id <= 0)
-        ) {
-            return fail('monitor_id must be a positive integer or null');
+    if (body.monitor_id !== undefined || body.host_id !== undefined) {
+        // Naming one kind of target replaces the other.
+        const monitorId = body.monitor_id !== undefined
+            ? body.monitor_id
+            : (body.host_id === null ? current.monitor_id : null);
+        const hostId = body.host_id !== undefined
+            ? body.host_id
+            : (body.monitor_id === null ? current.host_id : null);
+        const invalidScope = scopeError(monitorId, hostId);
+
+        if (invalidScope) return fail(invalidScope);
+
+        if (monitorId !== current.monitor_id || hostId !== current.host_id) {
+            // Changing what an active window covers would rewrite history.
+            if (active) {
+                return fail('An active window cannot change what it applies to');
+            }
+            next.monitorId = monitorId;
+            next.hostId = hostId;
         }
-        // Changing what an active window covers would rewrite history.
-        if (active) {
-            return fail('An active window cannot change what it applies to');
-        }
-        next.monitorId = body.monitor_id;
     }
 
     let startChanged = false;
@@ -425,7 +465,7 @@ const updateWindow = async (req, res) => {
     }
 
     const body = req.body || {};
-    const editable = ['monitor_id', 'reason', 'starts_at', 'ends_at'];
+    const editable = ['monitor_id', 'host_id', 'reason', 'starts_at', 'ends_at'];
 
     if (!editable.some((field) => body[field] !== undefined)) {
         return res.status(400).json({
@@ -442,7 +482,7 @@ const updateWindow = async (req, res) => {
         // Lock first, then read the clock: after waiting for a concurrent
         // "End now", the state must be judged at the current time.
         const found = await client.query(
-            `SELECT monitor_id, reason, starts_at, ends_at
+            `SELECT monitor_id, host_id, reason, starts_at, ends_at
              FROM maintenance_windows
              WHERE id = $1 AND user_id = $2
              FOR UPDATE`,
@@ -466,13 +506,11 @@ const updateWindow = async (req, res) => {
 
         const { next, startChanged, endChanged } = plan;
 
-        if (
-            next.monitorId !== null &&
-            next.monitorId !== found.rows[0].monitor_id &&
-            !(await ownsMonitor(client, next.monitorId, req.user.id))
-        ) {
+        const missing = await findMissingTarget(client, next, req.user.id);
+
+        if (missing) {
             await client.query('ROLLBACK');
-            return res.status(404).json({ message: 'Monitor not found' });
+            return res.status(404).json({ message: `${missing} not found` });
         }
 
         // Unchanged times are left in SQL so microseconds are not lost.
@@ -482,6 +520,7 @@ const updateWindow = async (req, res) => {
                  reason = $3,
                  starts_at = COALESCE($4::timestamptz, starts_at),
                  ends_at = COALESCE($5::timestamptz, ends_at),
+                 host_id = $6,
                  updated_at = NOW()
              WHERE id = $1`,
             [
@@ -489,7 +528,8 @@ const updateWindow = async (req, res) => {
                 next.monitorId,
                 next.reason,
                 startChanged ? next.startsAt.toISOString() : null,
-                endChanged ? next.endsAt.toISOString() : null
+                endChanged ? next.endsAt.toISOString() : null,
+                next.hostId
             ]
         );
 
@@ -622,5 +662,8 @@ module.exports = {
     listWindows,
     updateWindow,
     endWindow,
-    deleteWindow
+    deleteWindow,
+    scopeError,
+    findMissingTarget,
+    parseReason
 };

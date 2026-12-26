@@ -169,6 +169,9 @@ await import('./jobs/tracing.job.js');
 
             await import('./jobs/alertNoData.job.js');
             console.log('Alert no-data job registered');
+
+            await import('./jobs/maintenance.job.js');
+            console.log('Recurring maintenance job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

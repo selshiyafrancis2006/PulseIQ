@@ -48,7 +48,7 @@ function maintenanceSecondsSql(since) {
             FROM maintenance_windows w
             JOIN monitors m
               ON m.user_id = w.user_id
-             AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
+             AND w.host_id IS NULL AND (w.monitor_id IS NULL OR w.monitor_id = m.id)
             WHERE m.id = $1
               AND w.starts_at < NOW()
               AND w.ends_at > ${since}

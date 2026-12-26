@@ -411,3 +411,5 @@ Apply this migration to an existing database **before** starting the new backend
 ```bash
 psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261219_process_alert_maintenance.sql
 ```
+
+See [docs/maintenance.md](docs/maintenance.md) for how maintenance windows work and how to upgrade an existing database (including `20261220_maintenance_hosts_and_schedules.sql`).

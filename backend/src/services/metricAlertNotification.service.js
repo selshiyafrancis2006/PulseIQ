@@ -10,20 +10,22 @@ const {
     enqueueAlertNotification
 } = require('./alertNotificationOutbox.service');
 
-// A maintenance window with no monitor (monitor_id IS NULL) covers everything
-// the user owns, so it also mutes metric notifications. The alert itself is
-// still saved, so history stays complete.
-async function isUserMuted(userId, client = db) {
+// Whether maintenance mutes an alert. A window with neither a monitor nor a
+// host covers everything the user owns. Pass `hostId` for an alert about one
+// host, so that host's own windows apply too. The alert itself is still saved,
+// so history stays complete.
+async function isUserMuted(userId, client = db, hostId = null) {
     const result = await client.query(
         `SELECT EXISTS (
              SELECT 1
              FROM maintenance_windows
              WHERE user_id = $1
                AND monitor_id IS NULL
+               AND (host_id IS NULL OR host_id = $2::int)
                AND NOW() >= starts_at
                AND NOW() < ends_at
          ) AS muted`,
-        [userId]
+        [userId, hostId]
     );
 
     return result.rows[0]?.muted === true;

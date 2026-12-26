@@ -13,6 +13,31 @@ export const DURATION_PRESETS = [
 
 export const MAX_DURATION_MINUTES = 30 * 24 * 60;
 export const MAX_REASON_LENGTH = 200;
+export const MAX_RECURRING_MINUTES = 24 * 60;
+// Index is the day number the API uses (0 = Sunday).
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// The "Applies to" value: '' for everything, a monitor id, or 'host:<id>'.
+function scopeFields(value) {
+  if (value.startsWith('host:')) {
+    return { monitor_id: null, host_id: Number(value.slice(5)) };
+  }
+  return { monitor_id: value === '' ? null : Number(value) };
+}
+
+export function scopeName(item) {
+  if (item.host_id != null) return `Host: ${item.host_name}`;
+  return item.monitor_name || 'Everything';
+}
+
+export function localTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
+export function timeZoneOptions() {
+  const supported = Intl.supportedValuesOf?.('timeZone') || [];
+  return [...new Set([localTimeZone(), 'UTC', ...supported])];
+}
 
 // Returns { ok: true, payload } or { ok: false, error }.
 export function buildWindowPayload(form, now = Date.now()) {
@@ -42,7 +67,7 @@ export function buildWindowPayload(form, now = Date.now()) {
   }
 
   const payload = {
-    monitor_id: form.monitorId === '' ? null : Number(form.monitorId),
+    ...scopeFields(form.monitorId),
     duration_minutes: minutes,
   };
 
@@ -65,6 +90,33 @@ export function buildWindowPayload(form, now = Date.now()) {
   return { ok: true, payload };
 }
 
+// Payload for a weekly recurring window.
+export function buildSchedulePayload(form) {
+  // Reuses the duration and reason checks of a one-off window.
+  const built = buildWindowPayload({ ...form, startMode: 'now' });
+  if (!built.ok) return built;
+
+  if (built.payload.duration_minutes > MAX_RECURRING_MINUTES) {
+    return { ok: false, error: 'A recurring window can last at most 24 hours.' };
+  }
+  if (form.weekdays.length === 0) {
+    return { ok: false, error: 'Choose at least one day.' };
+  }
+  if (!form.startTime) {
+    return { ok: false, error: 'Choose a start time.' };
+  }
+
+  return {
+    ok: true,
+    payload: {
+      ...built.payload,
+      weekdays: [...form.weekdays].sort((a, b) => a - b),
+      start_time: form.startTime,
+      timezone: form.timezone,
+    },
+  };
+}
+
 export function formatWindowDate(value) {
   if (!value) return '-';
   const date = new Date(value);
@@ -74,6 +126,8 @@ export function formatWindowDate(value) {
 // What each kind of window silences. Shown under the "Applies to" field.
 export const EVERYTHING_MUTES =
   'Mutes every alert: uptime monitors and SSL certificates, hosts (offline, thresholds and no data), processes, APM, anomalies and API tests.';
+export const ONE_HOST_MUTES =
+  "Mutes only this server's alerts (offline, thresholds and no data, processes, APM and anomalies). Uptime monitors and API tests keep alerting.";
 export const ONE_MONITOR_MUTES =
   "Mutes only this monitor's alerts (down, recovery, escalations and SSL certificate). Everything else keeps alerting.";
 
@@ -117,7 +171,12 @@ export function toDateTimeInput(value) {
 
 export function buildEditForm(item) {
   return {
-    monitorId: item.monitor_id === null ? '' : String(item.monitor_id),
+    monitorId:
+      item.host_id != null
+        ? `host:${item.host_id}`
+        : item.monitor_id === null
+          ? ''
+          : String(item.monitor_id),
     reason: item.reason || '',
     startsAt: toDateTimeInput(item.starts_at),
     endsAt: toDateTimeInput(item.ends_at),
@@ -131,7 +190,12 @@ export function buildUpdatePayload(form, item) {
   const payload = {};
 
   if (form.monitorId !== original.monitorId) {
-    payload.monitor_id = form.monitorId === '' ? null : Number(form.monitorId);
+    Object.assign(
+      payload,
+      scopeFields(form.monitorId),
+      // "Everything" has to clear a host target as well.
+      form.monitorId === '' && item.host_id != null ? { host_id: null } : null
+    );
   }
 
   const reason = form.reason.trim();

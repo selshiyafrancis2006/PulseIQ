@@ -64,7 +64,7 @@ async function openNoDataAlert(client, candidate) {
         candidate.rule_id
     ]);
 
-    const muted = await isUserMuted(candidate.user_id, client);
+    const muted = await isUserMuted(candidate.user_id, client, candidate.host_id);
     const notification = await queueMetricChange(client, {
         kind: 'no_data',
         alertId: opened.rows[0].id,
@@ -120,7 +120,7 @@ async function closeNoDataAlert(client, candidate, { announce }) {
     `, [state.no_data_alert_id]);
 
     if (announce) {
-        const muted = await isUserMuted(candidate.user_id, client);
+        const muted = await isUserMuted(candidate.user_id, client, candidate.host_id);
 
         await queueMetricChange(client, {
             kind: 'data_resumed',

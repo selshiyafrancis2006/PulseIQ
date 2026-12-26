@@ -3,6 +3,7 @@ const {
     enqueueAlertNotification,
     processAlertNotificationOutbox
 } = require('./alertNotificationOutbox.service');
+const { isUserMuted } = require('./metricAlertNotification.service');
 const { loadAnomalyConfig } = require('../config/anomalyConfig');
 const {
     routeKey,
@@ -219,22 +220,6 @@ async function measureRule(rule, hostId, endAt, includeService, client = db) {
     };
 }
 
-async function isUserInMaintenance(userId, client = db) {
-    // A window with no monitor_id covers everything the user owns.
-    const result = await client.query(
-        `SELECT 1
-         FROM maintenance_windows
-         WHERE user_id = $1
-           AND monitor_id IS NULL
-           AND starts_at <= NOW()
-           AND ends_at > NOW()
-         LIMIT 1`,
-        [userId]
-    );
-
-    return result.rows.length > 0;
-}
-
 function buildApmEvent(type, rule, host, measurement, severity) {
     const label = METRIC_LABELS[rule.metric_name];
     const unit = METRIC_UNITS[rule.metric_name];
@@ -335,7 +320,7 @@ async function evaluatePair(rule, host, endAt, includeService) {
             rule.operator,
             Number(rule.threshold)
         );
-        const muted = await isUserInMaintenance(rule.user_id, client);
+        const muted = await isUserMuted(rule.user_id, client, host.id);
 
         if (breaching) {
             if (state.is_breaching) {

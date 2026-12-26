@@ -9,6 +9,16 @@ const {
     deleteWindow
 } = require('../controllers/maintenanceWindows.controller');
 
+const {
+    createSchedule,
+    listSchedules,
+    cancelSchedule
+} = require('../controllers/maintenanceSchedules.controller');
+
+router.get('/schedules', listSchedules);
+router.post('/schedules', createSchedule);
+router.delete('/schedules/:id', cancelSchedule);
+
 router.get('/', listWindows);
 router.post('/', createWindow);
 router.patch('/:id', updateWindow);

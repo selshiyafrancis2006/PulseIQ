@@ -142,7 +142,7 @@ async function dispatchAnomalyNotifications(now = Date.now()) {
 
         const minimumRank = SEVERITY_RANK[minimumSeverity()];
         const mutes = await loadActiveMutes([...new Set(rows.map((row) => row.host_id))]);
-        const maintenanceByUser = new Map();
+        const maintenanceByHost = new Map();
 
         for (const row of rows) {
             try {
@@ -173,11 +173,15 @@ async function dispatchAnomalyNotifications(now = Date.now()) {
                     continue;
                 }
 
-                if (!maintenanceByUser.has(row.user_id)) {
-                    maintenanceByUser.set(row.user_id, await isUserMuted(row.user_id));
+                // A host's owner never changes, so the host is enough as key.
+                if (!maintenanceByHost.has(row.host_id)) {
+                    maintenanceByHost.set(
+                        row.host_id,
+                        await isUserMuted(row.user_id, undefined, row.host_id)
+                    );
                 }
 
-                if (maintenanceByUser.get(row.user_id)) {
+                if (maintenanceByHost.get(row.host_id)) {
                     summary.skippedMaintenance += 1;
                     await markHandled(row.id);
                     continue;
