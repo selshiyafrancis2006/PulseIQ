@@ -130,3 +130,51 @@ test('keeps an existing member whose data expired', async () => {
     expect((await save('api')).status).toBe(200);
     expect((await save('never-seen')).status).toBe(400);
 });
+
+test('lists a group with history and serves its detail page', async () => {
+    const { user, hostId } = await setup();
+    await traffic(hostId, 500);
+    const get = path => request(app)
+        .get(`/api/service-health${path}`).set(authHeader(user.token));
+
+    const list = await get('?range=1h');
+    const group = list.body.services.find(s => s.type === 'group');
+    expect(group).toMatchObject({ name: 'Shop', status: 'Down', uptime_percent: 0 });
+    expect(group.timeline).toHaveLength(12);
+    expect(list.body.summary.total).toBe(list.body.services.length);
+
+    const details = await get(`/${group.id}?range=7d`);
+    expect(details.status).toBe(200);
+    expect(details.body.members.map(m => m.name)).toEqual(['api']);
+    expect(details.body.service.timeline).toHaveLength(28);
+
+    const panel = await get('/groups');
+    expect(panel.body.groups[0].timeline.every(b => b.status === 'No data')).toBe(true);
+
+    const other = await createUser();
+    const hidden = await request(app)
+        .get(`/api/service-health/${group.id}`).set(authHeader(other.token));
+    expect(hidden.status).toBe(404);
+});
+
+test('does not count a thin rollup bucket as five minutes up', async () => {
+    const { user, hostId } = await setup();
+    // Two hours ago: one full bucket and one with a single sample, then an outage.
+    await pool.query(
+        `INSERT INTO metric_rollups_5m (host_id, bucket_start, sample_count, minute_mask)
+         VALUES ($1, NOW() - INTERVAL '120 min', 60, 31), ($1, NOW() - INTERVAL '110 min', 1, 1)`,
+        [hostId]
+    );
+    await pool.query(
+        `INSERT INTO alerts (metric_name, metric_value, average_value, severity, host_id, timestamp)
+         VALUES ('host_offline', 0, 0, 'critical', $1, NOW() - INTERVAL '109 min')`,
+        [hostId]
+    );
+    const response = await request(app)
+        .get('/api/service-health').set(authHeader(user.token));
+    const host = response.body.services.find(s => s.type === 'host');
+
+    // 6 up minutes (5 + 1) out of 6 + 109 down is about 5%; 10 would be about 8%.
+    expect(host.uptime_percent).toBeGreaterThan(4);
+    expect(host.uptime_percent).toBeLessThan(6);
+});

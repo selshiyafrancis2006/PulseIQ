@@ -1,10 +1,11 @@
-﻿import { Activity, AppWindow, Globe, Server } from "lucide-react";
+﻿import { Activity, AppWindow, Globe, Layers, Server } from "lucide-react";
 import { Link } from "react-router-dom";
 import ServiceStatusBadge from "./ServiceStatusBadge";
 import ServiceTimeline from "./ServiceTimeline";
 import { formatMs, formatPercent } from "../../utils/apm";
 
 const TYPES = {
+  group: { label: "Group", icon: Layers, timeLabel: "Last seen" },
   monitor: { label: "Monitor", icon: Globe, timeLabel: "Last check", responseLabel: "Response" },
   apm: { label: "APM", icon: AppWindow, timeLabel: "Last request", responseLabel: "p95 (1h)" },
   host: { label: "Host", icon: Server, timeLabel: "Last heartbeat" },
@@ -56,7 +57,7 @@ export default function ServiceCard({ service, range = "24h" }) {
 
       <dl className="grid grid-cols-1 sm:grid-cols-4 gap-4 mt-6">
         <Metric
-          label={service.type === "apm" ? `Success rate (${range})` : `Uptime (${range})`}
+          label={service.type === "group" ? `Lowest member uptime (${range})` : service.type === "apm" ? `Success rate (${range})` : `Uptime (${range})`}
           value={formatPercent(service.uptime_percent)}
         />
 

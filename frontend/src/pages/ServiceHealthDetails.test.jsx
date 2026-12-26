@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import api from "../services/api";
 import ServiceHealthDetails from "./ServiceHealthDetails";
@@ -90,13 +90,16 @@ describe("ServiceHealthDetails", () => {
       await screen.findByRole("heading", { name: "Checkout Monitor" }),
     ).toBeInTheDocument();
 
-    expect(api.get).toHaveBeenCalledWith("/service-health/monitor%3A1");
+    expect(api.get).toHaveBeenCalledWith(
+      "/service-health/monitor%3A1",
+      expect.objectContaining({ params: { range: "24h" } }),
+    );
 
     expect(screen.getByText("Latest check failed")).toBeInTheDocument();
-    expect(screen.getByText("Uptime (24h)")).toBeInTheDocument();
+    expect(screen.getByText("Uptime (24h)", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("Response time")).toBeInTheDocument();
     expect(screen.getByText("Error rate")).toBeInTheDocument();
-    expect(screen.getByText("24-hour status history")).toBeInTheDocument();
+    expect(screen.getByText("Status history")).toBeInTheDocument();
 
     expect(screen.getByText("Recent monitor events")).toBeInTheDocument();
     expect(screen.getByText("Connection refused")).toBeInTheDocument();
@@ -223,5 +226,32 @@ describe("ServiceHealthDetails", () => {
     expect(
       await screen.findByRole("alert"),
     ).toHaveTextContent("Failed to load service details.");
+  });
+
+  test("shows group members and reloads for another range", async () => {
+    api.get.mockResolvedValue({
+      data: {
+        service: { ...monitorDetails.service, id: "group:1", type: "group", name: "Shop", timeline: [] },
+        members: [{ id: "host:2", type: "host", name: "web-1", status: "Healthy" }],
+        recent_events: [],
+        recent_alerts: [],
+        anomalies: [],
+        links: {},
+      },
+    });
+
+    renderDetails("/service-health/group%3A1");
+
+    expect(await screen.findByRole("link", { name: "web-1 (host)" }))
+      .toHaveAttribute("href", "/service-health/host%3A2");
+    fireEvent.change(screen.getByRole("combobox", { name: "Time range" }), {
+      target: { value: "7d" },
+    });
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith(
+        "/service-health/group%3A1",
+        expect.objectContaining({ params: { range: "7d" } }),
+      ),
+    );
   });
 });

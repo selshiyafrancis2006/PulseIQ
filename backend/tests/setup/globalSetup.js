@@ -1,4 +1,4 @@
-﻿const { Client } = require('pg');
+const { Client } = require('pg');
 
 module.exports = async function globalSetup() {
     const dotenv = require('dotenv');
@@ -1230,6 +1230,11 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
         // Service group alert state.
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20261222_service_group_alerts.sql'),
+            'utf8'
+        ));
+        // Service Health rollup minute coverage.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261223_service_health_rollup_minute_mask.sql'),
             'utf8'
         ));
 

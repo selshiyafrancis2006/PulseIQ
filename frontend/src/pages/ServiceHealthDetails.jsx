@@ -1,6 +1,7 @@
-﻿import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
+import usePolledResource from "../hooks/usePolledResource";
 import ServiceStatusBadge from "../components/serviceHealth/ServiceStatusBadge";
 import ServiceTimeline from "../components/serviceHealth/ServiceTimeline";
 import { formatMs, formatPercent } from "../utils/apm";
@@ -44,42 +45,40 @@ function EventList({ items }) {
 
 export default function ServiceHealthDetails() {
   const { serviceId } = useParams();
-  const [details, setDetails] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [range, setRange] = useState("24h");
 
-  useEffect(() => {
-    let ignore = false;
-
-    async function load() {
-      setLoading(true);
-      setError("");
-
+  const fetchDetails = useCallback(
+    async (signal) => {
       try {
-        const response = await api.get(
-          `/service-health/${encodeURIComponent(serviceId)}`
+        const { data } = await api.get(
+          `/service-health/${encodeURIComponent(serviceId)}`,
+          { signal, params: { range } }
         );
-
-        if (!ignore) setDetails(response.data);
+        return data;
       } catch (err) {
-        if (!ignore) {
-          setDetails(null);
-          setError(
-            err.response?.status === 404
-              ? "Service not found or you do not have access to it."
-              : "Failed to load service details."
-          );
-        }
-      } finally {
-        if (!ignore) setLoading(false);
+        if (err.response?.status === 404) return { notFound: true };
+        throw err;
       }
-    }
+    },
+    [serviceId, range]
+  );
 
-    load();
-    return () => {
-      ignore = true;
-    };
-  }, [serviceId]);
+  const { data, error } = usePolledResource(fetchDetails, {
+    key: `service-health:${serviceId}:${range}`,
+    intervalMs: 30000,
+  });
+
+  // Keep the previous range on screen until the new one arrives.
+  const [last, setLast] = useState({ data: null });
+  if (data && data !== last.data) setLast({ data, serviceId, range });
+
+  const shown = data
+    ? { data, range }
+    : last.serviceId === serviceId
+      ? last
+      : null;
+  const details = shown?.data;
+  const loading = !details && !error;
 
   if (loading) {
     return (
@@ -90,12 +89,14 @@ export default function ServiceHealthDetails() {
     );
   }
 
-  if (error || !details?.service) {
+  if (!details?.service) {
     return (
       <div className="space-y-4">
         <Link to="/service-health" className="text-sm text-gray-400 hover:text-white">← Service Health</Link>
         <div role="alert" className="rounded-xl border border-red-900 bg-red-950/20 p-5 text-red-300">
-          {error || "Service details are unavailable."}
+          {details?.notFound
+            ? "Service not found or you do not have access to it."
+            : "Failed to load service details."}
         </div>
       </div>
     );
@@ -116,8 +117,26 @@ export default function ServiceHealthDetails() {
             <h1 className="mt-1 text-3xl font-bold">{service.name}</h1>
             <p className="mt-2 text-sm text-gray-400">{service.description}</p>
           </div>
-          <ServiceStatusBadge status={service.status} />
+          <div className="flex items-center gap-3">
+            <select
+              aria-label="Time range"
+              value={range}
+              onChange={(e) => setRange(e.target.value)}
+              className="bg-[#161B22] border border-gray-700 rounded-lg px-4 py-2 text-white"
+            >
+              <option value="1h">Last hour</option>
+              <option value="24h">Last 24 hours</option>
+              <option value="7d">Last 7 days</option>
+            </select>
+            <ServiceStatusBadge status={service.status} />
+          </div>
         </div>
+
+        {error && (
+          <p role="status" className="mt-4 text-sm text-yellow-200">
+            Could not refresh. Showing the last successful data.
+          </p>
+        )}
 
         {service.reason && (
           <p className="mt-4 rounded-lg border border-gray-800 bg-[#111] p-4 text-sm text-gray-300">
@@ -130,7 +149,9 @@ export default function ServiceHealthDetails() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-gray-800 bg-[#161B22] p-4">
-          <p className="text-sm text-gray-400">Uptime (24h)</p>
+          <p className="text-sm text-gray-400">
+            {service.type === "group" ? "Lowest member uptime" : "Uptime"} ({shown.range})
+          </p>
           <p className="mt-2 text-2xl font-semibold">{formatPercent(service.uptime_percent)}</p>
         </div>
         <div className="rounded-xl border border-gray-800 bg-[#161B22] p-4">
@@ -147,9 +168,23 @@ export default function ServiceHealthDetails() {
         </div>
       </div>
 
-      <Section title="24-hour status history">
-        <ServiceTimeline timeline={service.timeline} />
+      <Section title="Status history">
+        <ServiceTimeline timeline={service.timeline} range={shown.range} />
       </Section>
+
+      {details.members && (
+        <Section title="Members">
+          {details.members.length === 0 && <Empty>No members with data.</Empty>}
+          {details.members.map((member) => (
+            <div key={member.id} className="flex items-center justify-between gap-3">
+              <Link className="text-emerald-400 hover:underline" to={`/service-health/${encodeURIComponent(member.id)}`}>
+                {member.name} ({member.type})
+              </Link>
+              <ServiceStatusBadge status={member.status} />
+            </div>
+          ))}
+        </Section>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Section title="Recent alerts">
@@ -158,7 +193,7 @@ export default function ServiceHealthDetails() {
         <Section title="Recent anomalies">
           <EventList items={anomalies} />
         </Section>
-        {service.type === "monitor" && (
+        {(service.type === "monitor" || recent_events.length > 0) && (
           <Section title="Recent monitor events">
             <EventList items={recent_events} />
           </Section>

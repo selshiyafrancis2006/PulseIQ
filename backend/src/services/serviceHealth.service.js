@@ -328,5 +328,6 @@ async function getServiceHealth(
 
 module.exports = {
     RANGES,
+    summarize,
     getServiceHealth
 };

@@ -8,6 +8,7 @@ const {
 } = require('./helpers');
 
 const { HEALTH_THRESHOLDS } = require('../src/services/apm.service');
+const { loadHostHistory } = require('../src/services/serviceHealthHistory.service');
 const {
     apmReason,
     bucketStatus
@@ -160,7 +161,7 @@ test('host history counts samples as up and recorded outages as down', async () 
         `INSERT INTO metrics (host_id, timestamp, collected_at)
          SELECT $1, t, t
          FROM generate_series(
-             NOW() - INTERVAL '5 hours', NOW() - INTERVAL '4 hours',
+             NOW() - INTERVAL '5 hours', NOW() - INTERVAL '4 hours 1 minute',
              INTERVAL '30 seconds') AS t`,
         [hostId]
     );
@@ -182,6 +183,120 @@ test('host history counts samples as up and recorded outages as down', async () 
     expect(host.uptime_percent).toBeLessThan(52);
 });
 
+test('host rollup history counts only minutes present in the minute mask', async () => {
+    const { user, hostId } = await setup();
+
+    const start = new Date(
+        Math.floor(Date.now() / 300000) * 300000 - 600000
+    );
+    const end = new Date(start.getTime() + 300000);
+
+    await pool.query(
+        `INSERT INTO metric_rollups_5m
+            (host_id, bucket_start, sample_count, minute_mask)
+         VALUES ($1, $2, 60, 4)`,
+        [hostId, start]
+    );
+
+    const history = await loadHostHistory(user.id, {
+        start,
+        end,
+        count: 1,
+        bucketMs: 300000
+    });
+
+    expect(history.get(hostId).get(0)).toEqual({
+        good: 1,
+        total: 1
+    });
+});
+
+test('legacy host rollups without a minute mask do not invent uptime', async () => {
+    const { user, hostId } = await setup();
+
+    const start = new Date(
+        Math.floor(Date.now() / 300000) * 300000 - 600000
+    );
+    const end = new Date(start.getTime() + 300000);
+
+    await pool.query(
+        `INSERT INTO metric_rollups_5m
+            (host_id, bucket_start, sample_count, minute_mask)
+         VALUES ($1, $2, 60, NULL)`,
+        [hostId, start]
+    );
+
+    const history = await loadHostHistory(user.id, {
+        start,
+        end,
+        count: 1,
+        bucketMs: 300000
+    });
+
+    expect(history.has(hostId)).toBe(false);
+});
+test('host rollup history includes covered minutes from a partially overlapping first bucket', async () => {
+    const { user, hostId } = await setup();
+
+    const bucketStart = new Date(
+        Math.floor(Date.now() / 300000) * 300000 - 600000
+    );
+    const start = new Date(bucketStart.getTime() + 120000);
+    const end = new Date(start.getTime() + 300000);
+
+    await pool.query(
+        `INSERT INTO metric_rollups_5m
+            (host_id, bucket_start, sample_count, minute_mask)
+         VALUES ($1, $2, 60, 28)`,
+        [hostId, bucketStart]
+    );
+
+    const history = await loadHostHistory(user.id, {
+        start,
+        end,
+        count: 1,
+        bucketMs: 300000
+    });
+
+    expect(history.get(hostId).get(0)).toEqual({
+        good: 3,
+        total: 3
+    });
+});
+
+test('raw samples do not suppress other covered minutes in a host rollup', async () => {
+    const { user, hostId } = await setup();
+
+    const start = new Date(
+        Math.floor(Date.now() / 300000) * 300000 - 600000
+    );
+    const end = new Date(start.getTime() + 300000);
+
+    await pool.query(
+        `INSERT INTO metric_rollups_5m
+            (host_id, bucket_start, sample_count, minute_mask)
+         VALUES ($1, $2, 60, 31)`,
+        [hostId, start]
+    );
+
+    await pool.query(
+        `INSERT INTO metrics (host_id, timestamp, collected_at)
+         VALUES ($1, $2, $2)`,
+        [hostId, new Date(start.getTime() + 60000)]
+    );
+
+    const history = await loadHostHistory(user.id, {
+        start,
+        end,
+        count: 1,
+        bucketMs: 300000
+    });
+
+    expect(history.get(hostId).get(0)).toEqual({
+        good: 5,
+        total: 5
+    });
+});
 test('maintenance shows in the timeline and is not counted', async () => {
     const { user, hostId } = await setup();
 

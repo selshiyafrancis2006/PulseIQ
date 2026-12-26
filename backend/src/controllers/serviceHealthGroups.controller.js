@@ -14,7 +14,7 @@ function validGroupId(value) {
 
 async function listGroups(req, res) {
     try {
-        const groups = await getGroups(req.user.id);
+        const groups = await getGroups(req.user.id, null, { withHistory: false });
         return res.json({ groups });
     } catch (error) {
         console.error('List Service Health groups failed:', error);

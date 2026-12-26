@@ -30,6 +30,12 @@ raw samples are pruned. "Worst first" orders by status, uptime, then name.
 Group monitors, APM services and hosts. The group takes its worst member status.
 Members in maintenance are ignored unless all of them are.
 
+Each group also appears in the list, so it is counted in the summary and works
+with search, filters and sorting. Its history takes the worst member status per
+bucket, and its uptime is the lowest member uptime (not a combined figure).
+
+Detail pages refresh every 30 seconds and have their own time range.
+
 ## Alerts
 
 Checked every minute and sent to all active notification channels.

@@ -60,6 +60,7 @@ export default function ServiceHealthToolbar({
           className="appearance-none bg-[#161B22] border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-emerald-500"
         >
           <option value="All">All Types</option>
+          <option value="group">Groups</option>
           <option value="monitor">Monitors</option>
           <option value="apm">APM</option>
           <option value="host">Hosts</option>

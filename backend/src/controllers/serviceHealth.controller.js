@@ -1,23 +1,28 @@
-﻿const {
-    RANGES,
-    getServiceHealth
-} = require("../services/serviceHealth.service.js");
+﻿const { RANGES } = require("../services/serviceHealth.service.js");
+const { getOverview } = require("../services/serviceHealthGroups.service.js");
 const {
     getServiceHealthDetails
 } = require("../services/serviceHealthDetails.service.js");
 
-async function getServiceHealthController(req, res) {
+// The requested range, or null after answering with a 400.
+function parseRange(req, res) {
     const range = req.query.range ?? "24h";
 
-    if (typeof range !== "string" || !Object.hasOwn(RANGES, range)) {
-        return res.status(400).json({
-            message: `range must be one of ${Object.keys(RANGES).join(", ")}`
-        });
-    }
+    if (typeof range === "string" && Object.hasOwn(RANGES, range)) return range;
+
+    res.status(400).json({
+        message: `range must be one of ${Object.keys(RANGES).join(", ")}`
+    });
+    return null;
+}
+
+async function getServiceHealthController(req, res) {
+    const range = parseRange(req, res);
+    if (!range) return;
 
     try {
-        const data = await getServiceHealth(req.user.id, { range });
-        res.status(200).json(data);
+        const { summary, services } = await getOverview(req.user.id, { range });
+        res.status(200).json({ summary, services });
     } catch (error) {
         console.error("Service Health Error:", error);
         res.status(500).json({
@@ -27,10 +32,14 @@ async function getServiceHealthController(req, res) {
 }
 
 async function getServiceHealthDetailsController(req, res) {
+    const range = parseRange(req, res);
+    if (!range) return;
+
     try {
         const details = await getServiceHealthDetails(
             req.user.id,
-            req.params.serviceId
+            req.params.serviceId,
+            { range }
         );
 
         if (!details) {

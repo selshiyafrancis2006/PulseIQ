@@ -137,7 +137,11 @@ export default function ServiceHealth() {
         </p>
       )}
 
-      <ServiceGroups {...groups} services={services} />
+      <ServiceGroups
+        {...groups}
+        refresh={refreshAll}
+        services={services.filter((service) => service.type !== "group")}
+      />
 
       {loading && services.length === 0 ? (
         <div className="space-y-5">

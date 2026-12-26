@@ -1,5 +1,5 @@
 ﻿const db = require('../config/db');
-const { getServiceHealth } = require('./serviceHealth.service');
+const { getServiceHealth, summarize } = require('./serviceHealth.service');
 
 const MAX_MEMBERS = 50;
 
@@ -206,8 +206,33 @@ function groupReason(status, members) {
     return `${affected.length} group member(s) are ${status.toLowerCase()}`;
 }
 
-async function getGroups(userId, groupId = null, options = {}) {
-    const health = await getServiceHealth(userId, options);
+// A bucket takes the worst member status that has data, so one quiet member
+// does not blank the whole group.
+const HISTORY_PRIORITY = ['Down', 'Degraded', 'Healthy', 'Maintenance'];
+
+function groupHistory(members) {
+    const services = members.map(m => m.service).filter(Boolean);
+    const template = services.find(s => s.timeline?.length)?.timeline || [];
+
+    const timeline = template.map((bucket, index) => ({
+        start: bucket.start,
+        status: HISTORY_PRIORITY.find(status => services.some(
+            s => s.timeline[index]?.status === status
+        )) || 'No data'
+    }));
+
+    const uptimes = services
+        .map(s => s.uptime_percent)
+        .filter(value => value !== null);
+
+    return {
+        timeline,
+        uptime_percent: uptimes.length ? Math.min(...uptimes) : null
+    };
+}
+
+// The user's groups, with members looked up in already computed health.
+async function buildGroups(userId, health, groupId = null) {
     const services = new Map(health.services.map(service => [service.id, service]));
 
     const groupsResult = await db.query(
@@ -219,7 +244,6 @@ async function getGroups(userId, groupId = null, options = {}) {
         [userId, groupId]
     );
 
-    if (groupId !== null && !groupsResult.rows.length) return null;
     if (!groupsResult.rows.length) return [];
 
     const ids = groupsResult.rows.map(group => group.id);
@@ -251,7 +275,7 @@ async function getGroups(userId, groupId = null, options = {}) {
         });
     }
 
-    const groups = groupsResult.rows.map(group => {
+    return groupsResult.rows.map(group => {
         const members = byGroup.get(String(group.id));
         const status = groupStatus(members);
 
@@ -259,11 +283,56 @@ async function getGroups(userId, groupId = null, options = {}) {
             ...group,
             status,
             reason: groupReason(status, members),
+            ...groupHistory(members),
             members
         };
     });
+}
 
-    return groupId === null ? groups : groups[0];
+async function getGroups(userId, groupId = null, options = {}) {
+    const health = await getServiceHealth(userId, options);
+    const groups = await buildGroups(userId, health, groupId);
+
+    if (groupId === null) return groups;
+
+    return groups[0] || null;
+}
+
+// A group in the same shape as any other entry of the Service Health list.
+function toEntry(group) {
+    const seen = group.members
+        .map(m => m.service?.last_seen_at)
+        .filter(Boolean)
+        .map(value => new Date(value).getTime());
+
+    return {
+        id: `group:${group.id}`,
+        type: 'group',
+        name: group.name,
+        description: group.description ||
+            `${group.members.length} member(s)`,
+        status: group.status,
+        reason: group.reason,
+        maintenance_ends_at: null,
+        response_time_ms: null,
+        error_rate: null,
+        last_seen_at: seen.length ? new Date(Math.max(...seen)) : null,
+        uptime_percent: group.uptime_percent,
+        timeline: group.timeline
+    };
+}
+
+// Everything on the Service Health page: groups and individual resources.
+async function getOverview(userId, options = {}) {
+    const health = await getServiceHealth(userId, options);
+    const groups = await buildGroups(userId, health);
+    const services = [...groups.map(toEntry), ...health.services];
+
+    return {
+        summary: summarize(services),
+        services,
+        groups
+    };
 }
 
 async function createGroup(userId, input) {
@@ -391,6 +460,7 @@ async function deleteGroup(userId, groupId) {
 module.exports = {
     validateGroupInput,
     getGroups,
+    getOverview,
     createGroup,
     updateGroup,
     deleteGroup

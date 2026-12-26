@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import api from "../services/api";
 import usePolledResource from "./usePolledResource";
 
@@ -39,9 +39,7 @@ export default function useServiceHealth(range = "24h") {
   // Keep the previous range on screen until the new one arrives.
   const [last, setLast] = useState({ data: null, range });
 
-  useEffect(() => {
-    if (data) setLast({ data, range });
-  }, [data, range]);
+  if (data && data !== last.data) setLast({ data, range });
 
   const shown = data ? { data, range } : last;
 

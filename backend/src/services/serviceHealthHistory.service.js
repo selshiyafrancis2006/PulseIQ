@@ -101,23 +101,34 @@ async function loadHostHistory(userId, { start, end, count, bucketMs }) {
              SELECT
                  s.host_id,
                  FLOOR(EXTRACT(EPOCH FROM (
-                     COALESCE(s.collected_at, s.timestamp) - $2::timestamptz
-                 )) / 60)::int AS minute
+                     COALESCE(s.collected_at, s.timestamp)
+                 )) / 60)::bigint AS minute
              FROM metrics s
              JOIN own ON own.id = s.host_id
-             WHERE COALESCE(s.collected_at, s.timestamp) >= $2
-               AND COALESCE(s.collected_at, s.timestamp) <= $3
+             WHERE FLOOR(EXTRACT(EPOCH FROM (
+                 COALESCE(s.collected_at, s.timestamp)
+             )) / 60)::bigint >= FLOOR(EXTRACT(EPOCH FROM $2::timestamptz) / 60)::bigint
+               AND FLOOR(EXTRACT(EPOCH FROM (
+                 COALESCE(s.collected_at, s.timestamp)
+             )) / 60)::bigint < FLOOR(EXTRACT(EPOCH FROM $2::timestamptz) / 60)::bigint + ${minutes}
              UNION
              SELECT
-                 r.host_id,
+                 b.host_id,
                  FLOOR(EXTRACT(EPOCH FROM (
-                     r.bucket_start - $2::timestamptz
-                 )) / 60)::int + g.offset_minute AS minute
-             FROM metric_rollups_5m r
-             JOIN own ON own.id = r.host_id
-             CROSS JOIN generate_series(0, 4) AS g(offset_minute)
-             WHERE r.bucket_start >= $2
-               AND r.bucket_start <= $3
+                     b.bucket_start + g.offset_minute * INTERVAL '1 minute'
+                 )) / 60)::bigint AS minute
+             FROM metric_rollups_5m b
+             JOIN own ON own.id = b.host_id
+             CROSS JOIN LATERAL generate_series(0, 4) AS g(offset_minute)
+             WHERE (
+                 COALESCE(b.minute_mask, 0) & (1 << g.offset_minute)
+             ) <> 0
+               AND FLOOR(EXTRACT(EPOCH FROM (
+                   b.bucket_start + g.offset_minute * INTERVAL '1 minute'
+               )) / 60)::bigint >= FLOOR(EXTRACT(EPOCH FROM $2::timestamptz) / 60)::bigint
+               AND FLOOR(EXTRACT(EPOCH FROM (
+                   b.bucket_start + g.offset_minute * INTERVAL '1 minute'
+               )) / 60)::bigint < FLOOR(EXTRACT(EPOCH FROM $2::timestamptz) / 60)::bigint + ${minutes}
          ),
          outages AS (
              SELECT
@@ -139,6 +150,8 @@ async function loadHostHistory(userId, { start, end, count, bucketMs }) {
              SELECT
                  own.id AS host_id,
                  g.minute,
+                 FLOOR(EXTRACT(EPOCH FROM $2::timestamptz) / 60)::bigint
+                     + g.minute AS minute_key,
                  $2::timestamptz + g.minute * INTERVAL '1 minute' AS at
              FROM own
              CROSS JOIN generate_series(0, ${minutes - 1}) AS g(minute)
@@ -156,7 +169,7 @@ async function loadHostHistory(userId, { start, end, count, bucketMs }) {
                  ) AS down
              FROM minutes m
              LEFT JOIN samples s
-               ON s.host_id = m.host_id AND s.minute = m.minute
+               ON s.host_id = m.host_id AND s.minute = m.minute_key
              WHERE NOT EXISTS (
                  SELECT 1
                  FROM maintenance_windows w

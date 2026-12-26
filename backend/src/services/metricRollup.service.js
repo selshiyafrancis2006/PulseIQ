@@ -8,6 +8,18 @@ const ROLLUP_COLUMN_LIST = ROLLUP_COLUMNS.join(',\n            ');
 const RAW_AGGREGATES = INGESTED_METRIC_NAMES
     .map(name => `AVG(m.${name}), MIN(m.${name}), MAX(m.${name})`)
     .join(',\n            ');
+const MINUTE_MASK_AGGREGATE = `
+    BIT_OR(
+        1 << FLOOR(
+            EXTRACT(EPOCH FROM (
+                COALESCE(m.collected_at, m.timestamp)
+                - to_timestamp(
+                    FLOOR(EXTRACT(EPOCH FROM COALESCE(m.collected_at, m.timestamp)) / 300) * 300
+                )
+            )) / 60
+        )::integer
+    )
+`;
 const HOURLY_AGGREGATES = INGESTED_METRIC_NAMES
     .map(name => `SUM(${name}_avg * sample_count) / NULLIF(SUM(sample_count), 0),\n            MIN(${name}_min), MAX(${name}_max)`)
     .join(',\n            ');
@@ -96,7 +108,8 @@ async function rollup5Minute(client = pool, requestedRange = null) {
         INSERT INTO metric_rollups_5m (
             host_id, bucket_start,
             ${ROLLUP_COLUMN_LIST},
-            sample_count
+            sample_count,
+            minute_mask
         )
         WITH latest_rollups AS MATERIALIZED (
             SELECT host_id, MAX(bucket_start) AS latest_bucket
@@ -107,7 +120,8 @@ async function rollup5Minute(client = pool, requestedRange = null) {
             m.host_id,
             to_timestamp(floor(extract(epoch FROM COALESCE(m.collected_at, m.timestamp)) / 300) * 300) AS bucket_start,
             ${RAW_AGGREGATES},
-            COUNT(*)
+            COUNT(*),
+            ${MINUTE_MASK_AGGREGATE}
         FROM metrics m
         LEFT JOIN latest_rollups lr ON lr.host_id = m.host_id
         WHERE (
@@ -136,7 +150,8 @@ async function rollup5Minute(client = pool, requestedRange = null) {
         GROUP BY m.host_id, bucket_start
         ON CONFLICT (host_id, bucket_start) DO UPDATE SET
             ${CONFLICT_UPDATES},
-            sample_count = EXCLUDED.sample_count
+            sample_count = EXCLUDED.sample_count,
+            minute_mask = EXCLUDED.minute_mask
     `, [range?.from ?? null, range?.to ?? null]);
 
     // Generic five-minute rollups preserve each metric's unit and tag dimensions.

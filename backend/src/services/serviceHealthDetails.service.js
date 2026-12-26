@@ -1,7 +1,10 @@
-const pool = require("../config/db");
-const { getServiceHealth } = require("./serviceHealth.service");
+﻿const pool = require("../config/db");
+const { getOverview } = require("./serviceHealthGroups.service");
 
 function parseServiceId(serviceId) {
+    const group = /^group:(\d+)$/.exec(serviceId);
+    if (group) return { type: "group", id: Number(group[1]) };
+
     let match = /^monitor:(\d+)$/.exec(serviceId);
     if (match) return { type: "monitor", id: Number(match[1]) };
 
@@ -20,19 +23,58 @@ function parseServiceId(serviceId) {
     return null;
 }
 
-async function getServiceHealthDetails(userId, serviceId) {
+// Newest first, without the repeats a host and its APM member would give.
+function mergeRecent(lists) {
+    const unique = new Map(lists.flat().map(item => [item.id, item]));
+    const time = item => new Date(item.created_at || item.timestamp).getTime();
+
+    return [...unique.values()].sort((a, b) => time(b) - time(a)).slice(0, 20);
+}
+
+async function getServiceHealthDetails(userId, serviceId, options = {}) {
     const identity = parseServiceId(serviceId);
     if (!identity) return null;
 
     // Reuse the canonical status, reason, uptime and timeline calculations.
-    const health = await getServiceHealth(userId);
+    const health = await getOverview(userId, options);
     const service = health.services.find(item => item.id === serviceId);
 
     // The list itself is user-scoped. A missing entry is never disclosed.
     if (!service) return null;
 
-    const details = {
+    if (identity.type !== "group") {
+        return { service, ...await loadActivity(userId, identity) };
+    }
+
+    const group = health.groups.find(
+        item => Number(item.id) === identity.id
+    );
+
+    if (!group) return null;
+
+    const members = group.members
+        .map(member => member.service)
+        .filter(Boolean);
+    const activity = [];
+
+    // One at a time, so a large group cannot use up the connection pool.
+    for (const member of members) {
+        activity.push(await loadActivity(userId, parseServiceId(member.id)));
+    }
+
+    return {
         service,
+        members,
+        recent_events: mergeRecent(activity.map(a => a.recent_events)),
+        recent_alerts: mergeRecent(activity.map(a => a.recent_alerts)),
+        anomalies: mergeRecent(activity.map(a => a.anomalies)),
+        links: {}
+    };
+}
+
+// Recent events, alerts, anomalies and page links of one resource.
+async function loadActivity(userId, identity) {
+    const details = {
         recent_events: [],
         recent_alerts: [],
         anomalies: [],

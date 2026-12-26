@@ -305,6 +305,7 @@ CREATE TABLE IF NOT EXISTS metric_rollups_5m (
   network_out_min FLOAT,
   network_out_max FLOAT,
   sample_count INTEGER,
+  minute_mask INTEGER CHECK (minute_mask BETWEEN 0 AND 31),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE (host_id, bucket_start)
 );
