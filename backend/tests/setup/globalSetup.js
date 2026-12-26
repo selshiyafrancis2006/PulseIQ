@@ -1,4 +1,4 @@
-const { Client } = require('pg');
+﻿const { Client } = require('pg');
 
 module.exports = async function globalSetup() {
     const dotenv = require('dotenv');
@@ -1158,11 +1158,26 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
                 WHERE is_breaching = TRUE;
         `);
 
-        // Rule severity and alert resolution (migrations/20261215_alert_rule_correctness.sql)
-        await client.query(require('fs').readFileSync(
-            path.join(__dirname, '../../migrations/20261215_alert_rule_correctness.sql'),
-            'utf8'
-        ));
+        // Rule severity and alert resolution (diagnostic)
+        const alertRuleMigrationPath = path.join(
+            __dirname,
+            '../../migrations/20261215_alert_rule_correctness.sql'
+        );
+        const alertRuleMigration = require('fs').readFileSync(alertRuleMigrationPath, 'utf8');
+
+        console.log('[MIGRATION DIAGNOSTIC]', {
+            length: alertRuleMigration.length,
+            firstCharacters: JSON.stringify(alertRuleMigration.slice(0, 120)),
+            firstLine: alertRuleMigration.split(/\r?\n/)[0]
+        });
+
+        try {
+            await client.query(alertRuleMigration);
+            console.log('[MIGRATION DIAGNOSTIC] SUCCESS');
+        } catch (error) {
+            console.error('[MIGRATION DIAGNOSTIC] FAILURE', error.message, error.position);
+            throw error;
+        }
 
         // Durable alert notifications and history indexes (migrations/20261215_alert_thresholds_tier2.sql)
         await client.query(require('fs').readFileSync(
@@ -1203,6 +1218,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
         // Host windows and recurring schedules
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20261220_maintenance_hosts_and_schedules.sql'),
+            'utf8'
+        ));
+
+        // User-defined Service Health groups.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261221_service_groups.sql'),
             'utf8'
         ));
 
