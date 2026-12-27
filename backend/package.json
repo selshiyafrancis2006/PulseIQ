@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "migrate": "node scripts/migrate.js",
     "test": "jest --runInBand",
     "backfill:metrics": "node scripts/backfillMetricRollups.js",
     "test:coverage": "jest --runInBand --coverage"

@@ -1,13 +1,24 @@
 jest.mock('../src/config/db', () => ({
-    query: jest.fn()
+    query: jest.fn(),
+    connect: jest.fn()
 }));
 
-jest.mock('../src/services/notification.service', () => ({
-    notifyUser: jest.fn()
+jest.mock('../src/services/alertNotificationOutbox.service', () => ({
+    enqueueAlertNotification: jest.fn(),
+    processAlertNotificationOutbox: jest.fn()
 }));
 
 const db = require('../src/config/db');
-const { notifyUser } = require('../src/services/notification.service');
+const {
+    enqueueAlertNotification: enqueue
+} = require('../src/services/alertNotificationOutbox.service');
+
+const client = { query: jest.fn(), release: jest.fn() };
+
+const queued = (event) => [
+    client,
+    expect.objectContaining({ userId: 2, event: expect.objectContaining(event) })
+];
 
 const {
     getCertificateAlertLevel,
@@ -18,6 +29,7 @@ const {
 describe('monitorCertificateAlert.service', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        db.connect.mockResolvedValue(client);
     });
 
     test.each([
@@ -49,7 +61,7 @@ describe('monitorCertificateAlert.service', () => {
         );
 
         expect(db.query).not.toHaveBeenCalled();
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 
     test('records certificate expiry outside the warning window without notifying', async () => {
@@ -67,16 +79,12 @@ describe('monitorCertificateAlert.service', () => {
         expect(db.query.mock.calls[0][0]).toContain(
             'monitor_certificate_alert_state'
         );
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 
     test('sends an alert when a threshold is reached and a channel succeeds', async () => {
         db.query
-            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] })
-            .mockResolvedValueOnce({ rows: [] });
-
-        notifyUser.mockResolvedValue([{ channel_id: 1, ok: true, error: null }]);
-
+            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] });
         await processCertificateAlert(
             { id: 1, user_id: 2, name: 'Example', url: 'https://example.com' },
             {
@@ -85,27 +93,21 @@ describe('monitorCertificateAlert.service', () => {
             }
         );
 
-        expect(notifyUser).toHaveBeenCalledWith(2, expect.objectContaining({
+        expect(enqueue).toHaveBeenCalledWith(...queued({
             type: 'CERTIFICATE_EXPIRING',
             message: 'SSL certificate expires within 7 days',
             certificateDaysRemaining: 7
         }));
 
-        expect(db.query).toHaveBeenLastCalledWith(
+        expect(client.query).toHaveBeenCalledWith(
             expect.stringContaining('SET last_alert_level = $2'),
             [1, 2]
         );
     });
 
-    test('records the attempted threshold even when notification delivery fails', async () => {
+    test('saves the threshold in the same transaction as its message', async () => {
         db.query
-            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] })
-            .mockResolvedValueOnce({ rows: [] });
-
-        notifyUser.mockResolvedValue([
-            { channel_id: 1, ok: false, error: 'failed' }
-        ]);
-
+            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] });
         await processCertificateAlert(
             { id: 1, user_id: 2, name: 'Example', url: 'https://example.com' },
             {
@@ -114,10 +116,10 @@ describe('monitorCertificateAlert.service', () => {
             }
         );
 
-        expect(db.query).toHaveBeenCalledTimes(2);
-        expect(db.query.mock.calls[1][0]).toContain('SET last_alert_level = $2');
-        expect(db.query.mock.calls[1][1]).toEqual([1, 1]);
-        expect(notifyUser).toHaveBeenCalledTimes(1);
+        expect(client.query.mock.calls.map(([sql]) => sql.trim().split(/\s+/)[0]))
+            .toEqual(['BEGIN', 'UPDATE', 'COMMIT']);
+        expect(client.query.mock.calls[1][1]).toEqual([1, 1]);
+        expect(enqueue).toHaveBeenCalledTimes(1);
     });
 
     test('does not retry a failed notification at an already attempted threshold', async () => {
@@ -132,7 +134,7 @@ describe('monitorCertificateAlert.service', () => {
         );
 
         expect(db.query).toHaveBeenCalledTimes(1);
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 
     test('does not repeat an alert level already recorded for the same expiry', async () => {
@@ -146,18 +148,14 @@ describe('monitorCertificateAlert.service', () => {
             }
         );
 
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
         expect(db.query).toHaveBeenCalledTimes(1);
     });
 });
 
     test('resets the alert level when the certificate expiry date changes', async () => {
         db.query
-            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] })
-            .mockResolvedValueOnce({ rows: [] });
-
-        notifyUser.mockResolvedValue([{ channel_id: 1, ok: true, error: null }]);
-
+            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] });
         await processCertificateAlert(
             { id: 1, user_id: 2, name: 'Renewed site', url: 'https://example.com' },
             {
@@ -169,7 +167,7 @@ describe('monitorCertificateAlert.service', () => {
         expect(db.query.mock.calls[0][0]).toContain(
             'IS DISTINCT FROM EXCLUDED.certificate_expires_at'
         );
-        expect(notifyUser).toHaveBeenCalledWith(2, expect.objectContaining({
+        expect(enqueue).toHaveBeenCalledWith(...queued({
             certificateExpiresAt: '2027-02-15T12:00:00.000Z',
             message: 'SSL certificate expires within 7 days'
         }));

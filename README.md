@@ -89,7 +89,7 @@ flowchart LR
 ## Design decisions
 
 - **Rollups:** raw metrics for 3 days, 5-minute summaries for 8, hourly for 90, rebuilt safely with upserts.
-- **Alert delivery:** an outbox written in the same transaction as the alert, with leased claims and exponential backoff. Uptime notifications do not use it yet.
+- **Alert delivery:** an outbox written in the same transaction as the alert, with leased claims and exponential backoff.
 - **Isolation:** every user's data is filtered by owner in the application's queries; agents use hashed per-host keys.
 - **One backend instance:** simple to host; live updates and rate limits are held in memory.
 
@@ -101,7 +101,7 @@ React, Vite, Tailwind CSS, Chart.js and Recharts · Node.js, Express and `ws` ·
 
 ## Development
 
-Needs Node.js 22 and PostgreSQL 15. Create a database, load `backend/init.sql`, and copy `backend/.env.example` to `backend/.env`. For local work set `NODE_ENV=development`, `DB_HOST=localhost`, your database port and password, and `CORS_ORIGINS=http://localhost:5173`.
+Needs Node.js 22 and PostgreSQL 15. Create a database, copy `backend/.env.example` to `backend/.env`, and run `npm run migrate` in `backend`. For local work set `NODE_ENV=development`, `DB_HOST=localhost`, your database port and password, and `CORS_ORIGINS=http://localhost:5173`.
 
 ```bash
 cd backend  && npm install && node server.js   # http://localhost:5000

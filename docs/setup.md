@@ -4,10 +4,22 @@ Every setting is listed with its default in [backend/.env.example](../backend/.e
 
 ## Upgrading an existing database
 
-A new database is created from `backend/init.sql`. For an existing one, apply the files you have not run yet from `backend/migrations/`, in name order, before starting the new backend:
+Docker Compose applies new migrations when the backend starts. Without Docker, run this before starting the new backend:
 
 ```bash
-psql -h localhost -p 5433 -U postgres -d pulseiq -f backend/migrations/<file>.sql
+cd backend && npm run migrate
+```
+
+A new database gets `init.sql`; an existing one gets only the files in `backend/migrations/` that are not yet recorded in `schema_migrations`. A database that is older than migration tracking and not up to date is refused: tell the runner the last file you applied yourself with `npm run migrate -- --baseline <file>`.
+
+A new migration must sort after the existing files, and its tables and columns must also be added to `init.sql`.
+
+## Forgotten passwords
+
+With SMTP and `APP_URL` set, the sign-in page emails a reset link. Without email, print one on the server:
+
+```bash
+docker compose exec backend node scripts/resetPassword.js you@example.com
 ```
 
 ## Prometheus Metrics Export

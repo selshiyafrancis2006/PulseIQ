@@ -1,13 +1,18 @@
 ﻿const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
+const {
+    inTransaction,
+    queueMonitorNotification,
+    deliverNow
+} = require('./monitorNotification.service');
 
-function dispatchEscalation(monitor, stage, downForSeconds, result) {
+function queueEscalation(client, monitor, stage, downForSeconds, result) {
     const channelIds = stage.routing_mode === 'SELECTED'
         ? stage.channel_ids
         : null;
 
-    void notifyUser(
-        monitor.user_id,
+    return queueMonitorNotification(
+        client,
+        monitor,
         {
             type: 'ESCALATION',
             escalationStage: stage.stage_number,
@@ -24,14 +29,8 @@ function dispatchEscalation(monitor, stage, downForSeconds, result) {
             },
             occurredAt: new Date().toISOString()
         },
-        channelIds,
-        true
-    ).catch((error) => {
-        console.error(
-            `Escalation dispatch failed (monitor_id: ${monitor.id}, stage: ${stage.stage_number}):`,
-            error
-        );
-    });
+        { stream: 'escalation', channelIds, bypassMonitorRouting: true }
+    );
 }
 
 // Seconds of maintenance for monitor $1 between `since` and now.
@@ -165,27 +164,32 @@ async function processEscalation(monitor, result, isFlapping) {
     );
 
     for (const stage of dueStages) {
-        // Advance persisted progress before dispatching the notification.
-        const advanced = await db.query(
-            `UPDATE monitor_alert_state
-             SET escalation_stage = $2,
-                 updated_at = NOW()
-             WHERE monitor_id = $1
-               AND escalation_stage < $2
-               AND escalation_paused_at IS NULL
-             RETURNING escalation_stage`,
-            [monitor.id, stage.stage_number]
-        );
+        // Progress and the message are saved together.
+        await inTransaction(async (client) => {
+            const advanced = await client.query(
+                `UPDATE monitor_alert_state
+                 SET escalation_stage = $2,
+                     updated_at = NOW()
+                 WHERE monitor_id = $1
+                   AND escalation_stage < $2
+                   AND escalation_paused_at IS NULL
+                 RETURNING escalation_stage`,
+                [monitor.id, stage.stage_number]
+            );
 
-        if (!advanced.rows.length) continue;
+            if (!advanced.rows.length) return;
 
-        dispatchEscalation(
-            monitor,
-            stage,
-            state.active_outage_seconds,
-            result
-        );
+            await queueEscalation(
+                client,
+                monitor,
+                stage,
+                state.active_outage_seconds,
+                result
+            );
+        });
     }
+
+    if (dueStages.length) deliverNow();
 }
 
 module.exports = { processEscalation };

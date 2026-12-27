@@ -24,7 +24,12 @@ async function changePassword(userId, currentPassword, newPassword) {
         [await bcrypt.hash(newPassword, 10), userId, user.password]
     );
 
-    return result.rows.length ? signToken(result.rows[0]) : null;
+    if (!result.rows.length) return null;
+
+    // A reset link asked for earlier must not undo this change.
+    await pool.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [userId]);
+
+    return signToken(result.rows[0]);
 }
 
 // Every table that belongs to a user is removed by ON DELETE CASCADE.

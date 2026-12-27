@@ -1,13 +1,17 @@
 ﻿jest.mock('../src/config/db', () => ({
-    query: jest.fn()
+    query: jest.fn(),
+    connect: jest.fn()
 }));
 
-jest.mock('../src/services/notification.service', () => ({
-    notifyUser: jest.fn().mockResolvedValue([])
+jest.mock('../src/services/alertNotificationOutbox.service', () => ({
+    enqueueAlertNotification: jest.fn(),
+    processAlertNotificationOutbox: jest.fn()
 }));
 
 const db = require('../src/config/db');
-const { notifyUser } = require('../src/services/notification.service');
+const {
+    enqueueAlertNotification: enqueue
+} = require('../src/services/alertNotificationOutbox.service');
 const {
     processEscalation
 } = require('../src/services/monitorEscalation.service');
@@ -57,8 +61,8 @@ function configureDownState({
 describe('processEscalation', () => {
     beforeEach(() => {
         db.query.mockReset();
-        notifyUser.mockClear();
-        notifyUser.mockResolvedValue([]);
+        enqueue.mockClear();
+        db.connect.mockResolvedValue({ query: db.query, release: jest.fn() });
     });
 
     test('sends a due SELECTED stage to only its configured channels', async () => {
@@ -74,17 +78,21 @@ describe('processEscalation', () => {
 
         await processEscalation(monitor, downResult, false);
 
-        expect(notifyUser).toHaveBeenCalledWith(
-            7,
+        expect(enqueue).toHaveBeenCalledWith(
+            expect.anything(),
             expect.objectContaining({
+                userId: 7,
+                groupKey: 'monitor:12:escalation',
+                event: expect.objectContaining({
                 type: 'ESCALATION',
                 escalationStage: 1,
                 downForSeconds: 900,
                 statusCode: 503,
-                errorMessage: 'Service unavailable'
-            }),
-            [3, 8],
-            true
+                errorMessage: 'Service unavailable',
+                bypassMonitorRouting: true
+                }),
+                channelIds: [3, 8]
+            })
         );
     });
 
@@ -101,14 +109,18 @@ describe('processEscalation', () => {
 
         await processEscalation(monitor, downResult, false);
 
-        expect(notifyUser).toHaveBeenCalledWith(
-            7,
+        expect(enqueue).toHaveBeenCalledWith(
+            expect.anything(),
             expect.objectContaining({
+                userId: 7,
+                groupKey: 'monitor:12:escalation',
+                event: expect.objectContaining({
                 type: 'ESCALATION',
-                escalationStage: 1
-            }),
-            null,
-            true
+                escalationStage: 1,
+                bypassMonitorRouting: true
+                }),
+                channelIds: null
+            })
         );
     });
 
@@ -125,7 +137,7 @@ describe('processEscalation', () => {
 
         await processEscalation(monitor, downResult, false);
 
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
         expect(
             db.query.mock.calls.some(([sql]) =>
                 sql.includes('RETURNING escalation_stage')
@@ -142,7 +154,7 @@ describe('processEscalation', () => {
         expect(db.query.mock.calls[1][0]).toContain(
             'escalation_paused_at = COALESCE'
         );
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 
     test('resets escalation state when the monitor recovers', async () => {
@@ -164,7 +176,7 @@ describe('processEscalation', () => {
         expect(db.query.mock.calls[0][0]).toContain(
             'escalation_paused_seconds = 0'
         );
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 
     test('does not process escalation for a monitor without an owner', async () => {
@@ -175,6 +187,6 @@ describe('processEscalation', () => {
         );
 
         expect(db.query).not.toHaveBeenCalled();
-        expect(notifyUser).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 });

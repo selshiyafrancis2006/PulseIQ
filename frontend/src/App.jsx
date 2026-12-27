@@ -9,6 +9,7 @@ import DashboardLayout from './layouts/DashboardLayout'
 
 const Landing = lazy(() => import('./pages/Landing'))
 const Login = lazy(() => import('./pages/Login'))
+const PasswordReset = lazy(() => import('./pages/PasswordReset'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Uptime = lazy(() => import('./pages/Uptime'))
 const MonitorDetails = lazy(() => import('./pages/MonitorDetails'))
@@ -55,6 +56,8 @@ export default function App() {
         {/* PUBLIC ROUTES */}
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<PasswordReset key="forgot" mode="forgot" />} />
+        <Route path="/reset-password" element={<PasswordReset key="reset" mode="reset" />} />
         <Route path="/status/:slug" element={<PublicStatusPage />} />
         <Route path="/status/:slug/history" element={<StatusPageHistory />} />
         <Route path="/status-email/:action" element={<StatusEmailAction />} />

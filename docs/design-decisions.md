@@ -50,14 +50,14 @@ One backend process serves the API, the WebSocket and the scheduled jobs, and Po
 
 ## Alert delivery and retries
 
-Host-metric, log, APM and service-group alerts use a **transactional outbox**: the message is inserted in the same transaction as the alert change, so there is never an alert without its message or a message for a rolled-back alert.
+Host-metric, uptime, log, APM and service-group alerts use a **transactional outbox**: the message is inserted in the same transaction as the alert change, so there is never an alert without its message or a message for a rolled-back alert.
 
 - A worker claims due rows with `FOR UPDATE SKIP LOCKED` and a 120-second lease. If it crashes, the row becomes due again.
 - Retries wait 30 seconds, doubling up to 15 minutes, for 6 attempts. Only the channels that failed are retried.
 - Messages in the same group are sent in order, so "recovered" does not overtake "triggered".
 - Delivery is **at least once**: a crash after sending but before marking the row can send a duplicate.
 
-**Current limit:** uptime monitor notifications do not use the outbox. They are sent once, and a failed send is logged and not retried. Moving them onto the outbox is the next reliability improvement.
+Uptime messages are ordered per monitor, so while one channel is failing, the next message of the same kind waits for the retries to finish.
 
 ## Multi-user data isolation
 

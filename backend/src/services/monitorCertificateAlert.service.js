@@ -1,5 +1,9 @@
 const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
+const {
+    inTransaction,
+    queueMonitorNotification,
+    deliverNow
+} = require('./monitorNotification.service');
 
 function getCertificateAlertLevel(daysRemaining) {
     if (daysRemaining == null || !Number.isFinite(Number(daysRemaining))) {
@@ -79,18 +83,17 @@ async function processCertificateAlert(monitor, result) {
     const alert = getCertificateAlertEvent(level);
     if (!alert) return;
 
-    // Persist the attempted threshold before dispatch to prevent repeated
-    // notifications on every check if a delivery channel fails.
-    await db.query(
-        `UPDATE monitor_certificate_alert_state
-         SET last_alert_level = $2,
-             updated_at = NOW()
-         WHERE monitor_id = $1`,
-        [monitor.id, level]
-    );
+    // The threshold and its message are saved together.
+    await inTransaction(async (client) => {
+        await client.query(
+            `UPDATE monitor_certificate_alert_state
+             SET last_alert_level = $2,
+                 updated_at = NOW()
+             WHERE monitor_id = $1`,
+            [monitor.id, level]
+        );
 
-    try {
-        await notifyUser(monitor.user_id, {
+        await queueMonitorNotification(client, monitor, {
             ...alert,
             monitor: {
                 id: monitor.id,
@@ -102,13 +105,10 @@ async function processCertificateAlert(monitor, result) {
                 result.certificateDaysRemaining
             ),
             occurredAt: new Date().toISOString()
-        });
-    } catch (error) {
-        console.error(
-            `Certificate alert dispatch failed (monitor_id: ${monitor.id}):`,
-            error
-        );
-    }
+        }, { stream: 'certificate' });
+    });
+
+    deliverNow();
 }
 
 module.exports = {

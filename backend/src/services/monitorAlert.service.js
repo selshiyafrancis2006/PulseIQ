@@ -1,5 +1,9 @@
 const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
+const {
+    inTransaction,
+    queueMonitorNotification,
+    deliverNow
+} = require('./monitorNotification.service');
 const { processEscalation } = require('./monitorEscalation.service');
 
 function readPositiveNumber(value, fallback) {
@@ -91,23 +95,6 @@ function decideNotification({
     return { notify: null, next: null };
 }
 
-function dispatch(monitor, event) {
-    void notifyUser(monitor.user_id, {
-        ...event,
-        monitor: {
-            id: monitor.id,
-            name: monitor.name,
-            url: monitor.url
-        },
-        occurredAt: new Date().toISOString()
-    }).catch((error) => {
-        console.error(
-            `Notification dispatch failed (monitor_id: ${monitor.id}):`,
-            error
-        );
-    });
-}
-
 // Called after every check, once the result and any state-change event
 // have been saved. Checks for one monitor never overlap (the scheduler
 // reserves each monitor while it runs), so no row locking is needed.
@@ -154,27 +141,6 @@ async function processCheckOutcome(monitor, result, transition) {
     });
 
     if (decision.notify) {
-
-    // Persist first: at worst a crash drops one message, it never
-    // sends the same alert twice.
-    await db.query(
-        `UPDATE monitor_alert_state
-         SET notified_status = $2,
-             is_flapping = $3::boolean,
-             flapping_since = CASE
-                 WHEN $3::boolean AND NOT is_flapping THEN NOW()
-                 WHEN NOT $3::boolean THEN NULL
-                 ELSE flapping_since
-             END,
-             last_notified_at = NOW(),
-             updated_at = NOW()
-         WHERE monitor_id = $1`,
-        [
-            monitor.id,
-            decision.next.notifiedStatus,
-            decision.next.isFlapping
-        ]
-    );
 
     const event = {
         type: decision.notify,
@@ -230,7 +196,40 @@ async function processCheckOutcome(monitor, result, transition) {
         event.downForSeconds = down.rows[0]?.seconds ?? null;
     }
 
-    dispatch(monitor, event);
+    // The new state and its message are saved together, so an alert is
+    // neither lost nor queued twice.
+    await inTransaction(async (client) => {
+        await client.query(
+            `UPDATE monitor_alert_state
+             SET notified_status = $2,
+                 is_flapping = $3::boolean,
+                 flapping_since = CASE
+                     WHEN $3::boolean AND NOT is_flapping THEN NOW()
+                     WHEN NOT $3::boolean THEN NULL
+                     ELSE flapping_since
+                 END,
+                 last_notified_at = NOW(),
+                 updated_at = NOW()
+             WHERE monitor_id = $1`,
+            [
+                monitor.id,
+                decision.next.notifiedStatus,
+                decision.next.isFlapping
+            ]
+        );
+
+        await queueMonitorNotification(client, monitor, {
+            ...event,
+            monitor: {
+                id: monitor.id,
+                name: monitor.name,
+                url: monitor.url
+            },
+            occurredAt: new Date().toISOString()
+        }, { stream: 'status' });
+    });
+
+    deliverNow();
     }
 
     // Escalation timing is independent of ordinary notifications.

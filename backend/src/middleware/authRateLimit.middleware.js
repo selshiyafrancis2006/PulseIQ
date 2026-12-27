@@ -71,6 +71,17 @@ function createRegisterLimiter({ limit = fromEnv('REGISTRATIONS_PER_HOUR', 10) }
     });
 }
 
+// Stops reset requests being used to flood an inbox or guess tokens.
+function createPasswordResetLimiter({ limit = fromEnv('PASSWORD_RESETS_PER_HOUR', 5) } = {}) {
+    return limiter({
+        identifier: 'password-reset',
+        windowMs: 60 * MINUTE,
+        limit,
+        keyGenerator: clientIp,
+        error: 'Too many password reset attempts. Please try again later.'
+    });
+}
+
 // Password checks by someone already signed in. Successful ones do not count.
 function createPasswordCheckLimiter({ limit = 10 } = {}) {
     return limiter({
@@ -88,6 +99,8 @@ module.exports = {
     createPasswordCheckLimiter,
     createLoginLimiters,
     createRegisterLimiter,
+    createPasswordResetLimiter,
+    passwordResetLimiter: createPasswordResetLimiter(),
     loginLimiters: createLoginLimiters(),
     registerLimiter: createRegisterLimiter()
 };

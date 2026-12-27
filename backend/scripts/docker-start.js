@@ -37,4 +37,10 @@ process.env.NODE_ENV ||= 'production';
 process.env.TRUST_PROXY ||= '1';
 process.env.APP_URL ||= `http://localhost:${process.env.WEB_PORT || 8080}`;
 
-require('../server');
+require('./migrate')
+    .run()
+    .then(() => require('../server'))
+    .catch((error) => {
+        console.error(error.message);
+        process.exit(1);
+    });

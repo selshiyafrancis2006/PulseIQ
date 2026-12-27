@@ -1,4 +1,4 @@
-const { Client } = require('pg');
+﻿const { Client } = require('pg');
 
 module.exports = async function globalSetup() {
     const dotenv = require('dotenv');
@@ -1284,6 +1284,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
         // Status page branding, charts and subscribers.
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20261231_status_page_tier3.sql'),
+            'utf8'
+        ));
+
+        // Single-use password reset tokens.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20270101_password_reset.sql'),
             'utf8'
         ));
     } catch (error) {

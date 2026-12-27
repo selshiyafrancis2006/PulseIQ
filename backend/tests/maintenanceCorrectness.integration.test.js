@@ -188,8 +188,13 @@ describe('escalation clock', () => {
         return { userId, row: { ...monitor, user_id: userId } };
     }
 
-    const sentStages = () =>
-        notifyUser.mock.calls.map(call => call[1].escalationStage);
+    // Escalations are queued in the same transaction as the stage change.
+    const sentStages = async (monitorId) => (await pool.query(
+        `SELECT (event->>'escalationStage')::int AS stage
+         FROM alert_notification_outbox
+         WHERE group_key = $1 ORDER BY id`,
+        [`monitor:${monitorId}:escalation`]
+    )).rows.map(row => row.stage);
 
     test('excludes maintenance, counting overlapping windows once', async () => {
         const { userId, row } = await setUpOutage(75);
@@ -199,7 +204,7 @@ describe('escalation clock', () => {
         // 75 minutes minus 60 of maintenance = 15 minutes down.
         await processEscalation(row, { status: 'DOWN' }, false);
 
-        expect(sentStages()).toEqual([1]);
+        expect(await sentStages(row.id)).toEqual([1]);
     });
 
     test('does not subtract maintenance inside a flap pause twice', async () => {
@@ -210,6 +215,6 @@ describe('escalation clock', () => {
 
         await processEscalation(row, { status: 'DOWN' }, false);
 
-        expect(sentStages()).toEqual([1, 2]);
+        expect(await sentStages(row.id)).toEqual([1, 2]);
     });
 });

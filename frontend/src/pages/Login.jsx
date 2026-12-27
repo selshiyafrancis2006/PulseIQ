@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
 
 export default function Login() {
@@ -114,6 +114,13 @@ export default function Login() {
           />
           {!isLogin && (
             <p className="mt-2 text-xs text-gray-500">At least 8 characters.</p>
+          )}
+          {isLogin && (
+            <p className="mt-2 text-right">
+              <Link to="/forgot-password" className="text-xs text-gray-400 hover:text-white">
+                Forgot password?
+              </Link>
+            </p>
           )}
         </div>
 

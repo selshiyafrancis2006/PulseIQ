@@ -135,22 +135,25 @@ async function deliver(row) {
         ? row.pending_channel_ids
         : null;
 
+    // How to route is stored with the message but is not part of it.
+    const { bypassMonitorRouting = false, ...event } = row.event;
+
     try {
         // First attempt: every active channel. Retries: only the channels
         // that failed last time.
         const outcomes = retryChannels
             ? await notifyUser(
                 row.user_id,
-                row.event,
+                event,
                 retryChannels,
                 true,
                 { throwOnLookupError: true }
             )
             : await notifyUser(
                 row.user_id,
-                row.event,
+                event,
                 null,
-                false,
+                bypassMonitorRouting,
                 { throwOnLookupError: true }
             );
 
