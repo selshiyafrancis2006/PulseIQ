@@ -28,12 +28,17 @@ async function getIncidents(req, res) {
                     )
                     FROM status_page_incident_monitors im
                     JOIN monitors m ON m.id = im.monitor_id
+                    JOIN status_page_monitors spm
+                      ON spm.monitor_id = im.monitor_id
+                     AND spm.status_page_id = i.status_page_id
                     WHERE im.incident_id = i.id
                 ), '[]'::jsonb) AS affected_monitors
              FROM status_page_incidents i
              JOIN status_pages sp ON sp.id = i.status_page_id
              WHERE sp.user_id = $1
-             ORDER BY i.created_at DESC, i.id DESC`,
+             ORDER BY
+                CASE WHEN i.status = 'resolved' THEN 1 ELSE 0 END,
+                COALESCE(i.resolved_at, i.updated_at) DESC, i.id DESC`,
             [req.user.id]
         );
 
@@ -82,14 +87,19 @@ async function createIncident(req, res) {
         }
 
         if (monitorIds.length) {
-            const owned = await client.query(
-                'SELECT id FROM monitors WHERE user_id = $1 AND id = ANY($2::int[])',
-                [req.user.id, monitorIds]
+            const onPage = await client.query(
+                `SELECT spm.monitor_id
+                 FROM status_page_monitors spm
+                 JOIN monitors m ON m.id = spm.monitor_id
+                 WHERE spm.status_page_id = $1
+                   AND m.user_id = $2
+                   AND spm.monitor_id = ANY($3::int[])`,
+                [page.rows[0].id, req.user.id, monitorIds]
             );
 
-            if (owned.rows.length !== monitorIds.length) {
+            if (onPage.rows.length !== monitorIds.length) {
                 await client.query('ROLLBACK');
-                return res.status(400).json({ message: 'Every affected monitor must belong to your account' });
+                return res.status(400).json({ message: 'Affected monitors must be ones shown on your status page' });
             }
         }
 

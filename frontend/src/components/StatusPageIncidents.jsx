@@ -37,9 +37,12 @@ export default function StatusPageIncidents({ monitors = [] }) {
     }
   }, []);
 
+  // Reload when the page's monitors change, so affected services stay in step.
+  const monitorKey = monitors.map((monitor) => monitor.id).join(',');
+
   useEffect(() => {
     void loadIncidents();
-  }, [loadIncidents]);
+  }, [loadIncidents, monitorKey]);
 
   const toggleMonitor = (id) => {
     setMonitorIds((current) =>
@@ -63,7 +66,10 @@ export default function StatusPageIncidents({ monitors = [] }) {
           title: title.trim(),
           impact,
           message: message.trim(),
-          monitor_ids: monitorIds,
+          // A ticked monitor may have been taken off the page since.
+          monitor_ids: monitorIds.filter((id) =>
+            monitors.some((monitor) => Number(monitor.id) === id)
+          ),
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -208,7 +214,9 @@ export default function StatusPageIncidents({ monitors = [] }) {
               </label>
             ))}
             {monitors.length === 0 && (
-              <p className="text-xs text-gray-500">No monitors available to link.</p>
+              <p className="text-xs text-gray-500">
+                Add monitors to this page and save to link them.
+              </p>
             )}
           </div>
         </div>

@@ -396,3 +396,79 @@ test('does not expose incidents belonging to an unpublished status page', async 
     expect(publicIncidents.status).toBe(404);
 });
 
+async function createIncident(body) {
+    return request(app)
+        .post('/api/status-pages/incidents')
+        .set(authHeader(owner.token))
+        .send({ impact: 'minor', message: 'Looking into it.', ...body });
+}
+
+test("limits incidents to the page's own monitors, including existing ones", async () => {
+    await pool.query('DELETE FROM status_page_incidents');
+    const extra = await request(app)
+        .post('/api/monitors')
+        .set(authHeader(owner.token))
+        .send({ name: 'not-on-page', url: 'https://example.com' });
+    const page = await publishOwnerStatusPage(true);
+
+    const rejected = await createIncident({ title: 'Off page', monitor_ids: [extra.body.id] });
+    expect(rejected.status).toBe(400);
+
+    const created = await createIncident({ title: 'On page', monitor_ids: [ownedMonitor] });
+    expect(created.status).toBe(201);
+
+    // Take the monitor off the page after the incident was announced.
+    await request(app)
+        .put('/api/status-pages')
+        .set(authHeader(owner.token))
+        .send({ title: 'Status', is_public: true, monitor_ids: [extra.body.id] });
+
+    const publicList = await request(app).get(`/api/public/status/${page.slug}/incidents`);
+    const ownerList = await request(app)
+        .get('/api/status-pages/incidents')
+        .set(authHeader(owner.token));
+
+    expect(publicList.body.incidents[0].affected_monitors).toEqual([]);
+    expect(ownerList.body.incidents[0].affected_monitors).toEqual([]);
+});
+
+test('counts open incidents in the headline and drops old history', async () => {
+    await pool.query('DELETE FROM status_page_incidents');
+    const page = await publishOwnerStatusPage(true);
+    await pool.query(
+        `INSERT INTO monitor_results (monitor_id, status, response_time_ms, checked_at)
+         VALUES ($1, 'UP', 100, NOW())`,
+        [ownedMonitor]
+    );
+    const overall = async () =>
+        (await request(app).get(`/api/public/status/${page.slug}`)).body.overall_status;
+    const resolve = (id) => request(app)
+        .post(`/api/status-pages/incidents/${id}/updates`)
+        .set(authHeader(owner.token))
+        .send({ status: 'resolved', message: 'Fixed.' });
+
+    expect(await overall()).toBe('OPERATIONAL');
+
+    const old = await createIncident({ title: 'Old', impact: 'critical' });
+    expect(await overall()).toBe('MAJOR_OUTAGE');
+    await resolve(old.body.incident.id);
+    expect(await overall()).toBe('OPERATIONAL');
+
+    await pool.query(
+        `UPDATE status_page_incidents SET resolved_at = NOW() - INTERVAL '15 days' WHERE id = $1`,
+        [old.body.incident.id]
+    );
+    const recent = await createIncident({ title: 'Recent' });
+    await resolve(recent.body.incident.id);
+    await createIncident({ title: 'Open', impact: 'major' });
+
+    const publicList = await request(app).get(`/api/public/status/${page.slug}/incidents`);
+    expect(publicList.body.history_days).toBe(14);
+    expect(publicList.body.incidents.map(item => item.title)).toEqual(['Open', 'Recent']);
+
+    // The owner still sees everything, to be able to reopen it.
+    const ownerList = await request(app)
+        .get('/api/status-pages/incidents')
+        .set(authHeader(owner.token));
+    expect(ownerList.body.incidents.map(item => item.title)).toEqual(['Open', 'Recent', 'Old']);
+});

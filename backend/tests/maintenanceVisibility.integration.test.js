@@ -185,7 +185,7 @@ describe('maintenance on monitors and the public page', () => {
         expect(JSON.stringify(response.body)).not.toContain('secret internal note');
     });
 
-    test('a real outage still shows as degraded', async () => {
+    test('a real outage still shows during maintenance', async () => {
         const { user, ids, slug } = await setup();
         await addResult(ids[0], 'DOWN', true);
         await addResult(ids[1], 'DOWN');
@@ -193,7 +193,7 @@ describe('maintenance on monitors and the public page', () => {
 
         const response = await publicPage(slug);
 
-        expect(response.body.overall_status).toBe('DEGRADED');
+        expect(response.body.overall_status).toBe('PARTIAL_OUTAGE');
     });
 
     test('flags monitors in an active window', async () => {

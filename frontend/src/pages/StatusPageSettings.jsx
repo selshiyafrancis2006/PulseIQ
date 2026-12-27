@@ -11,6 +11,8 @@ export default function StatusPageSettings() {
   const [page, setPage] = useState(null);
   const [monitors, setMonitors] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
+  // What is saved, as opposed to what is ticked: incidents can only use these.
+  const [savedIds, setSavedIds] = useState([]);
   const [title, setTitle] = useState('System Status');
   const [description, setDescription] = useState('');
   const [isPublic, setIsPublic] = useState(false);
@@ -45,6 +47,7 @@ export default function StatusPageSettings() {
       setDescription(pageData.page?.description || '');
       setIsPublic(Boolean(pageData.page?.is_public));
       setSelectedIds((pageData.monitor_ids || []).map(Number));
+      setSavedIds((pageData.monitor_ids || []).map(Number));
       setMonitors(Array.isArray(monitorData) ? monitorData : []);
     } catch (err) {
       setError(err.message || 'Unable to load status page settings.');
@@ -91,6 +94,7 @@ export default function StatusPageSettings() {
 
       setPage(data.page || null);
       setSelectedIds((data.monitor_ids || []).map(Number));
+      setSavedIds((data.monitor_ids || []).map(Number));
       setNotice('Status page settings saved.');
     } catch (err) {
       setError(err.message || 'Unable to save settings.');
@@ -276,7 +280,11 @@ export default function StatusPageSettings() {
         )}
       </form>
 
-      {page && <StatusPageIncidents monitors={monitors} />}
+      {page && (
+        <StatusPageIncidents
+          monitors={monitors.filter((monitor) => savedIds.includes(Number(monitor.id)))}
+        />
+      )}
     </div>
   );
 }

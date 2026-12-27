@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const db = require('../config/db');
+const { getOverallStatus } = require('../services/statusPageStatus');
 
 function makeSlug() {
     return crypto.randomBytes(12).toString('hex');
@@ -250,17 +251,17 @@ async function getPublicPage(req, res) {
                 };
             });
 
-        const states = monitors.map(m => String(m.status).toUpperCase());
-        // A real outage outranks everything, then missing data, then
-        // maintenance.
-        let overall = 'OPERATIONAL';
-        if (states.some(s => ['DOWN', 'ERROR', 'FAILED'].includes(s))) {
-            overall = 'DEGRADED';
-        } else if (!monitors.length || states.includes('UNKNOWN')) {
-            overall = 'UNKNOWN';
-        } else if (states.includes('MAINTENANCE')) {
-            overall = 'MAINTENANCE';
-        }
+        const openIncidents = await db.query(
+            `SELECT i.impact
+             FROM status_page_incidents i
+             JOIN status_pages sp ON sp.id = i.status_page_id
+             WHERE sp.slug = $1 AND i.status <> 'resolved'`,
+            [req.params.slug]
+        );
+        const overall = getOverallStatus(
+            monitors.map(monitor => monitor.status),
+            openIncidents.rows.map(row => row.impact)
+        );
 
         res.set('Cache-Control', 'no-store');
         return res.json({
