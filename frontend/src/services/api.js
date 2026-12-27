@@ -18,4 +18,24 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// A 401 means this session is over: signed out elsewhere or account deleted.
+// A late reply to a request made with an older token is ignored.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const token = localStorage.getItem("token");
+
+    if (
+      error.response?.status === 401 &&
+      token &&
+      error.config?.headers?.Authorization === `Bearer ${token}`
+    ) {
+      localStorage.removeItem("token");
+      if (window.location.pathname !== "/login") window.location.assign("/login");
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 export default api;

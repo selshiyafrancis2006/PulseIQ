@@ -1,6 +1,8 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 const { validatePublicHttpUrl } = require('../services/urlSecurity.service');
-const { sendToChannel } = require('../services/notification.service');
+const { sendToChannel, isEmailConfigured } = require('../services/notification.service');
+const { recordDelivery } = require('../services/channelDelivery.service');
+const { sendCode, confirmCode } = require('../services/channelVerification.service');
 const { encryptUrl, decryptUrl } = require('../services/notificationChannelCrypto.service');
 
 const CHANNEL_TYPES = ['slack', 'webhook', 'email'];
@@ -55,7 +57,11 @@ function toPublic(row) {
         url_hint: row.type !== 'email' && host
             ? `${host}/…${url.slice(-4)}`
             : null,
-        email_hint: row.type === 'email' ? maskEmail(row.email) : null
+        email_hint: row.type === 'email' ? maskEmail(row.email) : null,
+        verified: row.type !== 'email' || Boolean(row.email_verified_at),
+        last_delivery_at: row.last_delivery_at ?? null,
+        last_delivery_ok: row.last_delivery_ok ?? null,
+        last_delivery_error: row.last_delivery_error ?? null
     };
 }
 
@@ -97,6 +103,8 @@ function validateEmail(value) {
     return null;
 }
 
+const NOT_CONFIGURED = 'Email is not set up on this server';
+
 const listChannels = async (req, res) => {
     try {
         const result = await db.query(
@@ -131,6 +139,9 @@ const createChannel = async (req, res) => {
         let channelEmail = null;
 
         if (type === 'email') {
+            if (!isEmailConfigured()) {
+                return res.status(400).json({ message: NOT_CONFIGURED });
+            }
             const emailError = validateEmail(email);
             if (emailError) {
                 return res.status(400).json({ message: emailError });
@@ -158,7 +169,14 @@ const createChannel = async (req, res) => {
             [req.user.id, type, name.trim(), channelUrl, channelEmail]
         );
 
-        res.status(201).json(toPublic(result.rows[0]));
+        const verificationError = type === 'email'
+            ? await sendCode(result.rows[0], req.user.email)
+            : null;
+
+        res.status(201).json({
+            ...toPublic(result.rows[0]),
+            ...(verificationError && { verification_error: verificationError })
+        });
     } catch (error) {
         console.error('Create channel failed:', error);
         res.status(500).json({ message: 'Failed to create channel' });
@@ -171,12 +189,12 @@ const updateChannel = async (req, res) => {
 
     try {
         const body = req.body || {};
-        const allowed = ['name', 'is_active'];
+        const allowed = ['name', 'is_active', 'url', 'email'];
         const keys = Object.keys(body);
 
         if (!keys.length || keys.some((key) => !allowed.includes(key))) {
             return res.status(400).json({
-                message: 'Provide supported fields: name, is_active'
+                message: 'Provide supported fields: name, is_active, url, email'
             });
         }
 
@@ -188,9 +206,10 @@ const updateChannel = async (req, res) => {
             return res.status(404).json({ message: 'Channel not found' });
         }
 
-        const name = Object.hasOwn(body, 'name') ? body.name : current.rows[0].name;
+        const channel = current.rows[0];
+        const name = Object.hasOwn(body, 'name') ? body.name : channel.name;
         const isActive = Object.hasOwn(body, 'is_active')
-            ? body.is_active : current.rows[0].is_active;
+            ? body.is_active : channel.is_active;
 
         if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
             return res.status(400).json({
@@ -201,17 +220,104 @@ const updateChannel = async (req, res) => {
             return res.status(400).json({ message: 'is_active must be a boolean' });
         }
 
+        let url = channel.url;
+        let email = channel.email;
+        let destinationChanged = false;
+
+        if (Object.hasOwn(body, 'url')) {
+            if (channel.type === 'email') {
+                return res.status(400).json({ message: 'An email channel has no url' });
+            }
+            const urlError = await validateChannelUrl(channel.type, body.url);
+            if (urlError) return res.status(400).json({ message: urlError });
+            url = encryptUrl(body.url.trim());
+            destinationChanged = true;
+        }
+
+        if (Object.hasOwn(body, 'email')) {
+            if (channel.type !== 'email') {
+                return res.status(400).json({ message: 'This channel has no email address' });
+            }
+            const emailError = validateEmail(body.email);
+            if (emailError) return res.status(400).json({ message: emailError });
+            email = body.email.trim().toLowerCase();
+            destinationChanged = email !== channel.email;
+            if (destinationChanged && !isEmailConfigured()) {
+                return res.status(400).json({ message: NOT_CONFIGURED });
+            }
+        }
+
+        // A new destination starts with no delivery history, and a new address
+        // must be verified again.
         const result = await db.query(
             `UPDATE notification_channels
-             SET name = $1, is_active = $2
+             SET name = $1, is_active = $2, url = $5, email = $6,
+                 email_verified_at = CASE WHEN $7 THEN NULL ELSE email_verified_at END,
+                 last_delivery_at = CASE WHEN $7 THEN NULL ELSE last_delivery_at END,
+                 last_delivery_ok = CASE WHEN $7 THEN NULL ELSE last_delivery_ok END,
+                 last_delivery_error = CASE WHEN $7 THEN NULL ELSE last_delivery_error END
              WHERE id = $3 AND user_id = $4 RETURNING *`,
-            [name.trim(), isActive, Number(id), req.user.id]
+            [name.trim(), isActive, Number(id), req.user.id, url, email, destinationChanged]
         );
 
-        res.json(toPublic(result.rows[0]));
+        const verificationError = destinationChanged && channel.type === 'email'
+            ? await sendCode(result.rows[0], req.user.email)
+            : null;
+
+        res.json({
+            ...toPublic(result.rows[0]),
+            ...(verificationError && { verification_error: verificationError })
+        });
     } catch (error) {
         console.error('Update channel failed:', error);
         res.status(500).json({ message: 'Failed to update channel' });
+    }
+};
+
+const verifyChannel = async (req, res) => {
+    const { id } = req.params;
+    const code = req.body?.code;
+    if (!validateId(id)) return res.status(400).json({ message: 'Invalid channel ID' });
+
+    try {
+        const row = typeof code === 'string' && /^\d{6}$/.test(code.trim())
+            ? await confirmCode(Number(id), req.user.id, code.trim())
+            : null;
+
+        if (!row) {
+            return res.status(400).json({
+                message: 'Wrong or expired code. After 5 attempts, resend a new one.'
+            });
+        }
+
+        res.json(toPublic(row));
+    } catch (error) {
+        console.error('Verify channel failed:', error);
+        res.status(500).json({ message: 'Failed to verify channel' });
+    }
+};
+
+const resendVerification = async (req, res) => {
+    const { id } = req.params;
+    if (!validateId(id)) return res.status(400).json({ message: 'Invalid channel ID' });
+
+    try {
+        const result = await db.query(
+            `SELECT * FROM notification_channels
+             WHERE id = $1 AND user_id = $2 AND type = 'email' AND email_verified_at IS NULL`,
+            [Number(id), req.user.id]
+        );
+        if (!result.rows.length) {
+            return res.status(404).json({ message: 'No unverified email channel found' });
+        }
+
+        const error = await sendCode(result.rows[0], req.user.email);
+        if (error) return res.status(502).json({ message: error });
+
+        res.json({ message: 'Verification code sent' });
+    } catch (error) {
+        console.error('Resend verification failed:', error);
+        res.status(500).json({ message: 'Failed to send verification code' });
     }
 };
 
@@ -247,8 +353,13 @@ const testChannel = async (req, res) => {
             return res.status(404).json({ message: 'Channel not found' });
         }
 
+        const channel = result.rows[0];
+
+        if (channel.type === 'email' && !channel.email_verified_at) {
+            return res.status(400).json({ ok: false, message: 'Verify this address first' });
+        }
+
         try {
-            const channel = result.rows[0];
             const deliveryChannel = channel.type === 'email'
                 ? channel
                 : { ...channel, url: decryptUrl(channel.url) };
@@ -259,8 +370,10 @@ const testChannel = async (req, res) => {
                 message: 'This is a test notification from PulseIQ',
                 occurredAt: new Date().toISOString()
             });
+            await recordDelivery(channel.id, true);
             res.json({ ok: true });
         } catch (error) {
+            await recordDelivery(channel.id, false, error.message);
             res.status(502).json({ ok: false, message: error.message });
         }
     } catch (error) {
@@ -274,6 +387,8 @@ module.exports = {
     createChannel,
     updateChannel,
     deleteChannel,
-    testChannel
+    testChannel,
+    verifyChannel,
+    resendVerification
 };
 

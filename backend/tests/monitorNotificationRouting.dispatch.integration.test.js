@@ -25,8 +25,8 @@ const transporter = {
 
 async function createEmailChannel(userId, name, email) {
     const result = await pool.query(
-        `INSERT INTO notification_channels (user_id, type, name, email)
-         VALUES ($1, 'email', $2, $3)
+        `INSERT INTO notification_channels (user_id, type, name, email, email_verified_at)
+         VALUES ($1, 'email', $2, $3, NOW())
          RETURNING id`,
         [userId, name, email]
     );

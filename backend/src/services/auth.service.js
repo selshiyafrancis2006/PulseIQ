@@ -1,10 +1,10 @@
 const bcrypt = require('bcryptjs');
 
-const jwt = require('jsonwebtoken');
 
 const pool = require('../config/db');
 
-const JWT_SECRET = require('../config/jwt');
+const { signToken } = require('./session.service');
+const { normalizeEmail } = require('../utils/accountRules');
 
 // Same defaults as the ones originally seeded globally in init.sql,
 // now created per-user at signup time instead.
@@ -20,71 +20,78 @@ const DEFAULT_ALERT_RULES = [
 ];
 
 const register = async (email, password) => {
+    const address = normalizeEmail(email);
 
     const existing = await pool.query(
-        'SELECT id FROM users WHERE email = $1',
-        [email]
+        'SELECT id FROM users WHERE LOWER(BTRIM(email)) = $1',
+        [address]
     );
 
     if (existing.rows.length > 0) {
         throw new Error('EMAIL_EXISTS');
     }
 
-    const hashed =
-        await bcrypt.hash(password, 10);
+    const hashed = await bcrypt.hash(password, 10);
+    const client = await pool.connect();
+    let user;
 
-    const result = await pool.query(
-        `
-        INSERT INTO users (email, password)
-        VALUES ($1, $2)
-        RETURNING id, email
-        `,
-        [email, hashed]
-    );
+    // An account never exists without its default rules.
+    try {
+        await client.query('BEGIN');
 
-    const user = result.rows[0];
-
-    for (const rule of DEFAULT_ALERT_RULES) {
-        await pool.query(
-            `INSERT INTO alert_rules (metric_name, operator, threshold, duration, user_id, is_default, severity, critical_threshold)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [rule.metric_name, rule.operator, rule.threshold, rule.duration, user.id, true, rule.severity ?? 'warning', rule.critical_threshold ?? null]
+        const result = await client.query(
+            `INSERT INTO users (email, password)
+             VALUES ($1, $2)
+             RETURNING id, email, session_version`,
+            [address, hashed]
         );
+
+        user = result.rows[0];
+
+        for (const rule of DEFAULT_ALERT_RULES) {
+            await client.query(
+                `INSERT INTO alert_rules (metric_name, operator, threshold, duration, user_id, is_default, severity, critical_threshold)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                [rule.metric_name, rule.operator, rule.threshold, rule.duration, user.id, true, rule.severity ?? 'warning', rule.critical_threshold ?? null]
+            );
+        }
+
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+
+        // The same address registered at the same moment.
+        if (error.code === '23505' && error.constraint === 'users_email_key') {
+            throw new Error('EMAIL_EXISTS');
+        }
+
+        throw error;
+    } finally {
+        client.release();
     }
 
-    const token = jwt.sign(
-        {
-            id: user.id,
-            email: user.email
-        },
-        JWT_SECRET,
-        {
-            expiresIn: '7d'
-        }
-    );
-
-    return {
-        token,
-        email: user.email
-    };
-
+    return { token: signToken(user), email: user.email };
 };
 
 const login = async (email, password) => {
+    const typed = email.trim();
 
     const result = await pool.query(
-        'SELECT * FROM users WHERE email = $1',
-        [email]
+        'SELECT * FROM users WHERE LOWER(BTRIM(email)) = $1 ORDER BY id',
+        [normalizeEmail(email)]
     );
 
-    if (result.rows.length === 0) {
+    // Old accounts that differ only by case need their exact spelling.
+    const user =
+        result.rows.find((row) => row.email === email) ||
+        result.rows.find((row) => row.email === typed) ||
+        (result.rows.length === 1 ? result.rows[0] : null);
+
+    if (!user) {
         throw new Error('INVALID_CREDENTIALS');
     }
 
-    const user = result.rows[0];
-
-    const valid =
-        await bcrypt.compare(password, user.password);
+    const valid = await bcrypt.compare(password, user.password);
 
     if (!valid) {
         const error = new Error('INVALID_CREDENTIALS');
@@ -94,22 +101,7 @@ const login = async (email, password) => {
         throw error;
     }
 
-    const token = jwt.sign(
-        {
-            id: user.id,
-            email: user.email
-        },
-        JWT_SECRET,
-        {
-            expiresIn: '7d'
-        }
-    );
-
-    return {
-        token,
-        email: user.email
-    };
-
+    return { token: signToken(user), email: user.email };
 };
 
 module.exports = {

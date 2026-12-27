@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import useNotificationChannels, {
   getErrorMessage,
 } from "../../hooks/useNotificationChannels";
+import api from "../../services/api";
+import ChannelEditForm from "./ChannelEditForm";
+import ChannelStatus from "./ChannelStatus";
 
 const TYPE_LABELS = {
   slack: "Slack",
@@ -23,7 +26,21 @@ export default function NotificationChannels() {
     setChannelActive,
     deleteChannel,
     testChannel,
+    updateChannel,
+    verifyChannel,
+    resendCode,
   } = useNotificationChannels();
+
+  const [emailEnabled, setEmailEnabled] = useState(true);
+  const [editingId, setEditingId] = useState(null);
+
+  useEffect(() => {
+    // If this fails, the server still refuses email it cannot send.
+    api
+      .get("/configuration")
+      .then(({ data }) => setEmailEnabled(data.email_enabled !== false))
+      .catch(() => {});
+  }, []);
 
   const [showForm, setShowForm] = useState(false);
   const [type, setType] = useState("slack");
@@ -80,12 +97,13 @@ useEffect(() => {
     setFormError("");
 
     try {
-      await createChannel({
+      const created = await createChannel({
         type,
         name: name.trim(),
         url: type === "email" ? null : url.trim(),
         email: type === "email" ? email.trim() : null,
       });
+      setActionError(created?.verification_error || "");
       setShowForm(false);
       setUrl("");
       setEmail("");
@@ -170,7 +188,8 @@ const handleTest = async (id) => {
             Notification Channels
           </h2>
           <p className="mt-1 text-sm text-gray-400">
-            Where PulseIQ sends monitor DOWN and recovery alerts.
+            Where PulseIQ sends alerts for monitors, hosts, metrics, APM, logs,
+            anomalies, processes, API tests and service groups.
           </p>
         </div>
 
@@ -201,7 +220,9 @@ const handleTest = async (id) => {
               >
                 <option value="slack">Slack</option>
                 <option value="webhook">Generic webhook</option>
-                <option value="email">Email</option>
+                <option value="email" disabled={!emailEnabled}>
+                  {emailEnabled ? "Email" : "Email (not set up on this server)"}
+                </option>
               </select>
             </div>
 
@@ -238,7 +259,7 @@ const handleTest = async (id) => {
                   className="w-full rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  Alerts are sent to this address using the server SMTP configuration.
+                  We send a code to this address. Alerts start once it is entered.
                 </p>
               </>
             ) : (
@@ -297,8 +318,7 @@ const handleTest = async (id) => {
           <p className="p-5 text-sm text-red-400">{error}</p>
         ) : channels.length === 0 ? (
           <p className="p-5 text-sm text-gray-500">
-            No channels yet. Add a Slack, webhook, or email channel to get notified
-            when a monitor goes down.
+            No channels yet. Add one to be notified when something needs attention.
           </p>
         ) : (
           <ul>
@@ -360,10 +380,16 @@ const handleTest = async (id) => {
                         <>
                           <button
                             onClick={() => handleTest(channel.id)}
-                            disabled={testingId === channel.id}
+                            disabled={testingId === channel.id || channel.verified === false}
                             className="rounded-md bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition-colors hover:bg-emerald-600/30 disabled:opacity-50"
                           >
                             {testingId === channel.id ? "Sending..." : "Send test"}
+                          </button>
+                          <button
+                            onClick={() => setEditingId(channel.id)}
+                            className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#333]"
+                          >
+                            Edit
                           </button>
                           <button
                             onClick={() => handleToggle(channel)}
@@ -382,6 +408,21 @@ const handleTest = async (id) => {
                       )}
                     </div>
                   </div>
+
+                  <ChannelStatus
+                    channel={channel}
+                    onVerify={verifyChannel}
+                    onResend={resendCode}
+                  />
+
+                  {editingId === channel.id && (
+                    <ChannelEditForm
+                      channel={channel}
+                      emailEnabled={emailEnabled}
+                      onSave={updateChannel}
+                      onClose={() => setEditingId(null)}
+                    />
+                  )}
 
                   {result && (
                     <p

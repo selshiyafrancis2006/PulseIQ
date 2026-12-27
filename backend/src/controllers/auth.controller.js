@@ -1,4 +1,5 @@
 const authService = require('../services/auth.service');
+const { normalizeEmail, isValidEmail, passwordError } = require('../utils/accountRules');
 
 const registerUser = async (req, res) => {
 
@@ -12,9 +13,17 @@ const registerUser = async (req, res) => {
             });
         }
 
-        if (password.length < 6) {
+        if (!isValidEmail(normalizeEmail(email))) {
             return res.status(400).json({
-                error: 'Password must be at least 6 characters'
+                error: 'Enter a valid email address'
+            });
+        }
+
+        const invalidPassword = passwordError(password);
+
+        if (invalidPassword) {
+            return res.status(400).json({
+                error: invalidPassword
             });
         }
 
@@ -46,7 +55,7 @@ const loginUser = async (req, res) => {
 
         const { email, password } = req.body;
 
-        if (!email || !password) {
+        if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
             return res.status(400).json({
                 error: 'Email and password are required'
             });

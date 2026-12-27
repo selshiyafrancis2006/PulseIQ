@@ -1,3 +1,4 @@
+const { isEmailConfigured } = require('../services/notification.service');
 const { retentionDays: logRetentionDays } = require('../services/logRetention.service');
 const metrics = require('../services/metricRollup.service');
 const monitors = require('../services/monitorRollup.service');
@@ -19,6 +20,7 @@ const getConfiguration = (req, res) => {
             { label: 'Anomalies', days: metrics.ANOMALY_RETENTION_DAYS },
             { label: 'API test runs', days: RUN_RETENTION_DAYS }
         ],
+        email_enabled: isEmailConfigured(),
         prometheus_enabled: Boolean(process.env.PROMETHEUS_METRICS_TOKEN)
     });
 };

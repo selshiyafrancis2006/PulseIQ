@@ -2,24 +2,31 @@ const rateLimit = require('express-rate-limit');
 
 const configured = Number(process.env.CHANNEL_TESTS_PER_10_MINUTES);
 
-// A test sends a real message to an address the user typed in, so it is
-// limited per signed-in user across all of their channels. Deleting and
-// recreating a channel does not reset it.
+// Tests and verification codes send real messages to addresses the user typed
+// in, so they share one limit per signed-in user. Deleting and recreating a
+// channel does not reset it.
 function createChannelTestLimiter(
-    limit = Number.isInteger(configured) && configured > 0 ? configured : 10
+    limit = Number.isInteger(configured) && configured > 0 ? configured : 10,
+    options = {}
 ) {
     return rateLimit({
+        ...options,
         windowMs: 10 * 60 * 1000,
         limit,
         standardHeaders: 'draft-8',
         legacyHeaders: false,
         keyGenerator: (req) => `channel-test:${req.user?.id ?? 'anonymous'}`,
         validate: { keyGeneratorIpFallback: false },
-        message: { ok: false, message: 'Too many test notifications. Please wait a few minutes.' }
+        message: { ok: false, message: 'Too many test or verification messages. Please wait a few minutes.' }
     });
 }
 
+const channelTestLimiter = createChannelTestLimiter();
+
 module.exports = {
     createChannelTestLimiter,
-    channelTestLimiter: createChannelTestLimiter()
+    channelTestLimiter,
+    // For requests that only sometimes send mail. Shares the same count.
+    limitWhen: (sends) => (req, res, next) =>
+        sends(req) ? channelTestLimiter(req, res, next) : next()
 };

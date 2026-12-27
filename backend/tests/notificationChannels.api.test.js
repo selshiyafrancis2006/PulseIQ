@@ -8,6 +8,17 @@ jest.mock('../src/services/notification.service', () => ({
     sendToChannel: jest.fn().mockResolvedValue(undefined)
 }));
 
+jest.mock('nodemailer', () => ({
+    createTransport: jest.fn(() => ({
+        sendMail: jest.fn().mockResolvedValue({}),
+        close: jest.fn()
+    }))
+}));
+
+// Email channels can only be added when the server can send mail.
+process.env.SMTP_HOST = 'smtp.test.invalid';
+process.env.SMTP_FROM = 'pulseiq@test.invalid';
+
 const {
     app,
     pool,
@@ -285,7 +296,7 @@ describe('notification channel API', () => {
             const response = await request(app)
                 .patch(`${baseUrl}/${channelId}`)
                 .set(authHeader(token))
-                .send({ url: 'https://attacker.example' });
+                .send({ type: 'slack' });
 
             expect(response.status).toBe(400);
         });
@@ -390,8 +401,12 @@ describe('notification channel API', () => {
 
     describe('additional validation and error handling', () => {
         test('returns 500 when listing channels fails at the database', async () => {
-            const querySpy = jest.spyOn(pool, 'query')
-                .mockRejectedValueOnce(new Error('Database unavailable'));
+            // Only the listing fails; the session check still reaches the database.
+            const query = pool.query.bind(pool);
+            const querySpy = jest.spyOn(pool, 'query').mockImplementation((...args) =>
+                String(args[0]).includes('notification_channels')
+                    ? Promise.reject(new Error('Database unavailable'))
+                    : query(...args));
             const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
             try {

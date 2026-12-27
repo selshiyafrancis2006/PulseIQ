@@ -2,6 +2,7 @@ const db = require('../config/db');
 const { checkHttp } = require('./httpCheck.service');
 const nodemailer = require('nodemailer');
 const { decryptUrl } = require('./notificationChannelCrypto.service');
+const { recordDelivery } = require('./channelDelivery.service');
 
 const SEND_TIMEOUT_MS = 5000;
 
@@ -516,6 +517,38 @@ async function sendEmail(channel, event) {
     }
 }
 
+function isEmailConfigured() {
+    try {
+        createSmtpTransporter().close();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function sendVerificationEmail(to, { code, accountEmail, minutes }) {
+    const transporter = createSmtpTransporter();
+
+    try {
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM,
+            to,
+            subject: '[PulseIQ] Confirm this address for alerts',
+            text: [
+                `The PulseIQ account ${accountEmail} wants to send alerts to this address.`,
+                '',
+                `Verification code: ${code}`,
+                `It expires in ${minutes} minutes.`,
+                '',
+                'If you want the alerts, enter the code in PulseIQ or give it to the account owner.',
+                'If not, ignore this message and nothing more will be sent.'
+            ].join('\n')
+        });
+    } finally {
+        transporter.close();
+    }
+}
+
 // Sends through checkHttp so webhook destinations get the same
 // protection as monitor URLs: public-IP-only, DNS pinning,
 // validated redirects and response-size limits.
@@ -659,6 +692,7 @@ async function notifyUser(
              FROM notification_channels
              WHERE user_id = $1
                AND is_active = true
+               AND (type <> 'email' OR email_verified_at IS NOT NULL)
                AND (
                    NOT $4::BOOLEAN
                    OR $3::INTEGER[] IS NULL
@@ -721,6 +755,12 @@ async function notifyUser(
         })
     );
 
+    await Promise.all(settled.map((outcome, index) => recordDelivery(
+        channels[index].id,
+        outcome.status === 'fulfilled',
+        outcome.reason?.message
+    )));
+
     return settled.map((outcome, index) => {
         const channel = channels[index];
 
@@ -749,6 +789,8 @@ module.exports = {
     buildSlackPayload,
     buildWebhookPayload,
     buildEmailMessage,
-    createSmtpTransporter
+    createSmtpTransporter,
+    isEmailConfigured,
+    sendVerificationEmail
 };
 

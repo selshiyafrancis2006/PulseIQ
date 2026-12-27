@@ -32,17 +32,17 @@ describe('Authentication API', () => {
         );
     });
 
-    test('registration rejects passwords shorter than six characters', async () => {
+    test('registration rejects passwords shorter than eight characters', async () => {
         const res = await request(app)
             .post('/api/auth/register')
             .send({
                 email: 'short-password@test.dev',
-                password: '12345'
+                password: '1234567'
             });
 
         expect(res.status).toBe(400);
         expect(res.body.error).toBe(
-            'Password must be at least 6 characters'
+            'Password must be at least 8 characters'
         );
     });
 

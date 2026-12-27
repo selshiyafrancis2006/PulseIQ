@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import SettingsBlock from "./SettingsBlock";
+import { ChangePasswordForm, DeleteAccountForm } from "./PasswordForms";
 
 // Display only. The server verifies the token on every request.
 function signedInEmail() {
@@ -37,6 +38,11 @@ export default function AccountSection() {
         >
           Sign out
         </button>
+      </div>
+
+      <div className="mt-6 space-y-6 border-t border-[#2a2a2a] pt-6">
+        <ChangePasswordForm />
+        <DeleteAccountForm />
       </div>
     </SettingsBlock>
   );

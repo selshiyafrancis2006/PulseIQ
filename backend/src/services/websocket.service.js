@@ -96,7 +96,16 @@ function notifyLogs(userId) {
     }, LOG_NOTICE_MS).unref?.();
 }
 
+// Drops a user's open sockets. Clients reconnect, and only a current token is
+// accepted again.
+function closeUserSockets(userId) {
+    wss?.clients.forEach((client) => {
+        if (client.userId === userId) client.terminate();
+    });
+}
+
 module.exports = {
+    closeUserSockets,
     notifyLogs,
     setWSS,
     broadcastMetrics,

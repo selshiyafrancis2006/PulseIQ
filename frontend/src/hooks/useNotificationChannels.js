@@ -50,6 +50,24 @@ export default function useNotificationChannels() {
     return data;
   };
 
+  const replace = (data) =>
+    setChannels((prev) => prev.map((c) => (c.id === data.id ? data : c)));
+
+  const updateChannel = async (id, changes) => {
+    const { data } = await api.patch(`/notification-channels/${id}`, changes);
+    replace(data);
+    return data;
+  };
+
+  const verifyChannel = async (id, code) => {
+    const { data } = await api.post(`/notification-channels/${id}/verify`, { code });
+    replace(data);
+  };
+
+  const resendCode = async (id) => {
+    await api.post(`/notification-channels/${id}/send-verification`);
+  };
+
   const deleteChannel = async (id) => {
     await api.delete(`/notification-channels/${id}`);
     setChannels((prev) => prev.filter((c) => c.id !== id));
@@ -60,8 +78,10 @@ export default function useNotificationChannels() {
   const testChannel = async (id) => {
     try {
       await api.post(`/notification-channels/${id}/test`);
+      await fetchChannels();
       return { ok: true, message: "Test notification sent" };
     } catch (err) {
+      await fetchChannels();
       return {
         ok: false,
         message: getErrorMessage(err, "Test failed"),
@@ -77,5 +97,8 @@ export default function useNotificationChannels() {
     setChannelActive,
     deleteChannel,
     testChannel,
+    updateChannel,
+    verifyChannel,
+    resendCode,
   };
 }

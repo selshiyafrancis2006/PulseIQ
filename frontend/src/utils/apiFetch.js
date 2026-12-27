@@ -15,7 +15,8 @@ export async function apiFetch(url, options = {}) {
 
   const res = await fetch(url, { ...options, headers });
 
-  if (res.status === 401) {
+  // Ignore a late reply to a request made before the password was changed.
+  if (res.status === 401 && localStorage.getItem('token') === token) {
     localStorage.removeItem('token');
 
     // Avoid redirect loop if we're already on the login page

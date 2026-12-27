@@ -112,6 +112,9 @@ export default function Login() {
             className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-emerald-400 transition-colors"
             onKeyDown={e => e.key === 'Enter' && handleSubmit()}
           />
+          {!isLogin && (
+            <p className="mt-2 text-xs text-gray-500">At least 8 characters.</p>
+          )}
         </div>
 
         {/* Submit */}

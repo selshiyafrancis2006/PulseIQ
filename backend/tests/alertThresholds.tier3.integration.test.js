@@ -273,13 +273,13 @@ describe('20. threshold preview', () => {
 
 describe('21. per-rule channels and re-notify interval', () => {
     async function channel(user, name) {
-        const response = await request(app)
-            .post('/api/notification-channels')
-            .set(authHeader(user.token))
-            .send({ type: 'email', name, email: `${name}@example.com` });
+        const result = await pool.query(
+            `INSERT INTO notification_channels (user_id, type, name, email, email_verified_at)
+             VALUES ($1, 'email', $2, $3, NOW()) RETURNING id`,
+            [user.id, name, `${name}@example.com`]
+        );
 
-        expect(response.status).toBe(201);
-        return response.body.id;
+        return result.rows[0].id;
     }
 
     test('a rule routed to selected channels only notifies those', async () => {

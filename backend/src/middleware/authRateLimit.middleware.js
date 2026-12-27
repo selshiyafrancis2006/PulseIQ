@@ -71,7 +71,21 @@ function createRegisterLimiter({ limit = fromEnv('REGISTRATIONS_PER_HOUR', 10) }
     });
 }
 
+// Password checks by someone already signed in. Successful ones do not count.
+function createPasswordCheckLimiter({ limit = 10 } = {}) {
+    return limiter({
+        identifier: 'password-check',
+        windowMs: 15 * MINUTE,
+        limit,
+        skipSuccessfulRequests: true,
+        keyGenerator: (req) => `password:${req.user?.id ?? 'anonymous'}`,
+        validate: { keyGeneratorIpFallback: false },
+        error: 'Too many attempts. Please wait 15 minutes and try again.'
+    });
+}
+
 module.exports = {
+    createPasswordCheckLimiter,
     createLoginLimiters,
     createRegisterLimiter,
     loginLimiters: createLoginLimiters(),

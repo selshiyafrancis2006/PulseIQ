@@ -37,6 +37,8 @@ const statusPageRoutes = require('./routes/statusPage.routes');
 const apiTestRoutes = require('./routes/apiTest.routes');
 const prometheusRoutes = require('./routes/prometheus.routes');
 const configurationRoutes = require('./routes/configuration.routes');
+const accountRoutes = require('./routes/account.routes');
+const { isSessionCurrent } = require('./services/session.service');
 
 const app = express();
 // Behind a TLS-terminating reverse proxy, set TRUST_PROXY=1 so req.ip and
@@ -67,6 +69,7 @@ app.use('/api/heartbeat', heartbeatRoutes);
 
 // Protected â€” requires a valid JWT
 app.use('/api/configuration', authenticate, configurationRoutes);
+app.use('/api/account', authenticate, accountRoutes);
 app.use('/api/status-pages', authenticate, statusPageRoutes);
 app.use('/api/api-tests', authenticate, apiTestRoutes);
 app.use('/api/monitors', authenticate, monitorRoutes);
@@ -109,9 +112,21 @@ wss.on('connection', async (ws, req) => {
         return;
     }
 
+    try {
+        if (!(await isSessionCurrent(decoded))) {
+            ws.close(4401, 'Invalid or expired token');
+            return;
+        }
+    } catch (err) {
+        console.error('WebSocket session check failed:', err.message);
+        ws.close(1011, 'Internal error');
+        return;
+    }
+
+    ws.userId = decoded.id;
+
     // Log notices are per user, not per host.
     if (searchParams.get('channel') === 'logs') {
-        ws.userId = decoded.id;
         ws.channel = 'logs';
         return;
     }

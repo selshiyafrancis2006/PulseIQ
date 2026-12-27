@@ -27,6 +27,12 @@ module.exports = async function globalSetup() {
     try {
         await client.connect();
 
+        // Account sessions and channel verification.
+        await client.query(require('fs').readFileSync(
+            path.resolve(__dirname, '../../migrations/20261228_configuration_tier2.sql'),
+            'utf8'
+        ));
+
         // Log search indexes and alert rules.
         await client.query(require('fs').readFileSync(
             path.resolve(__dirname, '../../migrations/20261227_logs_search_alerts.sql'),
