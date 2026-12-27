@@ -5,6 +5,10 @@
 - PulseIQ's own API requests (secrets redacted, routine polling skipped).
 - The agent tailing files (`LOG_FILES=api=/var/log/myapp/api.log`), one event per
   line. It survives rotation and restarts and retries while the backend is down.
+  With Docker Compose, put `LOG_DIR` (the folder on your machine) and `LOG_FILES`
+  (paths under `/var/log/app`) in the `.env` next to `docker-compose.yml`, then
+  run `docker compose up -d --build agent`.
+- A failed login with an existing email appears in that account's logs.
 - The Node logger in `agent/pulseiq-logger.js` (copy it with `log-redaction.js`).
 - `POST /api/agent/logs` with a host key in `x-api-key`: up to 500 events and
   1 MB per request, 60 requests a minute per host.

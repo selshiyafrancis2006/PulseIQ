@@ -87,7 +87,11 @@ const login = async (email, password) => {
         await bcrypt.compare(password, user.password);
 
     if (!valid) {
-        throw new Error('INVALID_CREDENTIALS');
+        const error = new Error('INVALID_CREDENTIALS');
+
+        // Lets the request log attach the failure to this account.
+        error.userId = user.id;
+        throw error;
     }
 
     const token = jwt.sign(

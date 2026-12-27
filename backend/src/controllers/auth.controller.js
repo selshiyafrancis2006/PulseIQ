@@ -60,6 +60,9 @@ const loginUser = async (req, res) => {
 
         console.error('Login error:', err);
 
+        // Not req.user: nobody is signed in. Only the request log reads this.
+        if (err.userId) req.logUserId = err.userId;
+
         if (err.message === 'INVALID_CREDENTIALS') {
             return res.status(401).json({
                 error: 'Invalid email or password'

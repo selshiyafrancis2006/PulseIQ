@@ -32,6 +32,8 @@ async function loggerMiddleware(req, res, next) {
         return;
       }
 
+      // logUserId is the account a failed login was aimed at.
+      const userId = req.user?.id ?? req.logUserId ?? null;
       const url = cleanUrl(req.originalUrl);
       const method = truncate(req.method, 10);
 
@@ -74,11 +76,11 @@ async function loggerMiddleware(req, res, next) {
 
           `${method} ${url} responded with ${res.statusCode}`,
 
-          req.user?.id ?? null, // null for pre-auth requests (login, register, agent ingestion)
+          userId, // null for other pre-auth requests (register, unknown email)
         ]
       );
 
-      if (req.user?.id) notifyLogs(req.user.id);
+      if (userId) notifyLogs(userId);
     } catch (err) {
       console.error(
         "Logger Middleware:",

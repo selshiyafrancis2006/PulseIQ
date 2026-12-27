@@ -31,6 +31,17 @@ services:
     environment:
       BACKEND_URL: http://backend:5000/api/agent/metrics
       INTERVAL_MS: 5000
+      # Log tailing is off while LOG_FILES is empty. Set LOG_FILES and LOG_DIR in
+      # the .env next to this file (not agent/.env), for example
+      #   LOG_DIR=/var/log/myapp
+      #   LOG_FILES=api=/var/log/app/api.log
+      LOG_FILES: ${LOG_FILES:-}
+      LOG_POSITIONS_FILE: /data/log-positions.json
+
+    volumes:
+      # The folder, not single files, so that rotation is seen.
+      - ${LOG_DIR:-./logs}:/var/log/app:ro
+      - agentdata:/data
 
     depends_on:
       - backend
@@ -38,6 +49,7 @@ services:
 
 volumes:
   pgdata:
+  agentdata:
 
 networks:
   default:

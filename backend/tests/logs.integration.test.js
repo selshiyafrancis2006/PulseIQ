@@ -157,6 +157,33 @@ describe('logs', () => {
         await expect(cleanupLogs({ days: 1.5 }))
             .rejects.toThrow('days must be a non-negative integer');
     });
+
+    test('shows a failed login in the account that was targeted, and nowhere else', async () => {
+        const other = await createUser();
+        const previous = process.env.NODE_ENV;
+        const attempt = (email) =>
+            request(app).post('/api/auth/login').send({ email, password: 'wrong-password' });
+
+        // The request logger is off under NODE_ENV=test.
+        process.env.NODE_ENV = 'development';
+
+        try {
+            expect((await attempt(user.email)).status).toBe(401);
+            expect((await attempt('nobody@test.dev')).status).toBe(401);
+        } finally {
+            process.env.NODE_ENV = previous;
+        }
+
+        // The log is written after the response has gone out.
+        const failed = () => pool.query('SELECT user_id FROM logs WHERE status_code = 401');
+        for (let i = 0; i < 50 && (await failed()).rows.length < 2; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+
+        expect((await failed()).rows.map((row) => row.user_id).sort()).toEqual([user.id, null].sort());
+        expect((await get('?search=login')).body.logs).toHaveLength(1);
+        expect((await get('?search=login', other)).body.logs).toHaveLength(0);
+    });
 });
 
 describe('log sanitizing', () => {

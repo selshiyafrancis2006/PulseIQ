@@ -11,6 +11,15 @@ const SECRET_NAME =
     /passw|pwd|secret|token|api[-_.]?key|access[-_.]?key|private[-_.]?key|credential|cookie|authorization|signature/i;
 
 const CREDENTIALS = /(?<![\w-])(bearer|basic)\s+[\w.~+/=-]{8,}/gi;
+// "Authorization: <scheme> <credential>". PAIR alone would hide only the scheme.
+const AUTH_SCHEMES = 'bearer|basic|token|api[-_]?key|key|sso-key|oauth|jwt|bot|splunk|digest';
+const AUTH_HEADER = new RegExp(
+    `(?<![\\w.-])([\\w.-]*?authorization["']?[ \\t]*[=:][ \\t]*["']?)` +
+    // Digest spreads its secret over several parameters, so the line goes.
+    `(?:(digest)[ \\t]+[^\\r\\n]+|(${AUTH_SCHEMES})[ \\t]+(?:="[^"\\r\\n]*"|[^\\s,;&}"'])+)`,
+    'gi'
+);
+const SCHEME_ONLY = new RegExp(`^(?:${AUTH_SCHEMES})$`, 'i');
 const URL_USERINFO = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'@]+@/gi;
 const KNOWN_TOKENS =
     /(?<![\w-])(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|eyJ[\w-]{8,}\.[\w-]+\.[\w-]+)/g;
@@ -24,11 +33,16 @@ const PAIR = new RegExp(
 
 function redactText(text) {
     return text
+        .replace(AUTH_HEADER, (match, prefix, digest, scheme) => `${prefix}${digest || scheme} ${REDACTED}`)
         .replace(CREDENTIALS, `$1 ${REDACTED}`)
         .replace(URL_USERINFO, `$1${REDACTED}@`)
         .replace(KNOWN_TOKENS, REDACTED)
-        .replace(PAIR, (match, name, separator, value) => {
+        .replace(PAIR, (match, name, separator, value, offset, input) => {
+            // The scheme stays readable when its credential is already hidden.
             if (/^(bearer|basic)$/i.test(value)) return match;
+            if (SCHEME_ONLY.test(value) && input.startsWith(` ${REDACTED}`, offset + match.length)) {
+                return match;
+            }
 
             const quote = value[0] === '"' || value[0] === "'" ? value[0] : '';
 
