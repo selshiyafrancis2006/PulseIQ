@@ -3,14 +3,24 @@ import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import StatusPageIncidents from '../components/StatusPageIncidents';
+import StatusPageServices from '../components/StatusPageServices';
 
 const inputClass =
   'mt-2 w-full rounded-lg border border-[#303030] bg-[#111] px-4 py-3 text-sm text-white outline-none focus:border-emerald-500';
 
+const toServices = (list = []) =>
+  list.map((service) => ({
+    id: Number(service.id),
+    display_name: service.display_name || '',
+    group_name: service.group_name || '',
+  }));
+
 export default function StatusPageSettings() {
   const [page, setPage] = useState(null);
   const [monitors, setMonitors] = useState([]);
-  const [selectedIds, setSelectedIds] = useState([]);
+  // Services on the page, in display order.
+  const [selected, setSelected] = useState([]);
+  const [slug, setSlug] = useState('');
   // What is saved, as opposed to what is ticked: incidents can only use these.
   const [savedIds, setSavedIds] = useState([]);
   const [title, setTitle] = useState('System Status');
@@ -46,7 +56,8 @@ export default function StatusPageSettings() {
       setTitle(pageData.page?.title || 'System Status');
       setDescription(pageData.page?.description || '');
       setIsPublic(Boolean(pageData.page?.is_public));
-      setSelectedIds((pageData.monitor_ids || []).map(Number));
+      setSelected(toServices(pageData.monitors));
+      setSlug(pageData.page?.slug || '');
       setSavedIds((pageData.monitor_ids || []).map(Number));
       setMonitors(Array.isArray(monitorData) ? monitorData : []);
     } catch (err) {
@@ -60,16 +71,13 @@ export default function StatusPageSettings() {
     void loadData();
   }, [loadData]);
 
-  const toggleMonitor = (id) => {
-    setSelectedIds((current) =>
-      current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id]
-    );
-  };
-
   const save = async (event) => {
     event.preventDefault();
+    const address = slug.trim().toLowerCase();
+    if (page?.slug && address && address !== page.slug &&
+        !window.confirm('Change the page address? Links to the old address will stop working.')) {
+      return;
+    }
     setSaving(true);
     setError('');
     setNotice('');
@@ -82,7 +90,8 @@ export default function StatusPageSettings() {
           title: title.trim(),
           description: description.trim(),
           is_public: isPublic,
-          monitor_ids: selectedIds,
+          slug: address,
+          monitors: selected,
         }),
       });
 
@@ -93,7 +102,8 @@ export default function StatusPageSettings() {
       }
 
       setPage(data.page || null);
-      setSelectedIds((data.monitor_ids || []).map(Number));
+      setSelected(toServices(data.monitors));
+      setSlug(data.page?.slug || '');
       setSavedIds((data.monitor_ids || []).map(Number));
       setNotice('Status page settings saved.');
     } catch (err) {
@@ -173,6 +183,24 @@ export default function StatusPageSettings() {
             </span>
           </label>
 
+          <label className="block text-sm text-gray-300">
+            Page address
+            <span className="flex items-center gap-2">
+              <span className="mt-2 text-gray-500">/status/</span>
+              <input
+                className={inputClass}
+                value={slug}
+                onChange={(event) => setSlug(event.target.value.toLowerCase())}
+                maxLength={64}
+                placeholder="acme"
+                aria-label="Page address"
+              />
+            </span>
+            <span className="mt-1 block text-xs text-gray-500">
+              3-50 lowercase letters, numbers or hyphens. Leave empty to keep the current or generated address.
+            </span>
+          </label>
+
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#303030] p-4">
             <input
               type="checkbox"
@@ -194,45 +222,13 @@ export default function StatusPageSettings() {
             <div>
               <h2 className="text-lg font-medium text-white">Monitors to display</h2>
               <p className="mt-1 text-sm text-gray-400">
-                Choose the monitors visitors should see.
+                Choose what visitors see, the public name of each service, and the order.
               </p>
             </div>
-            <span className="text-sm text-gray-400">{selectedIds.length} selected</span>
+            <span className="text-sm text-gray-400">{selected.length} selected</span>
           </div>
 
-          {monitors.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[#333] p-5 text-sm text-gray-400">
-              You have no monitors yet. Create one in{' '}
-              <Link to="/uptime" className="text-emerald-400 hover:underline">
-                Uptime Monitoring
-              </Link>.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#292929]">
-              {monitors.map((monitor) => (
-                <label key={monitor.id} className="flex cursor-pointer items-center gap-3 py-4">
-                  <input
-                    type="checkbox"
-                    className="accent-emerald-500"
-                    checked={selectedIds.includes(Number(monitor.id))}
-                    onChange={() => toggleMonitor(Number(monitor.id))}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-white">{monitor.name}</span>
-                    <span className="mt-1 block truncate text-xs text-gray-500">{monitor.url}</span>
-                  </span>
-                  <span className={`text-xs ${
-                    monitor.is_active === false ? 'text-gray-500' :
-                    String(monitor.status || '').toUpperCase() === 'UP' ? 'text-emerald-400' :
-                    String(monitor.status || '').toUpperCase() === 'DOWN' ? 'text-red-400' :
-                    'text-amber-400'
-                  }`}>
-                    {monitor.is_active === false ? 'Paused' : monitor.status || 'Unknown'}
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
+          <StatusPageServices monitors={monitors} selected={selected} onChange={setSelected} />
         </section>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -255,7 +251,18 @@ export default function StatusPageSettings() {
             </button>
           )}
 
-          {page?.slug && isPublic && (
+          {page?.slug && (
+            <a
+              href="/status-page/preview"
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm text-sky-400 hover:underline"
+            >
+              Preview saved page
+            </a>
+          )}
+
+          {page?.slug && page.is_public && (
             <a
               href={publicUrl}
               target="_blank"

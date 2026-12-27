@@ -1273,7 +1273,14 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20261226_logs_ingestion.sql'),
             'utf8'
-        ));} catch (error) {
+        ));
+
+        // Status page public names, groups and ordering.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261230_status_page_tier2.sql'),
+            'utf8'
+        ));
+    } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;
     } finally {

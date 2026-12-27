@@ -1296,6 +1296,12 @@ CREATE TABLE IF NOT EXISTS status_page_monitors (
 CREATE INDEX IF NOT EXISTS idx_status_page_monitors_monitor
     ON status_page_monitors (monitor_id);
 
+-- Public names, groups and ordering (20261230_status_page_tier2.sql).
+ALTER TABLE status_page_monitors
+    ADD COLUMN IF NOT EXISTS display_name VARCHAR(80),
+    ADD COLUMN IF NOT EXISTS group_name VARCHAR(60),
+    ADD COLUMN IF NOT EXISTS position INTEGER NOT NULL DEFAULT 0;
+
 
 
 -- ===== Status page incidents =====

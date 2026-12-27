@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../utils/apiFetch';
+import IncidentCard from '../components/PublicIncidentCard';
+import UptimeBars from '../components/UptimeBars';
 
 function formatDate(value) {
   if (!value) return 'No check recorded yet';
@@ -67,51 +70,30 @@ const EMPTY = {
   error: '',
 };
 
-function IncidentCard({ incident }) {
-  return (
-    <article className="space-y-4 rounded-xl border border-[#292929] bg-[#141414] p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-semibold text-white">{incident.title}</h3>
-          <p className="mt-1 text-xs capitalize text-gray-400">{incident.impact} impact</p>
-        </div>
-        <span className={`rounded-full border px-3 py-1 text-xs capitalize ${
-          incident.status === 'resolved'
-            ? 'border-emerald-900 bg-emerald-950/30 text-emerald-300'
-            : 'border-amber-900 bg-amber-950/30 text-amber-300'
-        }`}>
-          {incident.status}
-        </span>
-      </div>
-
-      {incident.affected_monitors?.length > 0 && (
-        <p className="text-xs text-gray-400">
-          Affected services: {incident.affected_monitors.map((monitor) => monitor.name).join(', ')}
-        </p>
-      )}
-
-      <div className="space-y-4 border-l border-[#383838] pl-4">
-        {(incident.updates || []).map((update) => (
-          <div key={update.id}>
-            <p className="text-xs font-medium capitalize text-emerald-400">{update.status}</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-gray-300">{update.message}</p>
-            <p className="mt-1 text-xs text-gray-500">{formatDate(update.created_at)}</p>
-          </div>
-        ))}
-      </div>
-    </article>
-  );
+// Groups in the order their first service appears.
+function groupServices(monitors) {
+  const groups = new Map();
+  monitors.forEach((monitor) => {
+    const group = monitor.group || '';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(monitor);
+  });
+  return [...groups];
 }
 
-export default function PublicStatusPage() {
-  const { slug } = useParams();
+// With `preview`, shows the signed-in owner's saved page, published or not.
+export default function PublicStatusPage({ preview = false }) {
+  const params = useParams();
+  const slug = preview ? 'preview' : params.slug;
   const [state, setState] = useState(EMPTY);
 
   useEffect(() => {
     let active = true;
     let timer;
     let controller;
-    const base = `${API_BASE_URL}/api/public/status/${encodeURIComponent(slug)}`;
+    const base = preview
+      ? `${API_BASE_URL}/api/status-pages/preview`
+      : `${API_BASE_URL}/api/public/status/${encodeURIComponent(slug)}`;
 
     // Applies a change on top of what is already shown for this address.
     const apply = (change) => {
@@ -124,7 +106,8 @@ export default function PublicStatusPage() {
     };
 
     const getJson = async (url) => {
-      const response = await fetch(url, { signal: controller.signal });
+      const request = preview ? apiFetch : fetch;
+      const response = await request(url, { signal: controller.signal });
       const body = await response.json().catch(() => null);
       return { response, body };
     };
@@ -147,7 +130,8 @@ export default function PublicStatusPage() {
 
         apply({ data: page.body, error: '' });
 
-        const history = await getJson(`${base}/incidents`);
+        // The preview reply already includes the incidents.
+        const history = preview ? page : await getJson(`${base}/incidents`);
         if (!history.response.ok || !Array.isArray(history.body?.incidents)) {
           throw new Error('Unable to load incidents.');
         }
@@ -177,7 +161,7 @@ export default function PublicStatusPage() {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [slug]);
+  }, [slug, preview]);
 
   const { data, incidents, historyDays, updatedAt, stale, error } =
     state.slug === slug ? state : EMPTY;
@@ -199,6 +183,14 @@ export default function PublicStatusPage() {
           </Link>
           <span className="text-xs uppercase tracking-widest text-gray-500">System status</span>
         </div>
+
+        {preview && (
+          <p className="mb-4 rounded-lg border border-sky-900 bg-sky-950/30 p-4 text-sm text-sky-300">
+            Private preview of your saved settings. Only you can see this.{' '}
+            {data && !data.is_public && 'The page is not published yet.'}{' '}
+            <Link to="/status-page" className="underline">Back to settings</Link>
+          </p>
+        )}
 
         {loading ? (
           <div className="rounded-xl border border-[#292929] bg-[#141414] p-8 text-sm text-gray-400">
@@ -268,12 +260,17 @@ export default function PublicStatusPage() {
               </div>
 
               {data.monitors?.length ? (
-                <div className="overflow-hidden rounded-xl border border-[#292929] bg-[#141414]">
-                  {data.monitors.map((monitor) => (
+                <div className="space-y-5">
+                  {groupServices(data.monitors).map(([group, services]) => (
+                    <div key={group}>
+                      {group && <h3 className="mb-2 text-sm font-semibold text-gray-300">{group}</h3>}
+                      <div className="overflow-hidden rounded-xl border border-[#292929] bg-[#141414]">
+                        {services.map((monitor) => (
                     <article
                       key={monitor.id}
-                      className="flex flex-col gap-3 border-b border-[#292929] p-5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
+                      className="border-b border-[#292929] p-5 last:border-b-0"
                     >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
                         <h3 className="truncate font-medium text-white">{monitor.name}</h3>
                         <p className="mt-1 text-xs text-gray-500">
@@ -290,7 +287,12 @@ export default function PublicStatusPage() {
                           {statusLabel(monitor.status)}
                         </span>
                       </div>
+                      </div>
+                      {monitor.uptime && <UptimeBars name={monitor.name} uptime={monitor.uptime} />}
                     </article>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               ) : (
@@ -312,6 +314,11 @@ export default function PublicStatusPage() {
                     ? 'Incidents could not be loaded.'
                     : `No resolved incidents${historyDays ? ` in the past ${historyDays} days` : ''}.`}
                 </p>
+              )}
+              {!preview && (
+                <Link to={`/status/${encodeURIComponent(slug)}/history`} className="inline-block text-sm text-emerald-400 hover:underline">
+                  View incident history
+                </Link>
               )}
             </section>
           </>

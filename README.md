@@ -387,6 +387,18 @@ psql -d <database> -f backend/migrations/20261213_api_test_secrets_and_history.s
 psql -d <database> -f backend/migrations/20261214_api_test_scheduling.sql
 ```
 
+## Public status page
+
+Set it up on the **Status page** screen: public names, groups and order for
+services, a custom address (`/status/your-name`), a private preview, incidents
+and 90-day uptime (UTC days, maintenance excluded).
+
+For an existing database, run this before starting the new backend:
+
+```bash
+psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261230_status_page_tier2.sql
+```
+
 ## Roadmap
 
 - [x] System metrics collection

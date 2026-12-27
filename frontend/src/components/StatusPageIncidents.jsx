@@ -18,6 +18,8 @@ export default function StatusPageIncidents({ monitors = [] }) {
   const [updateStatuses, setUpdateStatuses] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // The incident or update being edited, with its unsaved values.
+  const [editing, setEditing] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -136,6 +138,71 @@ export default function StatusPageIncidents({ monitors = [] }) {
     }
   };
 
+  // Sends an edit or delete, then reloads. Resolves to true when it worked.
+  const change = async (path, method, body, done) => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+
+    try {
+      const response = await apiFetch(`${API_BASE_URL}/api/status-pages/incidents/${path}`, {
+        method,
+        ...(body && {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not save the change.');
+      }
+      await loadIncidents();
+      setNotice(done);
+      return true;
+    } catch (err) {
+      setError(err.message || 'Could not save the change.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startEdit = (incident) => setEditing({
+    key: `incident-${incident.id}`,
+    title: incident.title,
+    impact: incident.impact,
+    monitorIds: (incident.affected_monitors || []).map((monitor) => Number(monitor.id)),
+  });
+
+  const saveIncident = async (incidentId) => {
+    const saved = await change(incidentId, 'PATCH', {
+      title: editing.title.trim(),
+      impact: editing.impact,
+      monitor_ids: editing.monitorIds.filter((id) =>
+        monitors.some((monitor) => Number(monitor.id) === id)
+      ),
+    }, 'Incident saved.');
+    if (saved) setEditing(null);
+  };
+
+  const saveUpdate = async (incidentId, updateId) => {
+    const saved = await change(`${incidentId}/updates/${updateId}`, 'PATCH',
+      { message: editing.message.trim() }, 'Update saved.');
+    if (saved) setEditing(null);
+  };
+
+  const removeIncident = (incident) => {
+    if (!window.confirm(`Delete the incident "${incident.title}" and all its updates? This cannot be undone.`)) return;
+    void change(incident.id, 'DELETE', null, 'Incident deleted.');
+  };
+
+  const removeUpdate = (incident, update) => {
+    if (!window.confirm('Delete this update? The incident will take the status of the latest remaining update. This cannot be undone.')) return;
+    void change(`${incident.id}/updates/${update.id}`, 'DELETE', null, 'Update deleted.');
+  };
+
+  const linkClass = 'text-xs text-gray-400 underline hover:text-white disabled:opacity-50';
+
   const impactClass = {
     minor: 'text-blue-300',
     major: 'text-amber-300',
@@ -248,10 +315,59 @@ export default function StatusPageIncidents({ monitors = [] }) {
                   {incident.impact} impact
                 </p>
               </div>
+              <div className="flex items-center gap-3">
               <span className="rounded-md border border-[#383838] px-2 py-1 text-xs capitalize text-gray-300">
                 {incident.status.replaceAll('_', ' ')}
               </span>
+                <button type="button" className={linkClass} disabled={saving}
+                  aria-label={`Edit incident ${incident.title}`} onClick={() => startEdit(incident)}>
+                  Edit
+                </button>
+                <button type="button" className={linkClass} disabled={saving}
+                  aria-label={`Delete incident ${incident.title}`} onClick={() => removeIncident(incident)}>
+                  Delete
+                </button>
+              </div>
             </div>
+
+            {editing?.key === `incident-${incident.id}` && (
+              <div className="space-y-3 rounded-lg border border-[#383838] p-4">
+                <label className="block text-sm text-gray-300">
+                  Title
+                  <input className={inputClass} value={editing.title} maxLength={160}
+                    onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
+                </label>
+                <label className="block text-sm text-gray-300">
+                  Impact
+                  <select className={inputClass} value={editing.impact}
+                    onChange={(event) => setEditing({ ...editing, impact: event.target.value })}>
+                    <option value="minor">Minor</option>
+                    <option value="major">Major</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {monitors.map((monitor) => (
+                    <label key={monitor.id} className="flex items-center gap-2 text-sm text-gray-300">
+                      <input type="checkbox" className="accent-emerald-500"
+                        checked={editing.monitorIds.includes(Number(monitor.id))}
+                        onChange={(event) => setEditing({
+                          ...editing,
+                          monitorIds: event.target.checked
+                            ? [...editing.monitorIds, Number(monitor.id)]
+                            : editing.monitorIds.filter((id) => id !== Number(monitor.id)),
+                        })} />
+                      <span className="truncate">{monitor.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex gap-3">
+                  <button type="button" className={linkClass} disabled={saving || !editing.title.trim()}
+                    onClick={() => saveIncident(incident.id)}>Save incident</button>
+                  <button type="button" className={linkClass} onClick={() => setEditing(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
 
             {Array.isArray(incident.affected_monitors) && incident.affected_monitors.length > 0 && (
               <p className="text-xs text-gray-400">
@@ -263,7 +379,34 @@ export default function StatusPageIncidents({ monitors = [] }) {
               {(incident.updates || []).map((update) => (
                 <div key={update.id}>
                   <p className="text-xs capitalize text-emerald-400">{update.status}</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-gray-300">{update.message}</p>
+                  {editing?.key === `update-${update.id}` ? (
+                    <div className="mt-1 space-y-2">
+                      <textarea className={inputClass + ' mt-0'} rows={3} maxLength={5000}
+                        aria-label="Update message" value={editing.message}
+                        onChange={(event) => setEditing({ ...editing, message: event.target.value })} />
+                      <div className="flex gap-3">
+                        <button type="button" className={linkClass} disabled={saving || !editing.message.trim()}
+                          onClick={() => saveUpdate(incident.id, update.id)}>Save update</button>
+                        <button type="button" className={linkClass} onClick={() => setEditing(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-gray-300">{update.message}</p>
+                      <div className="mt-1 flex gap-3">
+                        <button type="button" className={linkClass} disabled={saving}
+                          onClick={() => setEditing({ key: `update-${update.id}`, message: update.message })}>
+                          Edit update
+                        </button>
+                        {incident.updates.length > 1 && (
+                          <button type="button" className={linkClass} disabled={saving}
+                            onClick={() => removeUpdate(incident, update)}>
+                            Delete update
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                   <p className="mt-1 text-xs text-gray-500">
                     {formatDateTime(update.created_at)}
                   </p>
