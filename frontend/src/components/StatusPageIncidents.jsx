@@ -281,7 +281,7 @@ export default function StatusPageIncidents({ monitors = [] }) {
               </label>
             ))}
             {monitors.length === 0 && (
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-gray-400">
                 Add monitors to this page and save to link them.
               </p>
             )}
@@ -407,7 +407,7 @@ export default function StatusPageIncidents({ monitors = [] }) {
                       </div>
                     </>
                   )}
-                  <p className="mt-1 text-xs text-gray-500">
+                  <p className="mt-1 text-xs text-gray-400">
                     {formatDateTime(update.created_at)}
                   </p>
                 </div>
@@ -416,6 +416,7 @@ export default function StatusPageIncidents({ monitors = [] }) {
 
             <div className="grid gap-3 border-t border-[#303030] pt-4 sm:grid-cols-[180px_1fr_auto]">
               <select
+                aria-label={`New status for ${incident.title}`}
                 className={inputClass + ' mt-0'}
                 value={updateStatuses[incident.id] || (incident.status === 'resolved' ? 'investigating' : incident.status)}
                 onChange={(event) => setUpdateStatuses((current) => ({
@@ -429,6 +430,7 @@ export default function StatusPageIncidents({ monitors = [] }) {
               </select>
               <input
                 className={inputClass + ' mt-0'}
+                aria-label={`New update for ${incident.title}`}
                 value={updateMessages[incident.id] || ''}
                 onChange={(event) => setUpdateMessages((current) => ({
                   ...current,

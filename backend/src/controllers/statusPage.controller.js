@@ -3,8 +3,12 @@ const db = require('../config/db');
 const { getSlugError } = require('../services/statusPageSlug');
 const { buildPageView } = require('../services/statusPageView');
 const { loadRecentIncidents } = require('../services/statusPageIncidents');
+const { parseOptions } = require('../services/statusPageSettings');
+const { cached } = require('../services/statusPageCache');
+const { subscriptionsAvailable } = require('../services/statusPageSubscribers');
 
-const PAGE_FIELDS = 'id, slug, title, description, is_public';
+const PAGE_FIELDS = `id, slug, title, description, is_public,
+    logo_url, accent_color, support_url, show_response_times, allow_subscribers`;
 
 function makeSlug() {
     return crypto.randomBytes(12).toString('hex');
@@ -30,6 +34,15 @@ async function findOwnPage(userId) {
     return result.rows[0] || null;
 }
 
+async function countSubscribers(pageId) {
+    const result = await db.query(
+        `SELECT COUNT(*)::int AS total FROM status_page_subscribers
+         WHERE status_page_id = $1 AND confirmed_at IS NOT NULL`,
+        [pageId]
+    );
+    return result.rows[0].total;
+}
+
 async function getConfig(req, res) {
     try {
         const page = await findOwnPage(req.user.id);
@@ -38,7 +51,9 @@ async function getConfig(req, res) {
         return res.json({
             page,
             monitor_ids: monitors.map(monitor => monitor.id),
-            monitors
+            monitors,
+            email_available: subscriptionsAvailable(),
+            subscriber_count: page ? await countSubscribers(page.id) : 0
         });
     } catch (err) {
         console.error('Status-page config error:', err);
@@ -128,6 +143,11 @@ async function updateConfig(req, res) {
         return res.status(400).json({ message: services.error });
     }
 
+    const { options, error: optionError } = parseOptions(body);
+    if (optionError) {
+        return res.status(400).json({ message: optionError });
+    }
+
     const client = await db.connect();
     const fail = async (status, message) => {
         await client.query('ROLLBACK');
@@ -173,7 +193,20 @@ async function updateConfig(req, res) {
                  RETURNING ${PAGE_FIELDS}`,
                 [req.user.id, slug, title.trim(), description, is_public]
             );
-        const page = saved.rows[0];
+        let page = saved.rows[0];
+
+        const fields = Object.keys(options);
+        if (fields.length) {
+            // Column names come from parseOptions, never from the request.
+            const updated = await client.query(
+                `UPDATE status_pages
+                 SET ${fields.map((field, i) => `${field} = $${i + 2}`).join(', ')}
+                 WHERE id = $1
+                 RETURNING ${PAGE_FIELDS}`,
+                [page.id, ...fields.map(field => options[field])]
+            );
+            page = updated.rows[0];
+        }
 
         const previous = new Map(
             (await loadServices(client, page.id)).map(service => [service.id, service])
@@ -210,16 +243,19 @@ async function updateConfig(req, res) {
 
 async function getPublicPage(req, res) {
     try {
-        const result = await db.query(
-            `SELECT ${PAGE_FIELDS} FROM status_pages
-             WHERE slug = $1 AND is_public = TRUE`,
-            [req.params.slug]
-        );
-        if (!result.rows.length) {
+        const view = await cached(`page:${req.params.slug}`, async () => {
+            const result = await db.query(
+                `SELECT ${PAGE_FIELDS} FROM status_pages
+                 WHERE slug = $1 AND is_public = TRUE`,
+                [req.params.slug]
+            );
+            return result.rows.length ? buildPageView(result.rows[0]) : null;
+        });
+
+        if (!view) {
             return res.status(404).json({ message: 'Status page not found' });
         }
 
-        const view = await buildPageView(result.rows[0]);
         res.set('Cache-Control', 'no-store');
         return res.json(view);
     } catch (err) {

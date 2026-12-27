@@ -72,7 +72,7 @@ export default function StatusPageServices({ monitors, selected, onChange }) {
 
       {hidden.length > 0 && (
         <div>
-          <p className="text-xs text-gray-500">Not on the page</p>
+          <p className="text-xs text-gray-400">Not on the page</p>
           <div className="divide-y divide-[#292929]">
             {hidden.map((monitor) => (
               <label key={monitor.id} className="flex cursor-pointer items-center gap-3 py-3">
@@ -80,7 +80,7 @@ export default function StatusPageServices({ monitors, selected, onChange }) {
                   onChange={() => onChange([...shown, { id: Number(monitor.id), display_name: '', group_name: '' }])} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-white">{monitor.name}</span>
-                  <span className="mt-1 block truncate text-xs text-gray-500">{monitor.url}</span>
+                  <span className="mt-1 block truncate text-xs text-gray-400">{monitor.url}</span>
                 </span>
               </label>
             ))}

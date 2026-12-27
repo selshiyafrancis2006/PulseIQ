@@ -10,7 +10,10 @@ const {
     deleteIncidentUpdate
 } = require('../controllers/statusPageIncident.controller');
 
+const { clearCacheOnChange } = require('../services/statusPageCache');
+
 const router = express.Router();
+router.use(clearCacheOnChange);
 
 router.get('/', getConfig);
 router.put('/', updateConfig);

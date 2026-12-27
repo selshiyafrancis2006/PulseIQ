@@ -1280,6 +1280,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             path.join(__dirname, '../../migrations/20261230_status_page_tier2.sql'),
             'utf8'
         ));
+
+        // Status page branding, charts and subscribers.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261231_status_page_tier3.sql'),
+            'utf8'
+        ));
     } catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

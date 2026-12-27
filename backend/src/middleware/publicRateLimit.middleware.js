@@ -42,7 +42,15 @@ const heartbeatIpLimiter = createLimiter({
     message: 'Too many heartbeat requests. Please retry later.'
 });
 
+// The subscribe form sends email to an address the visitor types in.
+const subscribeLimiter = createLimiter({
+    limit: Number(process.env.STATUS_SUBSCRIBES_PER_MINUTE) || 3,
+    keyGenerator: clientIp,
+    message: 'Too many subscription requests. Please retry in a minute.'
+});
+
 module.exports = {
+    subscribeLimiter,
     publicStatusLimiter,
     heartbeatLimiters: [heartbeatIpLimiter, heartbeatMonitorLimiter],
     createLimiter

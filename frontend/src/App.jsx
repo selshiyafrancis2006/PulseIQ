@@ -31,6 +31,7 @@ const DashboardBuilder = lazy(() => import('./pages/DashboardBuilder'))
 const StatusPageSettings = lazy(() => import('./pages/StatusPageSettings'))
 const PublicStatusPage = lazy(() => import('./pages/PublicStatusPage'))
 const StatusPageHistory = lazy(() => import('./pages/StatusPageHistory'))
+const StatusEmailAction = lazy(() => import('./pages/StatusEmailAction'))
 const ApiTests = lazy(() => import('./pages/ApiTests'))
 const MaintenanceWindows = lazy(() => import('./pages/MaintenanceWindows'))
 
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/status/:slug" element={<PublicStatusPage />} />
         <Route path="/status/:slug/history" element={<StatusPageHistory />} />
+        <Route path="/status-email/:action" element={<StatusEmailAction />} />
         <Route
           path="/status-page/preview"
           element={

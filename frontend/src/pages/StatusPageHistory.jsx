@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../config/api';
 import IncidentCard from '../components/PublicIncidentCard';
+import PageBrand from '../components/PageBrand';
+import { accentColours } from '../utils/accent';
 import { formatDate } from '../utils/dateTime';
 
 const buttonClass =
@@ -58,8 +60,10 @@ export default function StatusPageHistory() {
   return (
     <div className="min-h-screen bg-[#0b0b0b] px-4 py-12 text-white sm:px-8">
       <main className="mx-auto max-w-3xl space-y-8">
+        <PageBrand page={data} />
         <header>
-          <Link to={`/status/${encodeURIComponent(slug)}`} className="text-sm text-emerald-400 hover:underline">
+          <Link to={`/status/${encodeURIComponent(slug)}`} className="text-sm underline"
+            style={{ color: accentColours(data?.accent_color).link }}>
             Back to current status
           </Link>
           <h1 className="mt-3 text-2xl font-semibold">
@@ -88,7 +92,7 @@ export default function StatusPageHistory() {
                 onClick={() => setSearch({ page: String(page - 1) })}>
                 Newer
               </button>
-              <span className="text-xs text-gray-500">Page {data.page} of {data.total_pages}</span>
+              <span className="text-xs text-gray-400">Page {data.page} of {data.total_pages}</span>
               <button type="button" className={buttonClass} disabled={page >= data.total_pages}
                 onClick={() => setSearch({ page: String(page + 1) })}>
                 Older

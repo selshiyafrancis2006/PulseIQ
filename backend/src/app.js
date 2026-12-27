@@ -205,6 +205,9 @@ await import('./jobs/tracing.job.js');
 
             await import('./jobs/logAlert.job.js');
             console.log('Log alert job registered');
+
+            await import('./jobs/statusPageEmail.job.js');
+            console.log('Status page email job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

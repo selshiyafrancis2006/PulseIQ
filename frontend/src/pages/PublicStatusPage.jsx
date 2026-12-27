@@ -4,6 +4,10 @@ import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import IncidentCard from '../components/PublicIncidentCard';
 import UptimeBars from '../components/UptimeBars';
+import PageBrand from '../components/PageBrand';
+import ResponseTimeChart from '../components/ResponseTimeChart';
+import SubscribeForm from '../components/SubscribeForm';
+import { accentColours } from '../utils/accent';
 
 function formatDate(value) {
   if (!value) return 'No check recorded yet';
@@ -169,6 +173,15 @@ export default function PublicStatusPage({ preview = false }) {
   const overall = data?.overall_status || 'UNKNOWN';
   const openIncidents = (incidents || []).filter((incident) => incident.status !== 'resolved');
   const pastIncidents = (incidents || []).filter((incident) => incident.status === 'resolved');
+  const { link } = accentColours(data?.accent_color);
+
+  useEffect(() => {
+    if (!data?.title) return undefined;
+    const previous = document.title;
+    document.title = `${data.title} status`;
+    return () => { document.title = previous; };
+  }, [data?.title]);
+
   const maintenance = [
     ...(data?.maintenance?.active || []).map((item) => ({ ...item, active: true })),
     ...(data?.maintenance?.upcoming || []),
@@ -177,12 +190,7 @@ export default function PublicStatusPage({ preview = false }) {
   return (
     <div className="min-h-screen bg-[#0b0b0b] px-4 py-12 text-white sm:px-8">
       <main className="mx-auto max-w-3xl">
-        <div className="mb-10 flex items-center justify-between gap-4">
-          <Link to="/" className="text-xl font-bold tracking-tight text-emerald-400">
-            PulseIQ
-          </Link>
-          <span className="text-xs uppercase tracking-widest text-gray-500">System status</span>
-        </div>
+        <PageBrand page={data} />
 
         {preview && (
           <p className="mb-4 rounded-lg border border-sky-900 bg-sky-950/30 p-4 text-sm text-sky-300">
@@ -244,7 +252,7 @@ export default function PublicStatusPage({ preview = false }) {
                       <p className="mt-1 text-sm text-white">
                         {formatDate(item.starts_at)} to {formatDate(item.ends_at)}
                       </p>
-                      <p className="mt-1 text-xs text-gray-500">
+                      <p className="mt-1 text-xs text-gray-400">
                         Affected services: {item.monitors.join(', ')}
                       </p>
                     </li>
@@ -254,9 +262,9 @@ export default function PublicStatusPage({ preview = false }) {
             )}
 
             <section className="mt-8">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold">Monitored services</h2>
-                <span className="text-xs text-gray-500">Refreshes every 30 seconds</span>
+                <span className="text-xs text-gray-400">Refreshes every 30 seconds</span>
               </div>
 
               {data.monitors?.length ? (
@@ -272,8 +280,8 @@ export default function PublicStatusPage({ preview = false }) {
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <h3 className="truncate font-medium text-white">{monitor.name}</h3>
-                        <p className="mt-1 text-xs text-gray-500">
+                        <h3 className="break-words font-medium text-white">{monitor.name}</h3>
+                        <p className="mt-1 text-xs text-gray-400">
                           Last checked: {formatDate(monitor.checked_at)}
                         </p>
                       </div>
@@ -289,6 +297,9 @@ export default function PublicStatusPage({ preview = false }) {
                       </div>
                       </div>
                       {monitor.uptime && <UptimeBars name={monitor.name} uptime={monitor.uptime} />}
+                      {monitor.response_times && (
+                        <ResponseTimeChart name={monitor.name} points={monitor.response_times} />
+                      )}
                     </article>
                         ))}
                       </div>
@@ -316,15 +327,27 @@ export default function PublicStatusPage({ preview = false }) {
                 </p>
               )}
               {!preview && (
-                <Link to={`/status/${encodeURIComponent(slug)}/history`} className="inline-block text-sm text-emerald-400 hover:underline">
-                  View incident history
-                </Link>
+                <div className="flex flex-wrap gap-4 text-sm">
+                  <Link to={`/status/${encodeURIComponent(slug)}/history`} className="underline" style={{ color: link }}>
+                    View incident history
+                  </Link>
+                  <a href={`${API_BASE_URL}/api/public/status/${encodeURIComponent(slug)}/feed.xml`}
+                    className="underline" style={{ color: link }}>
+                    RSS feed
+                  </a>
+                </div>
               )}
             </section>
+
+            {data.subscriptions_enabled && (
+              <section className="mt-8 rounded-xl border border-[#292929] bg-[#141414] p-5">
+                <SubscribeForm slug={data.slug} accentColor={data.accent_color} disabled={preview} />
+              </section>
+            )}
           </>
         )}
 
-        <footer className="mt-12 border-t border-[#242424] pt-5 text-xs text-gray-600">
+        <footer className="mt-12 border-t border-[#242424] pt-5 text-xs text-gray-400">
           Status updates powered by PulseIQ
         </footer>
       </main>

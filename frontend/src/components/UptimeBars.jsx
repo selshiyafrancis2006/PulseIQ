@@ -16,7 +16,7 @@ export default function UptimeBars({ name, uptime }) {
 
   return (
     <div className="mt-4">
-      <div role="img" aria-label={`${name}: ${summary} over the last ${uptime.days.length} days`} className="flex h-7 gap-px">
+      <div role="img" aria-label={`${name}: ${summary} over the last ${uptime.days.length} days`} className="flex h-7 sm:gap-px">
         {uptime.days.map((value, index) => {
           const date = new Date(start + index * DAY_MS).toISOString().slice(0, 10);
           return (
@@ -28,7 +28,7 @@ export default function UptimeBars({ name, uptime }) {
           );
         })}
       </div>
-      <div className="mt-1 flex justify-between text-xs text-gray-500">
+      <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-xs text-gray-400">
         <span>{uptime.days.length} days ago</span>
         <span>{summary}</span>
         <span>Today</span>

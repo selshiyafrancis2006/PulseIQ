@@ -1,6 +1,8 @@
 const db = require('../config/db');
 const { getOverallStatus } = require('./statusPageStatus');
 const { loadUptime } = require('./statusPageUptime');
+const { loadResponseTimes } = require('./statusPageResponseTimes');
+const { subscriptionsAvailable } = require('./statusPageSubscribers');
 
 const MAX_UPCOMING_WINDOWS = 10;
 
@@ -109,6 +111,9 @@ async function buildPageView(page) {
 
     const maintenance = await loadPublicMaintenance(page.id);
     const uptime = await loadUptime(result.rows.map(row => row.monitor_id));
+    const responseTimes = page.show_response_times
+        ? await loadResponseTimes(result.rows.map(row => row.monitor_id))
+        : null;
     const monitors = result.rows.map(row => {
         const until = maintenance.inMaintenance.get(row.monitor_id);
 
@@ -120,7 +125,8 @@ async function buildPageView(page) {
             response_time_ms: until ? null : row.response_time_ms,
             checked_at: row.checked_at,
             maintenance_ends_at: until || null,
-            uptime: uptime.get(row.monitor_id)
+            uptime: uptime.get(row.monitor_id),
+            ...(responseTimes && { response_times: responseTimes.get(row.monitor_id) })
         };
     });
 
@@ -134,6 +140,10 @@ async function buildPageView(page) {
         title: page.title,
         description: page.description,
         slug: page.slug,
+        logo_url: page.logo_url,
+        accent_color: page.accent_color,
+        support_url: page.support_url,
+        subscriptions_enabled: Boolean(page.allow_subscribers) && subscriptionsAvailable(),
         overall_status: getOverallStatus(
             monitors.map(monitor => monitor.status),
             openIncidents.rows.map(row => row.impact)

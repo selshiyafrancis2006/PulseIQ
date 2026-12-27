@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { queueIncidentEmails } = require('../services/statusPageSubscribers');
 
 const IMPACTS = ['minor', 'major', 'critical'];
 const STATUSES = ['investigating', 'identified', 'monitoring', 'resolved'];
@@ -126,6 +127,9 @@ async function createIncident(req, res) {
             );
         }
 
+        await queueIncidentEmails(client, page.rows[0].id, incidentId,
+            { status: 'investigating', message: message.trim() });
+
         await client.query('COMMIT');
         return res.status(201).json({
             incident: incident.rows[0],
@@ -160,7 +164,7 @@ async function addIncidentUpdate(req, res) {
         await client.query('BEGIN');
 
         const owned = await client.query(
-            `SELECT i.id, i.status
+            `SELECT i.id, i.status, i.status_page_id
              FROM status_page_incidents i
              JOIN status_pages sp ON sp.id = i.status_page_id
              WHERE i.id = $1 AND sp.user_id = $2
@@ -199,6 +203,9 @@ async function addIncidentUpdate(req, res) {
              RETURNING id, status, message, created_at`,
             [incidentId, status, message.trim()]
         );
+
+        await queueIncidentEmails(client, owned.rows[0].status_page_id, incidentId,
+            { status, message: message.trim() });
 
         await client.query('COMMIT');
         return res.status(201).json({

@@ -33,7 +33,7 @@ export default function IncidentCard({ incident }) {
           <div key={update.id}>
             <p className="text-xs font-medium capitalize text-emerald-400">{update.status}</p>
             <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-gray-300">{update.message}</p>
-            <p className="mt-1 text-xs text-gray-500">{formatWhen(update.created_at)}</p>
+            <p className="mt-1 text-xs text-gray-400">{formatWhen(update.created_at)}</p>
           </div>
         ))}
       </div>

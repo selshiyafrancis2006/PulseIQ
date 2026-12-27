@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import StatusPageIncidents from '../components/StatusPageIncidents';
 import StatusPageServices from '../components/StatusPageServices';
+import StatusPageOptions from '../components/StatusPageOptions';
+import { EMPTY_OPTIONS, toOptions } from '../utils/statusPageOptions';
 
 const inputClass =
   'mt-2 w-full rounded-lg border border-[#303030] bg-[#111] px-4 py-3 text-sm text-white outline-none focus:border-emerald-500';
@@ -26,6 +27,8 @@ export default function StatusPageSettings() {
   const [title, setTitle] = useState('System Status');
   const [description, setDescription] = useState('');
   const [isPublic, setIsPublic] = useState(false);
+  const [options, setOptions] = useState(EMPTY_OPTIONS);
+  const [subscribers, setSubscribers] = useState({ available: false, count: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -60,6 +63,11 @@ export default function StatusPageSettings() {
       setSlug(pageData.page?.slug || '');
       setSavedIds((pageData.monitor_ids || []).map(Number));
       setMonitors(Array.isArray(monitorData) ? monitorData : []);
+      setOptions(toOptions(pageData.page));
+      setSubscribers({
+        available: Boolean(pageData.email_available),
+        count: pageData.subscriber_count || 0,
+      });
     } catch (err) {
       setError(err.message || 'Unable to load status page settings.');
     } finally {
@@ -92,6 +100,7 @@ export default function StatusPageSettings() {
           is_public: isPublic,
           slug: address,
           monitors: selected,
+          ...options,
         }),
       });
 
@@ -105,6 +114,7 @@ export default function StatusPageSettings() {
       setSelected(toServices(data.monitors));
       setSlug(data.page?.slug || '');
       setSavedIds((data.monitor_ids || []).map(Number));
+      setOptions(toOptions(data.page));
       setNotice('Status page settings saved.');
     } catch (err) {
       setError(err.message || 'Unable to save settings.');
@@ -178,7 +188,7 @@ export default function StatusPageSettings() {
               rows={3}
               placeholder="Updates about service availability and incidents."
             />
-            <span className="mt-1 block text-xs text-gray-500">
+            <span className="mt-1 block text-xs text-gray-400">
               {description.length}/500 characters
             </span>
           </label>
@@ -186,7 +196,7 @@ export default function StatusPageSettings() {
           <label className="block text-sm text-gray-300">
             Page address
             <span className="flex items-center gap-2">
-              <span className="mt-2 text-gray-500">/status/</span>
+              <span className="mt-2 text-gray-400">/status/</span>
               <input
                 className={inputClass}
                 value={slug}
@@ -196,7 +206,7 @@ export default function StatusPageSettings() {
                 aria-label="Page address"
               />
             </span>
-            <span className="mt-1 block text-xs text-gray-500">
+            <span className="mt-1 block text-xs text-gray-400">
               3-50 lowercase letters, numbers or hyphens. Leave empty to keep the current or generated address.
             </span>
           </label>
@@ -230,6 +240,8 @@ export default function StatusPageSettings() {
 
           <StatusPageServices monitors={monitors} selected={selected} onChange={setSelected} />
         </section>
+
+        <StatusPageOptions options={options} onChange={setOptions} subscribers={subscribers} />
 
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -276,7 +288,7 @@ export default function StatusPageSettings() {
 
         {page?.slug && (
           <div className="rounded-lg border border-[#292929] bg-[#101010] p-4">
-            <p className="text-xs text-gray-500">Your status page URL</p>
+            <p className="text-xs text-gray-400">Your status page URL</p>
             <p className="mt-2 break-all text-sm text-gray-200">{publicUrl}</p>
             {!isPublic && (
               <p className="mt-2 text-xs text-amber-400">
