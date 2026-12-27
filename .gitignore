@@ -43,3 +43,6 @@ backup-*/
 *-failure.txt
 test-results/
 playwright-report/
+
+# Local database backups
+backups/

@@ -213,3 +213,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  compose:
+    name: One-command setup (Docker Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start the stack
+        run: docker compose up -d --build
+
+      - name: Check the app, the API and demo data
+        run: |
+          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/ > /dev/null
+          docker compose exec -T backend node scripts/seedDemo.js
+          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/api/public/status/demo
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

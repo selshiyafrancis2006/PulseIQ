@@ -172,7 +172,7 @@ export default function App() {
         }
 
         const data = await res.json();
-        setMetrics(Array.isArray(data) ? data.reverse() : []);
+        setMetrics(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error('Failed to fetch metrics:', err);
       }

@@ -11,7 +11,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@prometheus-io/client": "^0.16.1",
     "axios": "^1.18.1",
