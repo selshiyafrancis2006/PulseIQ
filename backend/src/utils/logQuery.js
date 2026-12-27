@@ -20,6 +20,102 @@ const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 class LogQueryError extends Error {}
 
+// `name:value` in the search box. Any other word, including "name:value" with
+// an unknown name, is ordinary text.
+const FIELD_ALIASES = {
+    status_code: 'status_code', status: 'status_code',
+    response_time_ms: 'response_time_ms', duration: 'response_time_ms',
+    method: 'method', endpoint: 'endpoint', service: 'service', source: 'source',
+    host: 'host', level: 'level', trace_id: 'trace_id', ip: 'ip_address'
+};
+const NUMERIC_FIELDS = ['status_code', 'response_time_ms'];
+// A word, where a quoted part may contain spaces.
+const TOKEN = /(?:[^\s"]|"[^"]*"?)+/g;
+// name:value, or @attribute.path:value
+const FIELD = /^(@[\w.-]+|[a-z_]+):(.*)$/i;
+
+function numberFilter(field, value) {
+    // status_code:5xx means 500 to 599.
+    const group = field === 'status_code' && value.match(/^([1-5])xx$/i);
+
+    if (group) {
+        const low = Number(group[1]) * 100;
+
+        return [{ field, op: '>=', value: low }, { field, op: '<=', value: low + 99 }];
+    }
+
+    const match = value.match(/^(>=|<=|>|<)?(\d{1,9})$/);
+
+    if (!match) {
+        throw new LogQueryError(`${field} needs a whole number, such as ${field}:500 or ${field}:>=400`);
+    }
+
+    return [{ field, op: match[1] || '=', value: Number(match[2]) }];
+}
+
+// Splits the search box into field filters and the remaining free text.
+function parseSearch(search) {
+    const fields = [];
+    const words = [];
+    let found = false;
+
+    for (const token of search.match(TOKEN) || []) {
+        const match = token.match(FIELD);
+        const name = match?.[1].toLowerCase();
+        const isAttribute = Boolean(name?.startsWith('@'));
+
+        if (!match || (!isAttribute && !Object.hasOwn(FIELD_ALIASES, name))) {
+            words.push(token);
+            continue;
+        }
+
+        found = true;
+
+        const value = match[2].replace(/"/g, '');
+
+        // Still being typed, for example "status_code:".
+        if (!value) continue;
+
+        if (isAttribute) {
+            const path = match[1].slice(1).split('.');
+
+            if (path.some((part) => !part)) {
+                throw new LogQueryError(`${match[1]} is not a valid attribute name`);
+            }
+
+            fields.push({ field: 'attribute', path, value });
+            continue;
+        }
+
+        const field = FIELD_ALIASES[name];
+
+        if (NUMERIC_FIELDS.includes(field)) {
+            fields.push(...numberFilter(field, value));
+        } else if (field === 'level') {
+            if (!LEVELS.includes(value.toUpperCase())) {
+                throw new LogQueryError(`level must be one of ${LEVELS.join(', ')}`);
+            }
+
+            fields.push({ field, value: value.toUpperCase() });
+        } else {
+            fields.push({ field, value });
+        }
+    }
+
+    // Without field filters the text is searched exactly as typed.
+    return { fields, text: found ? words.join(' ') : search };
+}
+
+function hostId(value) {
+    if (!value) return null;
+
+    if (!/^[1-9]\d{0,9}$/.test(value) || Number(value) > MAX_ID) {
+        throw new LogQueryError('host must be a host id');
+    }
+
+    return Number(value);
+}
+
 function text(query, name) {
     const value = query[name];
 
@@ -75,6 +171,7 @@ function filterFingerprint(filters) {
         filters.service,
         filters.source,
         filters.search,
+        filters.host,
         filters.limit
     ]);
 }
@@ -161,6 +258,7 @@ function parseLogQuery(query = {}, now = Date.now()) {
         service: text(query, 'service'),
         source: text(query, 'source'),
         search: text(query, 'search'),
+        host: hostId(text(query, 'host')),
         limit: rawLimit ? Math.min(Number(rawLimit), MAX_LIMIT) : DEFAULT_LIMIT
     };
 
@@ -173,7 +271,13 @@ function parseLogQuery(query = {}, now = Date.now()) {
         }
     }
 
-    return { ...filters, cursor };
+    if (filters.to && Date.parse(filters.to) <= Date.parse(filters.from)) {
+        throw new LogQueryError('to must be after from');
+    }
+
+    const parsed = parseSearch(filters.search);
+
+    return { ...filters, cursor, fields: parsed.fields, text: parsed.text };
 }
 
 module.exports = {
@@ -181,5 +285,6 @@ module.exports = {
     MAX_LIMIT,
     LogQueryError,
     encodeCursor,
-    parseLogQuery
+    parseLogQuery,
+    parseSearch
 };

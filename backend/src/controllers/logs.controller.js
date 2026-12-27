@@ -27,7 +27,14 @@ const getLogCount = handle("Count Logs", "Failed to count logs.", async (userId,
   count: await logsService.countLogs(userId, filters),
 }));
 
+const getLogHistogram = handle(
+  "Log Histogram",
+  "Failed to load log volume.",
+  (userId, filters) => logsService.getHistogram(userId, filters)
+);
+
 module.exports = {
   getLogs,
   getLogCount,
+  getLogHistogram,
 };

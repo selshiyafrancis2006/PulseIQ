@@ -1,47 +1,54 @@
 import { useEffect, useState } from "react";
 
 import useLogs from "../hooks/useLogs";
+import useLogFilters from "../hooks/useLogFilters";
+import useLogHistogram from "../hooks/useLogHistogram";
+import api from "../services/api";
 
 import LogsToolbar from "../components/logs/LogsToolbar";
 import LogsFilters from "../components/logs/LogsFilters";
+import LogsHistogram from "../components/logs/LogsHistogram";
 import LogsStream from "../components/logs/LogsStream";
 import LogDetails from "../components/logs/LogDetails";
 
-// Waits for typing to stop before a text filter is sent to the server.
-function useDebounced(value, delayMs = 300) {
-  const [debounced, setDebounced] = useState(value);
+// For the host filter. Without it the other filters still work.
+function useHosts() {
+  const [hosts, setHosts] = useState([]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
+    let active = true;
 
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
+    api
+      .get("/hosts")
+      .then(({ data }) => {
+        if (active && Array.isArray(data)) setHosts(data);
+      })
+      .catch((err) => console.error(err));
 
-  return debounced;
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return hosts;
 }
 
 export default function Logs() {
-  const [search, setSearch] = useState("");
-  const [timeRange, setTimeRange] = useState("15m");
+  const filters = useLogFilters();
+  const hosts = useHosts();
+
   const [liveMode, setLiveMode] = useState(true);
-
-  const [level, setLevel] = useState("ALL");
-  const [service, setService] = useState("");
-  const [source, setSource] = useState("");
-
   const [selectedLog, setSelectedLog] = useState(null);
 
-  const textFilters = useDebounced(
-    JSON.stringify({ search, service, source })
-  );
+  // New logs cannot appear in a zoomed window, so it is not polled.
+  const live = liveMode && !filters.zoomed;
 
-  const params = { range: timeRange };
+  const toggleLive = () => {
+    if (filters.zoomed) filters.resetZoom();
+    setLiveMode(!live);
+  };
 
-  if (level !== "ALL") params.level = level;
-
-  Object.entries(JSON.parse(textFilters)).forEach(([name, value]) => {
-    if (value.trim()) params[name] = value.trim();
-  });
+  const histogram = useLogHistogram(filters.params, live);
 
   const {
     logs,
@@ -51,7 +58,7 @@ export default function Logs() {
     loadingMore,
     loadMore,
     refresh,
-  } = useLogs(params, liveMode);
+  } = useLogs(filters.params, live);
 
   // A live refresh would replace older pages, so loading them pauses.
   const loadOlder = () => {
@@ -73,13 +80,17 @@ export default function Logs() {
       </div>
 
       <LogsToolbar
-        search={search}
-        setSearch={setSearch}
-        timeRange={timeRange}
-        setTimeRange={setTimeRange}
-        liveMode={liveMode}
-        setLiveMode={setLiveMode}
-        onRefresh={refresh}
+        search={filters.search}
+        setSearch={filters.setSearch}
+        timeRange={filters.range}
+        setTimeRange={filters.setRange}
+        zoomed={filters.zoomed}
+        liveMode={live}
+        onToggleLive={toggleLive}
+        onRefresh={() => {
+          refresh();
+          histogram.refresh();
+        }}
       />
 
       {error && (
@@ -92,16 +103,27 @@ export default function Logs() {
         </div>
       )}
 
+      <LogsHistogram
+        data={histogram.data}
+        error={histogram.error}
+        zoomed={filters.zoomed}
+        onZoom={filters.zoom}
+        onResetZoom={filters.resetZoom}
+      />
+
       <div className="grid grid-cols-12 gap-6">
 
         <div className="col-span-3 min-w-0">
           <LogsFilters
-            level={level}
-            setLevel={setLevel}
-            service={service}
-            setService={setService}
-            source={source}
-            setSource={setSource}
+            level={filters.level}
+            setLevel={filters.setLevel}
+            service={filters.service}
+            setService={filters.setService}
+            source={filters.source}
+            setSource={filters.setSource}
+            hosts={hosts}
+            host={filters.host}
+            setHost={filters.setHost}
           />
         </div>
 

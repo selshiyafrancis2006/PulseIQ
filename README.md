@@ -464,3 +464,20 @@ Limits: 500 events and 1 MB per request, 60 requests a minute per host
 (`LOG_INGEST_REQUESTS_PER_MINUTE`), messages cut at 8000 characters and
 attributes over 8 KB replaced. Events older than the retention period are
 rejected. Secrets are redacted on a best-effort basis.
+
+### Searching logs
+
+The search box matches message, service, source and endpoint. It also accepts
+field filters, combined with AND:
+
+| Filter | Matches |
+| --- | --- |
+| `status_code:500`, `status_code:5xx`, `status_code:>=400` | HTTP status |
+| `duration:>500` | Response time in ms |
+| `method:POST`, `level:error`, `trace_id:…`, `ip:…` | Exact value |
+| `endpoint:/api`, `service:api`, `source:file`, `host:web` | Part of the value |
+| `@order_id:42`, `@user.id:7` | An attribute (exact, case-sensitive) |
+
+Quote values with spaces: `@customer:"Ada L"`. Other words are searched as one
+phrase. Filters are kept in the page URL, so a search can be shared. Drag across
+the volume chart to zoom into a time window; Back undoes it.

@@ -5,14 +5,16 @@ import {
   Pause,
   Clock,
 } from "lucide-react";
+import { RANGES } from "../../hooks/useLogFilters";
 
 export default function LogsToolbar({
   search,
   setSearch,
   timeRange,
   setTimeRange,
+  zoomed,
   liveMode,
-  setLiveMode,
+  onToggleLive,
   onRefresh,
 }) {
   return (
@@ -31,7 +33,8 @@ export default function LogsToolbar({
           onChange={(e) =>
             setSearch(e.target.value)
           }
-          placeholder="Search logs by message, service, source or endpoint..."
+          placeholder="Search logs, or status_code:500 @order_id:42"
+          title={"Words search message, service, source and endpoint.\nFields: status_code, duration, method, endpoint, service, source, host, level, trace_id, ip\nNumbers: status_code:5xx, duration:>500\nAttributes: @name:value"}
           className="w-full rounded-lg border border-zinc-700 bg-zinc-900 py-2.5 pl-10 pr-4 text-sm text-white outline-none transition focus:border-emerald-500"
         />
       </div>
@@ -46,24 +49,24 @@ export default function LogsToolbar({
           />
 
           <select
-            value={timeRange}
+            aria-label="Time range"
+            value={zoomed ? "custom" : timeRange}
             onChange={(e) =>
               setTimeRange(e.target.value)
             }
             className="bg-transparent text-sm text-white outline-none"
           >
-            <option value="5m">Last 5 min</option>
-            <option value="15m">Last 15 min</option>
-            <option value="1h">Last 1 hour</option>
-            <option value="6h">Last 6 hours</option>
-            <option value="24h">Last 24 hours</option>
+            {zoomed && <option value="custom">Custom range</option>}
+            {RANGES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
 
         <button
-          onClick={() =>
-            setLiveMode(!liveMode)
-          }
+          onClick={onToggleLive}
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
             liveMode
               ? "border border-emerald-500 bg-emerald-500/10 text-emerald-400"
