@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import api from "../../services/api";
 import { formatDateTime } from "../../utils/dateTime";
 import SettingsBlock from "./SettingsBlock";
+
+function formatDetail(detail) {
+  if (!detail) return "";
+
+  return detail
+    .replace(/\blog_retention_days:\s*(\d+)/g, (_, days) =>
+      `Log retention: ${days} ${Number(days) === 1 ? "day" : "days"}`
+    )
+    .replace(/\blog_retention_days:\s*null\b/g, "Log retention: Server default");
+}
 
 export default function HistorySection() {
   const [changes, setChanges] = useState(null);
@@ -39,7 +49,9 @@ export default function HistorySection() {
             <li key={change.id} className="flex flex-wrap justify-between gap-2">
               <span className="min-w-0 break-words text-white">
                 {change.action}
-                {change.detail && <span className="text-gray-400">: {change.detail}</span>}
+                {change.detail && (
+                  <span className="text-gray-400">: {formatDetail(change.detail)}</span>
+                )}
               </span>
               <span className="text-xs text-gray-500">{formatDateTime(change.created_at)}</span>
             </li>

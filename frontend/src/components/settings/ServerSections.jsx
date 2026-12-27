@@ -4,24 +4,31 @@ import api from "../../services/api";
 import SettingsBlock from "./SettingsBlock";
 
 const formatDays = (days) => {
+  if (days == null) return "Server default";
   if (days === 0) return "Kept forever";
   return days === 1 ? "1 day" : `${days} days`;
 };
 
 export default function ServerSections() {
   const [config, setConfig] = useState(null);
+  const [preferences, setPreferences] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
 
-    api
-      .get("/configuration")
-      .then(({ data }) => {
-        if (!cancelled) setConfig(data);
+    Promise.all([
+      api.get("/configuration"),
+      api.get("/account/preferences"),
+    ])
+      .then(([configuration, account]) => {
+        if (!cancelled) {
+          setConfig(configuration.data);
+          setPreferences(account.data);
+        }
       })
       .catch(() => {
-        if (!cancelled) setError("Unable to load server configuration.");
+        if (!cancelled) setError("Unable to load configuration.");
       });
 
     return () => {
@@ -39,14 +46,23 @@ export default function ServerSections() {
     <>
       <SettingsBlock
         title="Data"
-        description="How long this server keeps your data. Set by the server operator."
+        description="How long this server and your account keep your data."
       >
-        {config ? (
+        {config && preferences ? (
           <dl className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
             {config.retention.map(({ label, days }) => (
-              <div key={label} className="flex justify-between gap-4 text-sm">
+              <div key={label} className="flex flex-wrap justify-between gap-4 text-sm">
                 <dt className="text-gray-400">{label}</dt>
-                <dd className="text-white">{formatDays(days)}</dd>
+                <dd className="text-right text-white">
+                  {label.toLowerCase().includes("log") ? (
+                    <>
+                      <span>Your period: {formatDays(preferences.log_retention_days ?? days)}</span>
+                      <span className="block text-xs text-gray-500">
+                        Server: {formatDays(days)}
+                      </span>
+                    </>
+                  ) : formatDays(days)}
+                </dd>
               </div>
             ))}
           </dl>
