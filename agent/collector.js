@@ -13,6 +13,7 @@ const { pickSystemDisk, pickNetworkStats } = require('./metric-selection');
 const { buildSystemCustomMetrics } = require('./custom-metrics');
 const { getMetricsEndpoint } = require('./metric-endpoint');
 const { createProcessReporter } = require('./process-snapshot');
+const { createLogTailer, parseLogFiles } = require('./log-tail');
 const { readThreadCounts } = require('./process-threads');
 const { version: AGENT_VERSION } = require('./package.json');
 
@@ -136,6 +137,7 @@ let collecting = false;
 let shuttingDown = false;
 let collectTimer = null;
 let monitorRunner = null;
+let logTailer = null;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -381,6 +383,10 @@ async function shutdown(signal) {
         processReporter.stop();
     }
 
+    if (logTailer) {
+        await Promise.race([logTailer.stop(), sleep(SHUTDOWN_FLUSH_MS)]);
+    }
+
     // Let a collection that is already running finish and enqueue its sample.
     for (let waited = 0; collecting && waited < 2000; waited += 50) {
         await sleep(50);
@@ -456,6 +462,33 @@ async function start() {
         });
 
         processReporter.start();
+    }
+
+    // Ship the lines of the files in LOG_FILES (off when empty).
+    const logFiles = parseLogFiles(process.env.LOG_FILES);
+
+    if (logFiles.length > 0) {
+        const logsUrl = config.metricsUrl.replace(/\/metrics$/, '/logs');
+
+        logTailer = createLogTailer({
+            files: logFiles,
+            positionsFile: path.resolve(
+                (process.env.LOG_POSITIONS_FILE || '').trim() ||
+                path.join(__dirname, 'log-positions.json')
+            ),
+            startAt: process.env.LOG_START === 'beginning' ? 'beginning' : 'end',
+            send: async (logs) => {
+                const response = await axios.post(logsUrl, { logs }, {
+                    headers: { 'X-API-Key': config.apiKey },
+                    timeout: REQUEST_TIMEOUT_MS
+                });
+
+                return response.data;
+            }
+        });
+
+        logTailer.start();
+        console.log(`[PulseIQ Agent] Tailing ${logFiles.length} log file(s)`);
     }
 
     // G1.4: run the monitor checks that PulseIQ assigned to this host

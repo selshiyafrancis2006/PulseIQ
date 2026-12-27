@@ -429,3 +429,38 @@ Apply this migration to an existing database, then restart the backend:
 ```
 psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261225_logs_pagination_index.sql
 ```
+
+### Sending your own logs
+
+For an existing database, first run
+`backend/migrations/20261226_logs_ingestion.sql`, then restart the backend.
+
+**Files.** Set `LOG_FILES` for the agent, for example
+`LOG_FILES=api=/var/log/myapp/api.log`. It follows rotation (rename or
+truncate), resumes after a restart and retries while the backend is down. Files
+must be UTF-8 (Windows PowerShell 5 writes UTF-16 by default). Each line is one
+event, so a stack trace in plain text becomes several.
+
+**Node.js apps.** Copy `agent/pulseiq-logger.js` and `agent/log-redaction.js`
+into the app:
+
+```js
+const { createLogger } = require('./pulseiq-logger');
+const log = createLogger({ service: 'checkout-api' }); // PULSEIQ_BACKEND_URL, PULSEIQ_API_KEY
+log.error('payment failed', { order_id: 42 });
+await log.shutdown(); // before exit
+```
+
+**HTTP API.** `POST /api/agent/logs` with the host key in `x-api-key`:
+
+```json
+{ "logs": [{ "message": "payment failed", "level": "ERROR",
+  "timestamp": "2026-12-27T08:00:00Z", "service": "checkout-api",
+  "attributes": { "order_id": 42 }, "trace_id": "32 hex characters",
+  "event_id": "optional UUID; resending it stores the event once" }] }
+```
+
+Limits: 500 events and 1 MB per request, 60 requests a minute per host
+(`LOG_INGEST_REQUESTS_PER_MINUTE`), messages cut at 8000 characters and
+attributes over 8 KB replaced. Events older than the retention period are
+rejected. Secrets are redacted on a best-effort basis.

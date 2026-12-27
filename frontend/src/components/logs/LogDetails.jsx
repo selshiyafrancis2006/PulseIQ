@@ -14,6 +14,8 @@ export default function LogDetails({ log }) {
     { label: "Severity", value: log.level },
     { label: "Service", value: log.service },
     { label: "Source", value: log.source },
+    { label: "Host", value: log.host },
+    { label: "Trace ID", value: log.trace_id },
     { label: "Method", value: log.method },
     { label: "Endpoint", value: log.endpoint },
     { label: "Status Code", value: log.status_code },

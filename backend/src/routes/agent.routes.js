@@ -29,6 +29,8 @@ const {
 const { validateCustomMetrics } = require('../services/customMetrics.service');
 const { saveCustomMetrics } = require('../services/customMetricsIngestion.service');
 const tracingService = require('../services/tracing.service');
+const { MAX_BATCH: MAX_LOG_BATCH, ingestLogs } = require('../services/logIngestion.service');
+const logIngestRateLimit = require('../middleware/logIngestRateLimit.middleware');
 
 function cleanString(value, max = 255) {
     if (typeof value !== 'string') return null;
@@ -94,6 +96,26 @@ async function saveHostMetadata(hostId, metadata) {
     );
 }
 
+
+// Batched log ingestion. The host and its owner come from the API key.
+router.post('/logs', logIngestRateLimit, authenticateAgent, async (req, res) => {
+    const logs = req.body?.logs;
+
+    if (!Array.isArray(logs) || logs.length === 0 || logs.length > MAX_LOG_BATCH) {
+        return res.status(400).json({
+            error: `logs must be an array of 1 to ${MAX_LOG_BATCH} events`
+        });
+    }
+
+    try {
+        const result = await ingestLogs(req.agentHost.id, logs);
+
+        return res.status(result.rejected === logs.length ? 400 : 202).json(result);
+    } catch (error) {
+        console.error('Log ingestion failed:', error);
+        return res.status(500).json({ error: 'Failed to store logs' });
+    }
+});
 
 router.get('/monitors', authenticateAgent, async (req, res) => {
     try {

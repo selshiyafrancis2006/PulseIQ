@@ -3,7 +3,9 @@ const { encodeCursor } = require("../utils/logQuery");
 
 const COLUMNS = `
   id, level, service, source, method, endpoint, status_code,
-  response_time_ms, ip_address, message, created_at
+  response_time_ms, ip_address, message, created_at,
+  host_id, attributes, trace_id,
+  (SELECT name FROM hosts WHERE hosts.id = logs.host_id) AS host
 `;
 
 // % and _ are matched literally.
