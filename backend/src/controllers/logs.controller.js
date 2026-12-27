@@ -1,19 +1,33 @@
 const logsService = require("../services/logs.service");
+const { LogQueryError, parseLogQuery } = require("../utils/logQuery");
 
-async function getLogs(req, res) {
-  try {
-    const logs = await logsService.getLogs(req.user.id);
+function handle(label, message, action) {
+  return async (req, res) => {
+    try {
+      const filters = parseLogQuery(req.query);
 
-    res.status(200).json(logs);
-  } catch (err) {
-    console.error("Get Logs:", err);
+      res.status(200).json(await action(req.user.id, filters));
+    } catch (err) {
+      if (err instanceof LogQueryError) {
+        return res.status(400).json({ message: err.message });
+      }
 
-    res.status(500).json({
-      message: "Failed to fetch logs.",
-    });
-  }
+      console.error(`${label}:`, err);
+
+      res.status(500).json({ message });
+    }
+  };
 }
+
+const getLogs = handle("Get Logs", "Failed to fetch logs.", (userId, filters) =>
+  logsService.getLogs(userId, filters)
+);
+
+const getLogCount = handle("Count Logs", "Failed to count logs.", async (userId, filters) => ({
+  count: await logsService.countLogs(userId, filters),
+}));
 
 module.exports = {
   getLogs,
+  getLogCount,
 };

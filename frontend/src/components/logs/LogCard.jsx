@@ -102,7 +102,10 @@ export default function LogCard({
 
       {/* Message */}
 
-      <p className="flex-1 truncate text-sm text-zinc-300">
+      <p
+        title={log.message}
+        className="min-w-0 flex-1 truncate text-sm text-zinc-300"
+      >
         {log.message}
       </p>
 
@@ -110,7 +113,7 @@ export default function LogCard({
       {/* Response */}
 
       <span className="text-xs text-zinc-500">
-        {log.response_time_ms}ms
+        {log.response_time_ms == null ? "-" : `${log.response_time_ms}ms`}
       </span>
 
 

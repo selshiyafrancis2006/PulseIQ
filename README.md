@@ -413,3 +413,19 @@ psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261219_process
 ```
 
 See [docs/maintenance.md](docs/maintenance.md) for how maintenance windows work and how to upgrade an existing database (including `20261220_maintenance_hosts_and_schedules.sql`).
+
+## Request logs
+
+The Logs page shows the backend's requests, filtered and paged on the server
+(`GET /api/logs`, 100 rows by default and 500 at most; `GET /api/logs/count`).
+
+- Logs are kept for `LOG_RETENTION_DAYS` (default 7; `0` keeps them forever).
+- Successful, fast polling requests are not logged. Set
+  `LOG_POLLING_REQUESTS=true` to log them.
+- Secret-looking query parameters are redacted before a request is stored.
+
+Apply this migration to an existing database, then restart the backend:
+
+```
+psql -h localhost -U <db_user> -d pulseiq -f backend/migrations/20261225_logs_pagination_index.sql
+```

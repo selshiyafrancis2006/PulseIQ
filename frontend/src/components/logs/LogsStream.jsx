@@ -2,6 +2,10 @@ import LogCard from "./LogCard";
 
 export default function LogsStream({
   logs,
+  loading,
+  hasMore,
+  loadingMore,
+  onLoadMore,
   selectedLog,
   onSelect,
 }) {
@@ -9,7 +13,7 @@ export default function LogsStream({
     return (
       <div className="flex h-[600px] items-center justify-center rounded-xl border border-zinc-800 bg-[#111111]">
         <p className="text-zinc-500">
-          No logs found.
+          {loading ? "Loading logs..." : "No logs found."}
         </p>
       </div>
     );
@@ -29,6 +33,16 @@ export default function LogsStream({
           />
         ))}
       </div>
+
+      {hasMore && (
+        <button
+          onClick={onLoadMore}
+          disabled={loadingMore}
+          className="w-full px-4 py-3 text-sm text-emerald-400 transition hover:bg-zinc-900 disabled:text-zinc-500"
+        >
+          {loadingMore ? "Loading..." : "Load older logs"}
+        </button>
+      )}
     </div>
   );
 }

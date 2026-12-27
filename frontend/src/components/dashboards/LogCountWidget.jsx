@@ -2,52 +2,56 @@ import { useEffect, useState } from 'react'
 import { apiFetch } from '../../utils/apiFetch'
 import { API_BASE_URL } from '../../config/api'
 
-const rangeToMs = {
-  '1m': 60 * 1000,
-  '5m': 5 * 60 * 1000,
-  '15m': 15 * 60 * 1000,
-  '1h': 60 * 60 * 1000,
-  '6h': 6 * 60 * 60 * 1000,
-  '24h': 24 * 60 * 60 * 1000,
-  '3d': 3 * 24 * 60 * 60 * 1000,
-  '7d': 7 * 24 * 60 * 60 * 1000
-}
+const RANGES = ['1m', '5m', '15m', '1h', '6h', '24h', '3d', '7d']
+const POLL_MS = 15000
 
 export default function LogCountWidget({ severity, timeRange }) {
 
-  const [count, setCount] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const range = RANGES.includes(timeRange) ? timeRange : '1h'
+  const key = `${severity}|${range}`
+  const [result, setResult] = useState({ key: null, count: null })
 
   useEffect(() => {
 
-    const fetchLogs = async () => {
+    const controller = new AbortController()
+    let timer = null
+
+    const fetchCount = async () => {
       try {
-        const res = await apiFetch(`${API_BASE_URL}/api/logs`)
-        const data = await res.json()
-
-        const windowMs = rangeToMs[timeRange] || rangeToMs['1h']
-        const cutoff = Date.now() - windowMs
-
-        const matching = data.filter((log) => {
-          const inWindow = new Date(log.created_at).getTime() >= cutoff
-          const matchesSeverity = severity === 'ALL' || log.level === severity
-          return inWindow && matchesSeverity
+        const params = new URLSearchParams({ range, level: severity || 'ALL' })
+        const res = await apiFetch(`${API_BASE_URL}/api/logs/count?${params}`, {
+          signal: controller.signal
         })
 
-        setCount(matching.length)
+        if (!res.ok) throw new Error(`Log count failed: ${res.status}`)
+
+        const { count } = await res.json()
+
+        if (!controller.signal.aborted) setResult({ key, count })
       } catch (err) {
+        if (controller.signal.aborted) return
+
         console.error('Widget failed to fetch logs:', err)
-      } finally {
-        setLoading(false)
+        // Keep the last good number for the same filters.
+        setResult((previous) =>
+          previous.key === key ? previous : { key, count: null }
+        )
       }
+
+      timer = setTimeout(fetchCount, POLL_MS)
     }
 
-    fetchLogs()
+    fetchCount()
 
-    const interval = setInterval(fetchLogs, 15000)
-    return () => clearInterval(interval)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
 
-  }, [severity, timeRange])
+  }, [key, range, severity])
+
+  const loading = result.key !== key
+  const count = result.count ?? '-'
 
   const severityColor = {
     ERROR: 'text-red-400',

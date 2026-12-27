@@ -725,7 +725,10 @@ ALTER TABLE logs
   ADD COLUMN IF NOT EXISTS user_id INTEGER
   REFERENCES users(id) ON DELETE CASCADE;
 
-CREATE INDEX IF NOT EXISTS idx_logs_user_id ON logs (user_id);
+CREATE INDEX IF NOT EXISTS idx_logs_user_created_id
+  ON logs (user_id, created_at DESC, id DESC);
+-- Covered by the index above.
+DROP INDEX IF EXISTS idx_logs_user_id;
 
 -- Host metadata reported by the agent.
 ALTER TABLE hosts ADD COLUMN IF NOT EXISTS hostname VARCHAR(255);

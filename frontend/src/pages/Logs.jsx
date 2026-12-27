@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import useLogs from "../hooks/useLogs";
 
@@ -7,13 +7,20 @@ import LogsFilters from "../components/logs/LogsFilters";
 import LogsStream from "../components/logs/LogsStream";
 import LogDetails from "../components/logs/LogDetails";
 
-export default function Logs() {
-  const {
-    logs,
-    error,
-    refresh,
-  } = useLogs();
+// Waits for typing to stop before a text filter is sent to the server.
+function useDebounced(value, delayMs = 300) {
+  const [debounced, setDebounced] = useState(value);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+
+  return debounced;
+}
+
+export default function Logs() {
   const [search, setSearch] = useState("");
   const [timeRange, setTimeRange] = useState("15m");
   const [liveMode, setLiveMode] = useState(true);
@@ -24,58 +31,33 @@ export default function Logs() {
 
   const [selectedLog, setSelectedLog] = useState(null);
 
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      const matchesSearch =
-        search === "" ||
-        log.message
-          ?.toLowerCase()
-          .includes(search.toLowerCase()) ||
-        log.service
-          ?.toLowerCase()
-          .includes(search.toLowerCase()) ||
-        log.source
-          ?.toLowerCase()
-          .includes(search.toLowerCase());
+  const textFilters = useDebounced(
+    JSON.stringify({ search, service, source })
+  );
 
-      const matchesLevel =
-        level === "ALL" ||
-        log.level === level;
+  const params = { range: timeRange };
 
-      const matchesService =
-        service === "" ||
-        log.service
-          ?.toLowerCase()
-          .includes(service.toLowerCase());
+  if (level !== "ALL") params.level = level;
 
-      const matchesSource =
-        source === "" ||
-        log.source
-          ?.toLowerCase()
-          .includes(source.toLowerCase());
+  Object.entries(JSON.parse(textFilters)).forEach(([name, value]) => {
+    if (value.trim()) params[name] = value.trim();
+  });
 
-      return (
-        matchesSearch &&
-        matchesLevel &&
-        matchesService &&
-        matchesSource
-      );
-    });
-  }, [
+  const {
     logs,
-    search,
-    level,
-    service,
-    source,
-  ]);
+    error,
+    loading,
+    hasMore,
+    loadingMore,
+    loadMore,
+    refresh,
+  } = useLogs(params, liveMode);
 
-  if (error) {
-    return (
-      <div className="py-10 text-center text-red-400">
-        {error}
-      </div>
-    );
-  }
+  // A live refresh would replace older pages, so loading them pauses.
+  const loadOlder = () => {
+    setLiveMode(false);
+    loadMore();
+  };
 
   return (
     <div className="space-y-6 text-white">
@@ -100,9 +82,19 @@ export default function Logs() {
         onRefresh={refresh}
       />
 
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+        >
+          {error}
+          {logs.length > 0 && " Showing the last results that loaded."}
+        </div>
+      )}
+
       <div className="grid grid-cols-12 gap-6">
 
-        <div className="col-span-3">
+        <div className="col-span-3 min-w-0">
           <LogsFilters
             level={level}
             setLevel={setLevel}
@@ -113,15 +105,19 @@ export default function Logs() {
           />
         </div>
 
-        <div className="col-span-6">
+        <div className="col-span-6 min-w-0">
           <LogsStream
-            logs={filteredLogs}
+            logs={logs}
+            loading={loading}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={loadOlder}
             selectedLog={selectedLog}
             onSelect={setSelectedLog}
           />
         </div>
 
-        <div className="col-span-3">
+        <div className="col-span-3 min-w-0">
           <LogDetails
             log={selectedLog}
           />

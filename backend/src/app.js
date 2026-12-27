@@ -175,6 +175,9 @@ await import('./jobs/tracing.job.js');
 
             await import('./jobs/maintenance.job.js');
             console.log('Recurring maintenance job registered');
+
+            await import('./jobs/logRetention.job.js');
+            console.log('Log retention job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

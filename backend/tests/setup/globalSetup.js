@@ -1243,6 +1243,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20261224_service_group_alert_causes.sql'),
             'utf8'
+        ));
+
+        // Log pagination index.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20261225_logs_pagination_index.sql'),
+            'utf8'
         ));} catch (error) {
         console.error('GLOBAL SETUP DATABASE ERROR:', error);
         throw error;

@@ -103,7 +103,7 @@ export default function LogsFilters({
           onChange={(e) =>
             setService(e.target.value)
           }
-          placeholder="Authentication API"
+          placeholder="PulseIQ Backend"
           className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
         />
       </div>
@@ -121,7 +121,7 @@ export default function LogsFilters({
           onChange={(e) =>
             setSource(e.target.value)
           }
-          placeholder="node-api"
+          placeholder="Express"
           className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
         />
       </div>

@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { cleanUrl, truncate, isRoutineRequest } = require("../utils/logSanitize");
 
 async function loggerMiddleware(req, res, next) {
   // Avoid asynchronous database log writes racing with test database cleanup.
@@ -16,6 +17,22 @@ async function loggerMiddleware(req, res, next) {
   res.on("finish", async () => {
     try {
       const responseTime = Date.now() - startTime;
+
+      // LOG_POLLING_REQUESTS=true keeps routine polling in the logs.
+      if (
+        process.env.LOG_POLLING_REQUESTS !== "true" &&
+        isRoutineRequest({
+          method: req.method,
+          url: req.originalUrl,
+          status: res.statusCode,
+          durationMs: responseTime,
+        })
+      ) {
+        return;
+      }
+
+      const url = cleanUrl(req.originalUrl);
+      const method = truncate(req.method, 10);
 
       await pool.query(
         `
@@ -44,17 +61,17 @@ async function loggerMiddleware(req, res, next) {
 
           "Express",
 
-          req.method,
+          method,
 
-          req.originalUrl,
+          url,
 
           res.statusCode,
 
           responseTime,
 
-          req.ip,
+          truncate(req.ip, 50),
 
-          `${req.method} ${req.originalUrl} responded with ${res.statusCode}`,
+          `${method} ${url} responded with ${res.statusCode}`,
 
           req.user?.id ?? null, // null for pre-auth requests (login, register, agent ingestion)
         ]

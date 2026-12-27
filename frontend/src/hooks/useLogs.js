@@ -1,93 +1,124 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../services/api";
+import usePageVisible from "./usePageVisible";
 
-export default function useLogs() {
-  const [logs, setLogs] = useState([]);
+const POLL_MS = 5000;
+const EMPTY = { key: null, logs: [], nextCursor: null, error: "", loaded: false };
 
-  const [summary, setSummary] = useState({
-    totalLogs: 0,
-    errors: 0,
-    warnings: 0,
-    info: 0,
-    avgPerSecond: 0,
-  });
+const messageFrom = (err) =>
+  err?.response?.data?.message || "Failed to load logs.";
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+// Newest page of logs matching `params`.
+// - Live: the next request is scheduled only after the previous one finishes.
+// - Paused: nothing is polled. A filter change or refresh still loads once.
+// - A failed refresh keeps the rows already shown and sets `error`.
+export default function useLogs(params, live) {
+  const key = JSON.stringify(params);
+  const visible = usePageVisible();
 
-  const fetchLogs = async () => {
-    try {
-      setLoading(true);
-
-      const { data } = await api.get("/logs");
-
-      setLogs(data);
-
-      const errors = data.filter(
-        (log) => log.level === "ERROR"
-      ).length;
-
-      const warnings = data.filter(
-        (log) => log.level === "WARN"
-      ).length;
-
-      const info = data.filter(
-        (log) => log.level === "INFO"
-      ).length;
-
-      // Average logs per second over the selected dataset
-      let avgPerSecond = 0;
-
-      if (data.length > 1) {
-        const newest = new Date(
-          data[0].created_at
-        ).getTime();
-
-        const oldest = new Date(
-          data[data.length - 1].created_at
-        ).getTime();
-
-        const seconds = Math.max(
-          (newest - oldest) / 1000,
-          1
-        );
-
-        avgPerSecond = Number(
-          (data.length / seconds).toFixed(2)
-        );
-      }
-
-      setSummary({
-        totalLogs: data.length,
-        errors,
-        warnings,
-        info,
-        avgPerSecond,
-      });
-
-      setError("");
-    } catch (err) {
-      console.error(err);
-
-      setError("Failed to load logs.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [state, setState] = useState(EMPTY);
+  const [nonce, setNonce] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadedRef = useRef("");
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
-    fetchLogs();
+    const request = `${nonce}|${key}`;
+    const polling = live && visible;
 
-    const interval = setInterval(fetchLogs, 5000);
+    if (!polling && loadedRef.current === request) return undefined;
 
-    return () => clearInterval(interval);
-  }, []);
+    const controller = new AbortController();
+    let timer = null;
+
+    const tick = async () => {
+      try {
+        const { data } = await api.get("/logs", {
+          params: JSON.parse(key),
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted) return;
+
+        loadedRef.current = request;
+        setState({
+          key,
+          logs: data.logs,
+          nextCursor: data.nextCursor,
+          error: "",
+          loaded: true,
+        });
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        console.error(err);
+        setState((previous) => ({
+          ...(previous.key === key ? previous : { ...EMPTY, key }),
+          error: messageFrom(err),
+        }));
+      }
+
+      if (polling) timer = setTimeout(tick, POLL_MS);
+    };
+
+    tick();
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [key, live, visible, nonce]);
+
+  // Rows for other filters are never shown.
+  const current = state.key === key ? state : EMPTY;
+  const { nextCursor } = current;
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    // Ignore the answer if the list changed while it was on its way.
+    const stillCurrent = (previous) =>
+      previous.key === key && previous.nextCursor === nextCursor;
+
+    try {
+      const { data } = await api.get("/logs", {
+        params: { ...JSON.parse(key), cursor: nextCursor },
+      });
+
+      setState((previous) =>
+        stillCurrent(previous)
+          ? {
+              ...previous,
+              logs: [...previous.logs, ...data.logs],
+              nextCursor: data.nextCursor,
+              error: "",
+            }
+          : previous
+      );
+    } catch (err) {
+      console.error(err);
+      setState((previous) =>
+        stillCurrent(previous)
+          ? { ...previous, error: messageFrom(err) }
+          : previous
+      );
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [key, nextCursor]);
+
+  const refresh = useCallback(() => setNonce((value) => value + 1), []);
 
   return {
-    logs,
-    summary,
-    loading,
-    error,
-    refresh: fetchLogs,
+    logs: current.logs,
+    error: current.error,
+    loading: !current.loaded && !current.error,
+    hasMore: Boolean(nextCursor),
+    loadingMore,
+    loadMore,
+    refresh,
   };
 }

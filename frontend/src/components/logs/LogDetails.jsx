@@ -10,13 +10,18 @@ export default function LogDetails({ log }) {
   }
 
   const metadata = [
-    { label: "Timestamp", value: log.timestamp },
+    { label: "Timestamp", value: new Date(log.created_at).toLocaleString() },
     { label: "Severity", value: log.level },
     { label: "Service", value: log.service },
     { label: "Source", value: log.source },
-    { label: "Host", value: log.host },
-    { label: "IP Address", value: log.ip },
-    { label: "Process ID", value: log.pid },
+    { label: "Method", value: log.method },
+    { label: "Endpoint", value: log.endpoint },
+    { label: "Status Code", value: log.status_code },
+    {
+      label: "Response Time",
+      value: log.response_time_ms == null ? null : `${log.response_time_ms} ms`,
+    },
+    { label: "IP Address", value: log.ip_address },
   ];
 
   return (
@@ -56,7 +61,7 @@ export default function LogDetails({ log }) {
               </span>
 
               <span className="break-all text-right text-sm text-white">
-                {item.value || "-"}
+                {item.value ?? "-"}
               </span>
             </div>
           ))}
