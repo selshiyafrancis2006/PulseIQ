@@ -66,7 +66,7 @@ Uptime messages are ordered per monitor, so while one channel is failing, the ne
 - Agents use a per-host API key, stored as a SHA-256 hash. The keys are random, so a slow password hash would add nothing.
 - Public status pages return only chosen fields, using public names.
 
-**Current limit:** isolation is enforced by the application's queries, not by PostgreSQL row-level security. A missed filter would leak data, which is why integration tests try to reach another user's records. The Prometheus endpoint (`/metrics`) is deliberately platform-wide; its token is an operator secret.
+**Current limit:** isolation is enforced by the application's queries, not by PostgreSQL row-level security. A missed filter would leak data, which is why integration tests try to reach another user's records. `userIsolation.integration.test.js` checks the main resources in one place; extend it with each new route that takes an ID. The Prometheus endpoint (`/metrics`) is deliberately platform-wide; its token is an operator secret.
 
 ## Anomaly detection
 

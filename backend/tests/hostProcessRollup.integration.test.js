@@ -130,7 +130,10 @@ describe('host process hourly rollups', () => {
         const currentHour = new Date();
         currentHour.setUTCMinutes(0, 0, 0);
 
-        const collectedAt = new Date(Date.now() - 60 * 1000);
+        // A minute ago, but never before this hour began.
+        const collectedAt = new Date(
+            Math.max(currentHour.getTime() + 1, Date.now() - 60 * 1000)
+        );
 
         await insertSample({
             pid: 91002,
