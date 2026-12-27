@@ -36,6 +36,7 @@ const publicStatusPageRoutes = require('./routes/publicStatusPage.routes');
 const statusPageRoutes = require('./routes/statusPage.routes');
 const apiTestRoutes = require('./routes/apiTest.routes');
 const prometheusRoutes = require('./routes/prometheus.routes');
+const configurationRoutes = require('./routes/configuration.routes');
 
 const app = express();
 // Behind a TLS-terminating reverse proxy, set TRUST_PROXY=1 so req.ip and
@@ -65,6 +66,7 @@ app.use('/api/public/status', publicStatusLimiter, publicStatusPageRoutes);
 app.use('/api/heartbeat', heartbeatRoutes);
 
 // Protected â€” requires a valid JWT
+app.use('/api/configuration', authenticate, configurationRoutes);
 app.use('/api/status-pages', authenticate, statusPageRoutes);
 app.use('/api/api-tests', authenticate, apiTestRoutes);
 app.use('/api/monitors', authenticate, monitorRoutes);

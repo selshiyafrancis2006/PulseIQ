@@ -6,9 +6,13 @@ const {
     registerUser,
     loginUser
 } = require('../controllers/auth.controller');
+const {
+    loginLimiters,
+    registerLimiter
+} = require('../middleware/authRateLimit.middleware');
 
-router.post('/register', registerUser);
+router.post('/register', registerLimiter, registerUser);
 
-router.post('/login', loginUser);
+router.post('/login', loginLimiters, loginUser);
 
 module.exports = router;

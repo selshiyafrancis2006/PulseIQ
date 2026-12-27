@@ -51,3 +51,10 @@ if (!process.env.NOTIFICATION_ENCRYPTION_KEY) {
 // limit out of their way. The limiter has its own dedicated test.
 process.env.API_TEST_RUN_LIMIT_PER_MINUTE =
     process.env.API_TEST_RUN_LIMIT_PER_MINUTE || '1000';
+
+// Tests register and sign in many times from one address. The limiters are
+// tested on their own with small limits.
+process.env.LOGIN_ATTEMPTS_PER_ACCOUNT = process.env.LOGIN_ATTEMPTS_PER_ACCOUNT || '1000';
+process.env.LOGIN_ATTEMPTS_PER_IP = process.env.LOGIN_ATTEMPTS_PER_IP || '1000';
+process.env.REGISTRATIONS_PER_HOUR = process.env.REGISTRATIONS_PER_HOUR || '1000';
+process.env.CHANNEL_TESTS_PER_10_MINUTES = process.env.CHANNEL_TESTS_PER_10_MINUTES || '1000';
