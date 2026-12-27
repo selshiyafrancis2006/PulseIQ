@@ -279,6 +279,10 @@ export default function HostDetails() {
           <span className="text-sm text-gray-500">
             Last seen {timeAgo(host.last_seen_at)}
           </span>
+
+          <Link to={`/logs?host=${id}&range=1h`} className="text-sm text-emerald-400 hover:underline">
+            View logs
+          </Link>
         </div>
 
         {host.tags && host.tags.length > 0 && (

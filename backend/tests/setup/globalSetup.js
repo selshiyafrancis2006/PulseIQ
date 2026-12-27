@@ -27,6 +27,12 @@ module.exports = async function globalSetup() {
     try {
         await client.connect();
 
+        // Log search indexes and alert rules.
+        await client.query(require('fs').readFileSync(
+            path.resolve(__dirname, '../../migrations/20261227_logs_search_alerts.sql'),
+            'utf8'
+        ));
+
         await client.query(`
             ALTER TABLE job_runs
                 ADD COLUMN IF NOT EXISTS last_result JSONB;

@@ -11,6 +11,34 @@ const COLUMNS = `
 // % and _ are matched literally.
 const contains = (value) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 
+// Must match the idx_logs_search_trgm index, or searches stop using it.
+const SEARCH_TEXT = `(COALESCE(message, '') || E'\\n' || COALESCE(service, '') || E'\\n' ||
+  COALESCE(source, '') || E'\\n' || COALESCE(endpoint, ''))`;
+const EXPORT_LIMIT = 10000;
+const PATTERN_SCAN_LIMIT = 20000;
+
+// Containment can use the index on attributes; the exact comparison rechecks
+// it. A number in the path may be an array position, which containment cannot
+// express, so such paths are only compared.
+function attributeCondition(path, value, bind) {
+  const exact = `attributes #>> ${bind(path)}::text[] = ${bind(value)}`;
+
+  if (path.some((part) => /^\d+$/.test(part))) return exact;
+
+  const typed = [value];
+  if (/^(true|false|null|-?(0|[1-9]\d{0,14})(\.\d+)?)$/.test(value)) {
+    typed.push(JSON.parse(value));
+  }
+
+  const contained = typed.map((item) => {
+    const document = path.reduceRight((inner, key) => ({ [key]: inner }), item);
+
+    return `attributes @> ${bind(JSON.stringify(document))}::jsonb`;
+  });
+
+  return `(${contained.join(" OR ")}) AND ${exact}`;
+}
+
 // Column names and operators come from these fixed lists, never from the query.
 const NUMBER_COLUMNS = ["status_code", "response_time_ms"];
 const OPERATORS = ["=", ">", ">=", "<", "<="];
@@ -22,7 +50,9 @@ function fieldCondition({ field, op, path, value }, bind) {
 
   switch (field) {
     case "attribute":
-      return `attributes #>> ${bind(path)}::text[] = ${bind(value)}`;
+      return attributeCondition(path, value, bind);
+    case "pattern":
+      return `md5(log_pattern(message)) = ${bind(value.toLowerCase())}`;
     case "level":
       return `level = ${bind(value)}`;
     case "method":
@@ -62,10 +92,7 @@ function buildWhere(userId, filters) {
   if (filters.text) {
     const term = bind(contains(filters.text));
 
-    where.push(
-      `(message ILIKE ${term} OR service ILIKE ${term}
-        OR source ILIKE ${term} OR endpoint ILIKE ${term})`
-    );
+    where.push(`${SEARCH_TEXT} ILIKE ${term}`);
   }
 
   return { where, params, bind };
@@ -179,7 +206,57 @@ async function getHistogram(userId, filters, now = Date.now()) {
   };
 }
 
+// The most frequent message shapes among the newest matching errors, or among
+// whatever level is filtered.
+async function getPatterns(userId, filters) {
+  const { where, params, bind } = buildWhere(userId, {
+    ...filters,
+    level: filters.level || "ERROR",
+  });
+
+  const { rows } = await pool.query(
+    `WITH recent AS (
+       SELECT level, message, created_at FROM logs
+       WHERE ${where.join(" AND ")}
+       ORDER BY created_at DESC
+       LIMIT ${bind(PATTERN_SCAN_LIMIT)}
+     )
+     SELECT md5(log_pattern(message)) AS id, log_pattern(message) AS pattern,
+            COUNT(*)::int AS count, MIN(created_at) AS first_seen,
+            MAX(created_at) AS last_seen,
+            (array_agg(message ORDER BY created_at DESC))[1] AS sample,
+            (SELECT COUNT(*)::int FROM recent) AS scanned
+     FROM recent
+     GROUP BY 1, 2
+     ORDER BY count DESC, last_seen DESC
+     LIMIT 20`,
+    params
+  );
+
+  return {
+    patterns: rows.map(({ scanned: _scanned, ...row }) => row),
+    scanned: rows[0]?.scanned ?? 0,
+    limited: rows[0]?.scanned === PATTERN_SCAN_LIMIT,
+  };
+}
+
+async function exportLogs(userId, filters) {
+  const { where, params, bind } = buildWhere(userId, filters);
+  const { rows } = await pool.query(
+    `SELECT ${COLUMNS} FROM logs
+     WHERE ${where.join(" AND ")}
+     ORDER BY created_at DESC, id DESC
+     LIMIT ${bind(EXPORT_LIMIT)}`,
+    params
+  );
+
+  return rows;
+}
+
 module.exports = {
+  EXPORT_LIMIT,
+  getPatterns,
+  exportLogs,
   getLogs,
   countLogs,
   getHistogram,

@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const { cleanString, cleanValue } = require('../utils/logRedaction');
 const { truncate } = require('../utils/logSanitize');
 const { retentionDays } = require('./logRetention.service');
+const { notifyLogs } = require('./websocket.service');
 
 const MAX_BATCH = 500;
 const MAX_MESSAGE = 8000;
@@ -120,11 +121,13 @@ async function ingestLogs(hostId, events) {
                       attributes text, trace_id text
                   )
              WHERE h.id = $1
-             ON CONFLICT (host_id, event_id) DO NOTHING`,
+             ON CONFLICT (host_id, event_id) DO NOTHING
+             RETURNING user_id`,
             [hostId, JSON.stringify(rows)]
         );
 
         inserted = result.rowCount;
+        if (inserted > 0) notifyLogs(result.rows[0].user_id);
     }
 
     return {

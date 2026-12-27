@@ -75,6 +75,14 @@ export default function ApmTraceDetail() {
         >
           ← Back to APM
         </Link>
+        {detail?.trace_id && (
+          <Link
+            to={`/logs?q=trace_id:${detail.trace_id}&range=7d`}
+            className="ml-4 text-sm text-emerald-400 hover:underline"
+          >
+            View logs for this trace
+          </Link>
+        )}
       </div>
 
       {loading && <p className="text-sm text-gray-500">Loading trace...</p>}

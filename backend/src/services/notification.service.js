@@ -30,6 +30,12 @@ const {
     buildServiceGroupEmail
 } = require('./serviceGroupEvents');
 const {
+    isLogAlertEvent,
+    buildLogAlertSlack,
+    buildLogAlertWebhook,
+    buildLogAlertEmail
+} = require('./logAlertEvents');
+const {
     isApiTestEvent,
     buildApiTestSlack,
     buildApiTestWebhook,
@@ -64,6 +70,7 @@ function buildSlackPayload(event) {
     if (isProcessAlertEvent(event)) return buildProcessAlertSlack(event);
     if (isApiTestEvent(event)) return buildApiTestSlack(event);
     if (isServiceGroupEvent(event)) return buildServiceGroupSlack(event);
+    if (isLogAlertEvent(event)) return buildLogAlertSlack(event);
 
     const name = escapeSlack(event.monitor?.name);
     const url = escapeSlack(event.monitor?.url);
@@ -191,6 +198,7 @@ function buildWebhookPayload(event) {
     if (isProcessAlertEvent(event)) return buildProcessAlertWebhook(event);
     if (isApiTestEvent(event)) return buildApiTestWebhook(event);
     if (isServiceGroupEvent(event)) return buildServiceGroupWebhook(event);
+    if (isLogAlertEvent(event)) return buildLogAlertWebhook(event);
 
     const payload = {
         source: 'pulseiq',
@@ -270,6 +278,7 @@ function buildEmailMessage(event) {
     if (isProcessAlertEvent(event)) return buildProcessAlertEmail(event);
     if (isApiTestEvent(event)) return buildApiTestEmail(event);
     if (isServiceGroupEvent(event)) return buildServiceGroupEmail(event);
+    if (isLogAlertEvent(event)) return buildLogAlertEmail(event);
 
     const monitorName = event.monitor?.name || 'PulseIQ monitor';
     const monitorUrl = event.monitor?.url || '';

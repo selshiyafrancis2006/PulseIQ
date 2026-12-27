@@ -26,7 +26,7 @@ const FIELD_ALIASES = {
     status_code: 'status_code', status: 'status_code',
     response_time_ms: 'response_time_ms', duration: 'response_time_ms',
     method: 'method', endpoint: 'endpoint', service: 'service', source: 'source',
-    host: 'host', level: 'level', trace_id: 'trace_id', ip: 'ip_address'
+    host: 'host', pattern: 'pattern', level: 'level', trace_id: 'trace_id', ip: 'ip_address'
 };
 const NUMERIC_FIELDS = ['status_code', 'response_time_ms'];
 // A word, where a quoted part may contain spaces.
@@ -91,6 +91,8 @@ function parseSearch(search) {
 
         if (NUMERIC_FIELDS.includes(field)) {
             fields.push(...numberFilter(field, value));
+        } else if (field === 'pattern' && !/^[0-9a-f]{32}$/i.test(value)) {
+            throw new LogQueryError('pattern is not a valid pattern id');
         } else if (field === 'level') {
             if (!LEVELS.includes(value.toUpperCase())) {
                 throw new LogQueryError(`level must be one of ${LEVELS.join(', ')}`);

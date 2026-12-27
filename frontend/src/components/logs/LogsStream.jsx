@@ -11,7 +11,7 @@ export default function LogsStream({
 }) {
   if (!logs.length) {
     return (
-      <div className="flex h-[600px] items-center justify-center rounded-xl border border-zinc-800 bg-[#111111]">
+      <div className="flex h-[60vh] lg:h-[600px] items-center justify-center rounded-xl border border-zinc-800 bg-[#111111]">
         <p className="text-zinc-500">
           {loading ? "Loading logs..." : "No logs found."}
         </p>
@@ -20,7 +20,7 @@ export default function LogsStream({
   }
 
   return (
-    <div className="h-[600px] overflow-y-auto rounded-xl border border-zinc-800 bg-[#111111]">
+    <div className="h-[60vh] lg:h-[600px] overflow-y-auto rounded-xl border border-zinc-800 bg-[#111111]">
       <div className="divide-y divide-zinc-800">
         {logs.map((log) => (
           <LogCard

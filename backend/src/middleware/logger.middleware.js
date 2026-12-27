@@ -1,5 +1,6 @@
 const pool = require("../config/db");
 const { cleanUrl, truncate, isRoutineRequest } = require("../utils/logSanitize");
+const { notifyLogs } = require("../services/websocket.service");
 
 async function loggerMiddleware(req, res, next) {
   // Avoid asynchronous database log writes racing with test database cleanup.
@@ -77,6 +78,7 @@ async function loggerMiddleware(req, res, next) {
         ]
       );
 
+      if (req.user?.id) notifyLogs(req.user.id);
     } catch (err) {
       console.error(
         "Logger Middleware:",

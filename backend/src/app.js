@@ -107,6 +107,13 @@ wss.on('connection', async (ws, req) => {
         return;
     }
 
+    // Log notices are per user, not per host.
+    if (searchParams.get('channel') === 'logs') {
+        ws.userId = decoded.id;
+        ws.channel = 'logs';
+        return;
+    }
+
     if (!hostId || Number.isNaN(Number(hostId))) {
         ws.close(4400, 'Missing or invalid host_id');
         return;
@@ -178,6 +185,9 @@ await import('./jobs/tracing.job.js');
 
             await import('./jobs/logRetention.job.js');
             console.log('Log retention job registered');
+
+            await import('./jobs/logAlert.job.js');
+            console.log('Log alert job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }

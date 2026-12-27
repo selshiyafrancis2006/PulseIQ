@@ -42,10 +42,14 @@ export default function LogCard({
 
 
   return (
-    <div
+    <button
+      type="button"
+      data-log-id={log.id}
+      aria-pressed={selected}
       onClick={() => onSelect(log)}
       className={`
-        flex items-center gap-4
+        flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-left
+        focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-400
         px-4 py-3
         cursor-pointer
         border-b border-zinc-800
@@ -60,7 +64,7 @@ export default function LogCard({
 
       {/* Time */}
 
-      <span className="w-20 text-xs text-zinc-500">
+      <span className="text-xs text-zinc-500 sm:w-20">
         {
           new Date(log.created_at)
           .toLocaleTimeString()
@@ -70,7 +74,7 @@ export default function LogCard({
 
       {/* Level */}
 
-      <div className="flex items-center gap-2 w-24">
+      <div className="flex items-center gap-2 sm:w-24">
 
         <Icon
           size={16}
@@ -88,14 +92,14 @@ export default function LogCard({
 
       {/* Service */}
 
-      <span className="w-40 text-sm text-white">
+      <span className="min-w-0 flex-1 truncate text-sm text-white">
         {log.service}
       </span>
 
 
       {/* Source */}
 
-      <span className="w-24 text-sm text-zinc-400">
+      <span className="text-sm text-zinc-400 sm:w-24">
         {log.source}
       </span>
 
@@ -104,7 +108,7 @@ export default function LogCard({
 
       <p
         title={log.message}
-        className="min-w-0 flex-1 truncate text-sm text-zinc-300"
+        className="min-w-0 basis-full truncate text-sm text-zinc-300"
       >
         {log.message}
       </p>
@@ -113,10 +117,10 @@ export default function LogCard({
       {/* Response */}
 
       <span className="text-xs text-zinc-500">
-        {log.response_time_ms == null ? "-" : `${log.response_time_ms}ms`}
+        {log.response_time_ms == null ? "" : `${log.response_time_ms}ms`}
       </span>
 
 
-    </div>
+    </button>
   );
 }

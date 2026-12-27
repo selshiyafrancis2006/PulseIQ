@@ -28,7 +28,9 @@ export default function LogsToolbar({
         />
 
         <input
+          id="log-search"
           type="text"
+          aria-label="Search logs"
           value={search}
           onChange={(e) =>
             setSearch(e.target.value)
@@ -40,7 +42,7 @@ export default function LogsToolbar({
       </div>
 
       {/* Right Controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
 
         <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2">
           <Clock

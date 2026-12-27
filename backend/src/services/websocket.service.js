@@ -65,7 +65,39 @@ function broadcastProcesses({ host_id: hostId, collected_at: collectedAt }) {
 
 }
 
+// Tells a user's open Logs pages that new logs exist. Only a notice is sent,
+// at most one a second per user; the page reads the rows through the API.
+const LOG_NOTICE_MS = 1000;
+const logNotices = new Map();
+
+function sendLogNotice(userId) {
+    wss?.clients.forEach((client) => {
+        if (client.readyState === 1 && client.channel === 'logs' && client.userId === userId) {
+            client.send(JSON.stringify({ type: 'logs' }));
+        }
+    });
+}
+
+function notifyLogs(userId) {
+    const waiting = logNotices.get(userId);
+
+    if (waiting) {
+        waiting.again = true;
+        return;
+    }
+
+    const state = { again: false };
+
+    logNotices.set(userId, state);
+    sendLogNotice(userId);
+    setTimeout(() => {
+        logNotices.delete(userId);
+        if (state.again) notifyLogs(userId);
+    }, LOG_NOTICE_MS).unref?.();
+}
+
 module.exports = {
+    notifyLogs,
     setWSS,
     broadcastMetrics,
     broadcastProcesses

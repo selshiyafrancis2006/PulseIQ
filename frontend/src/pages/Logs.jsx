@@ -10,6 +10,10 @@ import LogsFilters from "../components/logs/LogsFilters";
 import LogsHistogram from "../components/logs/LogsHistogram";
 import LogsStream from "../components/logs/LogsStream";
 import LogDetails from "../components/logs/LogDetails";
+import LogPatterns from "../components/logs/LogPatterns";
+import LogAlerts from "../components/logs/LogAlerts";
+import LogsActions from "../components/logs/LogsActions";
+import useLogKeys from "../hooks/useLogKeys";
 
 // For the host filter. Without it the other filters still work.
 function useHosts() {
@@ -39,6 +43,8 @@ export default function Logs() {
 
   const [liveMode, setLiveMode] = useState(true);
   const [selectedLog, setSelectedLog] = useState(null);
+  const [view, setView] = useState("logs");
+  const [showAlerts, setShowAlerts] = useState(false);
 
   // New logs cannot appear in a zoomed window, so it is not polled.
   const live = liveMode && !filters.zoomed;
@@ -58,7 +64,29 @@ export default function Logs() {
     loadingMore,
     loadMore,
     refresh,
+    liveStatus,
   } = useLogs(filters.params, live);
+
+  const detailsRef = useLogKeys(logs, selectedLog, setSelectedLog);
+
+  const select = (log) => {
+    setSelectedLog(log);
+
+    // On a narrow screen the details are below the list.
+    if (window.matchMedia?.("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() =>
+        detailsRef.current?.scrollIntoView?.({ behavior: "smooth" })
+      );
+    }
+  };
+
+  const openPattern = (id) => {
+    const words = filters.search.replace(/\s*pattern:\S+/g, "").trim();
+
+    filters.setSearch(`${words} pattern:${id}`.trim());
+    if (filters.level === "ALL") filters.setLevel("ERROR");
+    setView("logs");
+  };
 
   // A live refresh would replace older pages, so loading them pauses.
   const loadOlder = () => {
@@ -93,6 +121,17 @@ export default function Logs() {
         }}
       />
 
+      <LogsActions
+        params={filters.params}
+        view={view}
+        setView={setView}
+        showAlerts={showAlerts}
+        setShowAlerts={setShowAlerts}
+        liveStatus={live ? liveStatus : "off"}
+      />
+
+      {showAlerts && <LogAlerts params={filters.params} />}
+
       {error && (
         <div
           role="alert"
@@ -111,9 +150,9 @@ export default function Logs() {
         onResetZoom={filters.resetZoom}
       />
 
-      <div className="grid grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
 
-        <div className="col-span-3 min-w-0">
+        <div className="min-w-0 lg:col-span-3">
           <LogsFilters
             level={filters.level}
             setLevel={filters.setLevel}
@@ -127,7 +166,10 @@ export default function Logs() {
           />
         </div>
 
-        <div className="col-span-6 min-w-0">
+        <div className="min-w-0 lg:col-span-6">
+          {view === "patterns" ? (
+            <LogPatterns params={filters.params} onOpen={openPattern} />
+          ) : (
           <LogsStream
             logs={logs}
             loading={loading}
@@ -135,11 +177,12 @@ export default function Logs() {
             loadingMore={loadingMore}
             onLoadMore={loadOlder}
             selectedLog={selectedLog}
-            onSelect={setSelectedLog}
+            onSelect={select}
           />
+          )}
         </div>
 
-        <div className="col-span-3 min-w-0">
+        <div ref={detailsRef} className="min-w-0 lg:col-span-3">
           <LogDetails
             log={selectedLog}
           />

@@ -481,3 +481,7 @@ field filters, combined with AND:
 Quote values with spaces: `@customer:"Ada L"`. Other words are searched as one
 phrase. Filters are kept in the page URL, so a search can be shared. Drag across
 the volume chart to zoom into a time window; Back undoes it.
+
+Live tail, log alerts, error patterns, export and the search benchmark are
+described in [docs/logs.md](docs/logs.md). On an existing database also run
+`backend/migrations/20261227_logs_search_alerts.sql`.

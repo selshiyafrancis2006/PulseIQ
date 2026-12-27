@@ -1,7 +1,37 @@
+import { Link } from "react-router-dom";
+
+const AROUND_MS = 5 * 60 * 1000;
+
+// Where to look next: the request's trace, the host, and its other logs.
+function related(log) {
+  const links = [];
+
+  if (log.trace_id) {
+    if (log.host_id) {
+      links.push(["Open trace", `/apm/traces/${log.trace_id}?host_id=${log.host_id}`]);
+    }
+    links.push(["Logs in this trace", `/logs?q=trace_id:${log.trace_id}&range=7d`]);
+  }
+
+  if (log.host_id) {
+    const at = Date.parse(log.created_at);
+    const query = new URLSearchParams({
+      host: log.host_id,
+      from: new Date(at - AROUND_MS).toISOString(),
+      to: new Date(at + AROUND_MS).toISOString(),
+    });
+
+    links.push(["Host metrics", `/hosts/${log.host_id}`]);
+    links.push(["Host logs ±5 min", `/logs?${query}`]);
+  }
+
+  return links;
+}
+
 export default function LogDetails({ log }) {
   if (!log) {
     return (
-      <div className="flex h-[600px] items-center justify-center rounded-xl border border-zinc-800 bg-[#111111]">
+      <div className="flex lg:h-[600px] items-center justify-center rounded-xl border border-zinc-800 bg-[#111111]">
         <p className="text-zinc-500">
           Select a log to inspect its details.
         </p>
@@ -27,7 +57,7 @@ export default function LogDetails({ log }) {
   ];
 
   return (
-    <div className="h-[600px] overflow-y-auto rounded-xl border border-zinc-800 bg-[#111111]">
+    <div className="lg:h-[600px] overflow-y-auto rounded-xl border border-zinc-800 bg-[#111111]">
       {/* Header */}
       <div className="border-b border-zinc-800 p-5">
         <h2 className="text-base font-semibold text-white">
@@ -45,6 +75,23 @@ export default function LogDetails({ log }) {
           {log.message}
         </pre>
       </div>
+
+      {related(log).length > 0 && (
+        <nav
+          aria-label="Related"
+          className="flex flex-wrap gap-2 border-b border-zinc-800 p-5"
+        >
+          {related(log).map(([label, to]) => (
+            <Link
+              key={label}
+              to={to}
+              className="rounded-lg border border-zinc-700 px-3 py-1 text-xs text-emerald-400 hover:bg-zinc-800"
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
 
       {/* Metadata */}
       <div className="p-5">
