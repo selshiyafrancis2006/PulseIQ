@@ -5,6 +5,7 @@ const { isEmailConfigured, createSmtpTransporter } = require('./notification.ser
 const { publicAppUrl } = require('../utils/publicAppUrl');
 
 const MAX_SUBSCRIBERS = 500;
+const MAX_PENDING_SUBSCRIBERS = 50;
 const MAX_ATTEMPTS = 5;
 const BATCH = 50;
 const CONFIRM_HOURS = 48;
@@ -69,9 +70,12 @@ async function subscribe(page, email) {
             const added = await client.query(
                 `INSERT INTO status_page_subscribers (status_page_id, email)
                  SELECT $1, $2
-                 WHERE (SELECT COUNT(*) FROM status_page_subscribers WHERE status_page_id = $1) < $3
+                 WHERE (
+                     SELECT COUNT(*) FROM status_page_subscribers
+                     WHERE status_page_id = $1 AND confirmed_at IS NULL
+                 ) < $3
                  RETURNING id`,
-                [page.id, email, MAX_SUBSCRIBERS]
+                [page.id, email, MAX_PENDING_SUBSCRIBERS]
             );
             id = added.rows[0]?.id || null;
         } else if (!current.confirmed_at && current.can_resend) {
@@ -100,17 +104,57 @@ async function subscribe(page, email) {
 async function confirm(token) {
     const id = readToken('confirm', token);
     if (!id) return false;
-    const result = await db.query(
-        `UPDATE status_page_subscribers SET confirmed_at = COALESCE(confirmed_at, NOW())
-         WHERE id = $1 AND (
-            confirmed_at IS NOT NULL
-            OR confirmation_sent_at >= NOW() - ($2::int * INTERVAL '1 hour'))
-         RETURNING id`,
-        [id, CONFIRM_HOURS]
-    );
-    return result.rows.length > 0;
-}
 
+    const client = await db.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const subscriber = await client.query(
+            'SELECT status_page_id FROM status_page_subscribers WHERE id = $1',
+            [id]
+        );
+
+        if (!subscriber.rows.length) {
+            await client.query('COMMIT');
+            return false;
+        }
+
+        const pageId = subscriber.rows[0].status_page_id;
+
+        await client.query(
+            'SELECT id FROM status_pages WHERE id = $1 FOR UPDATE',
+            [pageId]
+        );
+
+        const result = await client.query(
+            `UPDATE status_page_subscribers
+             SET confirmed_at = COALESCE(confirmed_at, NOW())
+             WHERE id = $1 AND (
+                 confirmed_at IS NOT NULL
+                 OR (
+                     confirmation_sent_at >= NOW() - ($2::int * INTERVAL '1 hour')
+                     AND (
+                         SELECT COUNT(*)
+                         FROM status_page_subscribers
+                         WHERE status_page_id = $3
+                           AND confirmed_at IS NOT NULL
+                     ) < $4
+                 )
+             )
+             RETURNING id`,
+            [id, CONFIRM_HOURS, pageId, MAX_SUBSCRIBERS]
+        );
+
+        await client.query('COMMIT');
+        return result.rows.length > 0;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 async function unsubscribe(token) {
     const id = readToken('unsubscribe', token);
     if (!id) return false;
@@ -198,5 +242,5 @@ async function sendDueEmails() {
 
 module.exports = {
     subscriptionsAvailable, subscribe, confirm, unsubscribe,
-    queueIncidentEmails, sendDueEmails, makeToken, MAX_SUBSCRIBERS
+    queueIncidentEmails, sendDueEmails, makeToken, MAX_SUBSCRIBERS, MAX_PENDING_SUBSCRIBERS
 };

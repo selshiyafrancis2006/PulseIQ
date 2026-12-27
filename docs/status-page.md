@@ -45,8 +45,8 @@ Public endpoints allow 120 requests per minute per address. Subscribing allows `
 
 ## Upgrading
 
+Run `backend/migrations/20261230_status_page_tier2.sql` first.
 Run `backend/migrations/20261231_status_page_tier3.sql`. It is safe to run again.
-
 ## Tests
 
 ```

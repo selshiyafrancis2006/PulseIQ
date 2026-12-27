@@ -39,7 +39,7 @@ afterEach(() => {
 test("shows the real sections and none of the old placeholders", async () => {
   renderPage();
 
-  expect(await screen.findByText("Kept forever")).toBeTruthy();
+  expect(await screen.findByText("Your period: Kept forever")).toBeTruthy();
   for (const name of ["Account", "Notification Channels", "Data", "Integrations"]) {
     expect(screen.getByRole("heading", { name })).toBeTruthy();
   }

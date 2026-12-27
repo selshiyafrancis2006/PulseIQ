@@ -6,7 +6,7 @@ jest.mock('nodemailer', () => ({
 }));
 
 const { app, pool, request, resetDb, createUser, authHeader } = require('./helpers');
-const { sendDueEmails, makeToken } = require('../src/services/statusPageSubscribers');
+const { sendDueEmails, makeToken, subscribe: subscribeSubscriber, confirm } = require('../src/services/statusPageSubscribers');
 const { clearStatusPageCache } = require('../src/services/statusPageCache');
 
 let owner;
@@ -129,6 +129,56 @@ test('expired confirmations are refused and failed sends are retried', async () 
     expect((await use('confirm', makeToken('confirm', rows[0].id))).status).toBe(400);
 });
 
+
+test('confirmed and pending subscriber limits are independent', async () => {
+    const pageResult = await pool.query(
+        'SELECT id, title FROM status_pages WHERE slug = $1',
+        [slug]
+    );
+    const page = pageResult.rows[0];
+    expect(page).toBeTruthy();
+
+    await pool.query(
+        `INSERT INTO status_page_subscribers (status_page_id, email, confirmed_at)
+         SELECT $1, 'confirmed-' || n || '@acme.test', NOW()
+         FROM generate_series(1, 500) AS series(n)`,
+        [page.id]
+    );
+
+    for (let i = 1; i <= 50; i++) {
+        await subscribeSubscriber(page, `pending-${i}@acme.test`);
+    }
+
+    let counts = await pool.query(
+        `SELECT
+             COUNT(*) FILTER (WHERE confirmed_at IS NOT NULL)::int AS confirmed,
+             COUNT(*) FILTER (WHERE confirmed_at IS NULL)::int AS pending
+         FROM status_page_subscribers
+         WHERE status_page_id = $1`,
+        [page.id]
+    );
+
+    expect(counts.rows[0]).toEqual({ confirmed: 500, pending: 50 });
+
+    await subscribeSubscriber(page, 'pending-51@acme.test');
+
+    counts = await pool.query(
+        `SELECT COUNT(*)::int AS pending
+         FROM status_page_subscribers
+         WHERE status_page_id = $1 AND confirmed_at IS NULL`,
+        [page.id]
+    );
+    expect(counts.rows[0].pending).toBe(50);
+
+    const pending = await pool.query(
+        `SELECT id FROM status_page_subscribers
+         WHERE status_page_id = $1 AND confirmed_at IS NULL
+         ORDER BY id LIMIT 1`,
+        [page.id]
+    );
+
+    expect(await confirm(makeToken('confirm', pending.rows[0].id))).toBe(false);
+});
 test('subscriptions can be turned off', async () => {
     await save({ allow_subscribers: false });
     expect((await subscribe('c@acme.test')).status).toBe(404);
