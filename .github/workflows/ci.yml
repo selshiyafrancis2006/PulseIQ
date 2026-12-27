@@ -227,9 +227,9 @@ jobs:
 
       - name: Check the app, the API and demo data
         run: |
-          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/ > /dev/null
+          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/ > /dev/null
           docker compose exec -T backend node scripts/seedDemo.js
-          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/api/public/status/demo
+          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/public/status/demo
 
       - name: Show logs on failure
         if: failure()
