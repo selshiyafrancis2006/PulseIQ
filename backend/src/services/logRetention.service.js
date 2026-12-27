@@ -25,6 +25,25 @@ async function cleanupLogs({ days = retentionDays(), batchSize = BATCH_SIZE } = 
 
     let deleted = 0;
 
+    // Users who chose a shorter period than the server's.
+    for (;;) {
+        const result = await db.query(
+            `DELETE FROM logs
+             WHERE id IN (
+                 SELECT logs.id FROM logs
+                 JOIN users ON users.id = logs.user_id
+                 WHERE users.log_retention_days IS NOT NULL
+                   AND logs.created_at < NOW() - make_interval(days => users.log_retention_days)
+                 LIMIT $1
+             )`,
+            [batchSize]
+        );
+
+        deleted += result.rowCount;
+
+        if (result.rowCount < batchSize) break;
+    }
+
     if (days === 0) return { deleted };
 
     for (;;) {

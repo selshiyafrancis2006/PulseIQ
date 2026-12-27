@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { formatMetricValue, getMetricUnit } from '../../utils/metricFormatting'
 import { METRICS } from '../../config/metricNames'
+import { formatDateTime } from "../../utils/dateTime";
 
 const getTimestamp = (metric) => metric.collected_at ?? metric.timestamp
 
@@ -62,8 +63,7 @@ export default function MetricsTable({
     const query = search.toLowerCase()
 
     const data = metrics.filter(metric =>
-      new Date(getTimestamp(metric))
-        .toLocaleString()
+      formatDateTime(getTimestamp(metric))
         .toLowerCase()
         .includes(query)
     )
@@ -195,7 +195,7 @@ export default function MetricsTable({
 
                 <td className="py-3 whitespace-nowrap">
 
-                  {new Date(getTimestamp(metric)).toLocaleString()}
+                  {formatDateTime(getTimestamp(metric))}
 
                 </td>
 

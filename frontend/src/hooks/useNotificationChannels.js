@@ -13,6 +13,8 @@ export default function useNotificationChannels() {
   const [channels, setChannels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // A new webhook secret, held only until it is dismissed.
+  const [newSecret, setNewSecret] = useState(null);
 
   const fetchChannels = useCallback(async () => {
     try {
@@ -31,6 +33,12 @@ export default function useNotificationChannels() {
     fetchChannels();
   }, [fetchChannels]);
 
+  // The secret is shown once and is not kept with the channel.
+  const keepSecret = ({ signing_secret: secret, ...channel }) => {
+    if (secret) setNewSecret({ name: channel.name, secret });
+    return channel;
+  };
+
   const createChannel = async ({ type, name, url, email }) => {
     const { data } = await api.post("/notification-channels", {
       type,
@@ -38,8 +46,9 @@ export default function useNotificationChannels() {
       url: url || null,
       email: email || null,
     });
-    setChannels((prev) => [...prev, data]);
-    return data;
+    const channel = keepSecret(data);
+    setChannels((prev) => [...prev, channel]);
+    return channel;
   };
 
   const setChannelActive = async (id, isActive) => {
@@ -66,6 +75,11 @@ export default function useNotificationChannels() {
 
   const resendCode = async (id) => {
     await api.post(`/notification-channels/${id}/send-verification`);
+  };
+
+  const rotateSecret = async (id) => {
+    const { data } = await api.post(`/notification-channels/${id}/signing-secret`);
+    replace(keepSecret(data));
   };
 
   const deleteChannel = async (id) => {
@@ -100,5 +114,8 @@ export default function useNotificationChannels() {
     updateChannel,
     verifyChannel,
     resendCode,
+    rotateSecret,
+    newSecret,
+    dismissSecret: () => setNewSecret(null),
   };
 }

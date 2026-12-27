@@ -4,6 +4,7 @@ import {
   Info,
   Bug,
 } from "lucide-react";
+import { formatTime } from "../../utils/dateTime";
 
 
 const levelConfig = {
@@ -66,8 +67,7 @@ export default function LogCard({
 
       <span className="text-xs text-zinc-500 sm:w-20">
         {
-          new Date(log.created_at)
-          .toLocaleTimeString()
+          formatTime(log.created_at)
         }
       </span>
 

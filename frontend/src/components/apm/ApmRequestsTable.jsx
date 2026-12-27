@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../services/api'
 import { formatMs, getApmRange, statusColor } from '../../utils/apm'
+import { formatDateTime } from "../../utils/dateTime";
 
 const PAGE_SIZE = 25
 
@@ -331,7 +332,7 @@ export default function ApmRequestsTable({
               {data.items.map((trace) => (
                 <tr key={trace.id} className="border-b border-[#2a2a2a] last:border-0">
                   <td className="px-5 py-4 text-gray-400">
-                    {new Date(trace.timestamp).toLocaleString()}
+                    {formatDateTime(trace.timestamp)}
                   </td>
                   <td className="px-5 py-4 font-mono text-xs text-gray-400">{trace.method}</td>
                   <td className="px-5 py-4 font-medium">

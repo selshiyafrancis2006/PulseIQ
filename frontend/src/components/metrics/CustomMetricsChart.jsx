@@ -8,6 +8,7 @@ import {
   Tooltip,
   Legend
 } from 'chart.js'
+import { formatDateTime } from "../../utils/dateTime";
 
 ChartJS.register(
   CategoryScale,
@@ -65,7 +66,7 @@ export default function CustomMetricsChart({ metrics = [], metricName = '' }) {
   )].sort((a, b) => Date.parse(a) - Date.parse(b))
 
   const labels = timestamps.map(timestamp =>
-    new Date(timestamp).toLocaleString([], {
+    formatDateTime(timestamp, undefined, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',

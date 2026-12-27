@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { formatDateTime } from "../../utils/dateTime";
 
 const AROUND_MS = 5 * 60 * 1000;
 
@@ -40,7 +41,7 @@ export default function LogDetails({ log }) {
   }
 
   const metadata = [
-    { label: "Timestamp", value: new Date(log.created_at).toLocaleString() },
+    { label: "Timestamp", value: formatDateTime(log.created_at) },
     { label: "Severity", value: log.level },
     { label: "Service", value: log.service },
     { label: "Source", value: log.source },

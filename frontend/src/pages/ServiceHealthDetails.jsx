@@ -5,9 +5,10 @@ import usePolledResource from "../hooks/usePolledResource";
 import ServiceStatusBadge from "../components/serviceHealth/ServiceStatusBadge";
 import ServiceTimeline from "../components/serviceHealth/ServiceTimeline";
 import { formatMs, formatPercent } from "../utils/apm";
+import { formatDateTime } from "../utils/dateTime";
 
 function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : "—";
+  return value ? formatDateTime(value) : "—";
 }
 
 function Section({ title, children }) {

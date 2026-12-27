@@ -21,6 +21,7 @@ import {
   saveView,
   sortProcesses,
 } from '../utils/processes'
+import { formatTime } from "../utils/dateTime";
 
 // How often the page re-checks whether the list has become stale (no requests)
 const CLOCK_INTERVAL_MS = 10000
@@ -217,7 +218,7 @@ export default function Processes() {
           {visibleCollectedAt && (
             <div data-testid="processes-updated" className={`text-sm ${timeClass}`}>
               {isStale || hostOffline ? '● Last reported ' : '● Reported '}
-              {visibleCollectedAt.toLocaleTimeString()}
+              {formatTime(visibleCollectedAt)}
             </div>
           )}
         </div>

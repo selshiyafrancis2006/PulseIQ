@@ -13,6 +13,7 @@ import { apiFetch } from '../../utils/apiFetch'
 import { METRICS } from '../../config/metricNames'
 import { API_BASE_URL } from '../../config/api'
 import { buildMetricChartPoints } from '../../utils/metricChartData'
+import { formatTime } from "../../utils/dateTime";
 
 ChartJS.register(
   CategoryScale,
@@ -63,7 +64,7 @@ export default function MetricChartWidget({ hostId, metric, hostName, timeRange 
 
   const data = {
     labels: chartPoints.map((point) =>
-      new Date(point.timestamp).toLocaleTimeString()
+      formatTime(point.timestamp)
     ),
     datasets: [
       {

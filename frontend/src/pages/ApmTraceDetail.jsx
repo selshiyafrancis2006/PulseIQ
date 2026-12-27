@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { buildWaterfall, SPAN_KIND_STYLES } from '../utils/spanTree'
+import { formatDateTime } from "../utils/dateTime";
 
 function statusColor(status) {
   if (status >= 500) return 'text-red-400'
@@ -125,7 +126,7 @@ export default function ApmTraceDetail() {
                     {trace.status_code}
                   </span>
                   <span>{trace.duration_ms} ms</span>
-                  <span>{new Date(trace.timestamp).toLocaleString()}</span>
+                  <span>{formatDateTime(trace.timestamp)}</span>
                 </>
               )}
               {detail.trace_id && (

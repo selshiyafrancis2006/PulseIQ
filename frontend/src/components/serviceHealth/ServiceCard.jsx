@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import ServiceStatusBadge from "./ServiceStatusBadge";
 import ServiceTimeline from "./ServiceTimeline";
 import { formatMs, formatPercent } from "../../utils/apm";
+import { formatDateTime } from "../../utils/dateTime";
 
 const TYPES = {
   group: { label: "Group", icon: Layers, timeLabel: "Last seen" },
@@ -51,7 +52,7 @@ export default function ServiceCard({ service, range = "24h" }) {
         <p className="mt-4 text-sm text-gray-300">
           {service.reason}
           {service.maintenance_ends_at &&
-            ` until ${new Date(service.maintenance_ends_at).toLocaleString()}`}
+            ` until ${formatDateTime(service.maintenance_ends_at)}`}
         </p>
       )}
 
@@ -71,7 +72,7 @@ export default function ServiceCard({ service, range = "24h" }) {
 
         <Metric
           label={type.timeLabel}
-          value={service.last_seen_at ? new Date(service.last_seen_at).toLocaleString() : "Never"}
+          value={service.last_seen_at ? formatDateTime(service.last_seen_at) : "Never"}
         />
       </dl>
 

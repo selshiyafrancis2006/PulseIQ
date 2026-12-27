@@ -18,6 +18,7 @@ import AlertPagination from "../components/alerts/AlertPagination";
 import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
 import AlertSkeleton from "../components/alerts/AlertSkeleton";
 import HISTORY_FILTERS from "../config/historyFilters";
+import { formatTime } from "../utils/dateTime";
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "", search: "" };
 const FILTER_KEYS = Object.keys(NO_FILTERS);
@@ -727,7 +728,7 @@ export default function AlertHistory() {
       </p>
 
       <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-sm text-gray-400">
-        {lastUpdated && <span>Last updated {lastUpdated.toLocaleTimeString()}</span>}
+        {lastUpdated && <span>Last updated {formatTime(lastUpdated)}</span>}
         <button
           type="button"
           onClick={refresh}

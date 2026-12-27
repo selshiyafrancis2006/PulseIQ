@@ -10,6 +10,7 @@ import {
 } from '../../utils/processes'
 import useHostProcessHistory from '../../hooks/useHostProcessHistory'
 import useHostProcessSparklines from '../../hooks/useHostProcessSparklines'
+import { formatDateTime } from "../../utils/dateTime";
 
 const COLUMN_COUNT = 5
 
@@ -184,14 +185,14 @@ function HistoryChart({ samples, field, label, unit, stroke, bucketSeconds = 0 }
             fill={stroke}
           >
             <title>
-              {new Date(point.time).toLocaleString()}: {point.value.toFixed(2)} {unit}
+              {formatDateTime(point.time)}: {point.value.toFixed(2)} {unit}
             </title>
           </circle>
         ))}
       </svg>
       <div className="flex justify-between text-[10px] text-gray-500">
-        <span>{new Date(start).toLocaleString()}</span>
-        <span>{new Date(end).toLocaleString()}</span>
+        <span>{formatDateTime(start)}</span>
+        <span>{formatDateTime(end)}</span>
       </div>
       {segments.length > 1 && (
         <p className="mt-1 text-[10px] text-gray-500">
@@ -339,7 +340,7 @@ function ProcessRow({ process, maxMemory, highlight, expanded, onToggle, indent,
               <Detail label="User" value={process.user} />
               <Detail
                 label="Started"
-                value={process.started_at && new Date(process.started_at).toLocaleString()}
+                value={process.started_at && formatDateTime(process.started_at)}
               />
               <Detail label="Threads" value={process.threads} />
               <Detail

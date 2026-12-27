@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import useHostProcessEvents from '../../hooks/useHostProcessEvents'
+import { formatDateTime } from "../../utils/dateTime";
 
 const RANGES = [
   { value: '1h', label: 'Last hour' },
@@ -10,7 +11,7 @@ const RANGES = [
 
 function formatEventTime(value) {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? 'Unknown time' : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? 'Unknown time' : formatDateTime(date)
 }
 
 export default function ProcessActivityFeed({ hostId, refreshKey = null }) {

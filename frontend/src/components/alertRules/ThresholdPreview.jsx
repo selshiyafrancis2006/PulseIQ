@@ -11,11 +11,12 @@ import {
   YAxis
 } from "recharts";
 import { previewAlertRule } from "../../services/alert.service";
+import { formatDateTime } from "../../utils/dateTime";
 
 const HOURS_OPTIONS = [6, 24, 72];
 
 const formatTime = (ms) =>
-  new Date(ms).toLocaleString([], {
+  formatDateTime(ms, undefined, {
     month: "short",
     day: "numeric",
     hour: "2-digit",

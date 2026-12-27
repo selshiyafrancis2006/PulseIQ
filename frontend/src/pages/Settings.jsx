@@ -1,8 +1,15 @@
+import { useState } from "react";
+
 import AccountSection from "../components/settings/AccountSection";
+import HistorySection from "../components/settings/HistorySection";
+import PreferencesSection from "../components/settings/PreferencesSection";
 import NotificationChannels from "../components/settings/NotificationChannels";
 import ServerSections from "../components/settings/ServerSections";
 
 export default function Settings() {
+  // Saving preferences redraws every time on the page in the new zone.
+  const [version, setVersion] = useState(0);
+
   return (
     <div className="space-y-8 text-white">
       <div>
@@ -19,7 +26,11 @@ export default function Settings() {
       {/* Its own heading is the section title. */}
       <NotificationChannels />
 
+      <PreferencesSection onSaved={() => setVersion((value) => value + 1)} />
+
       <ServerSections />
+
+      <HistorySection key={version} />
     </div>
   );
 }

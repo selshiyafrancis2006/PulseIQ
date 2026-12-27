@@ -1,3 +1,4 @@
+import { formatDateTime } from "../../utils/dateTime";
 const COLORS = {
   Healthy: "bg-emerald-500",
   Degraded: "bg-yellow-500",
@@ -13,7 +14,7 @@ const RANGE_LABELS = {
 };
 
 const bucketLabel = (start, range) =>
-  new Date(start).toLocaleString([], {
+  formatDateTime(start, undefined, {
     ...(range === "7d" && { month: "short", day: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",

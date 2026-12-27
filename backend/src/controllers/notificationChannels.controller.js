@@ -4,6 +4,8 @@ const { sendToChannel, isEmailConfigured } = require('../services/notification.s
 const { recordDelivery } = require('../services/channelDelivery.service');
 const { sendCode, confirmCode } = require('../services/channelVerification.service');
 const { encryptUrl, decryptUrl } = require('../services/notificationChannelCrypto.service');
+const { recordChange } = require('../services/configHistory.service');
+const { createSigningSecret } = require('../utils/webhookSignature');
 
 const CHANNEL_TYPES = ['slack', 'webhook', 'email'];
 const MAX_CHANNELS_PER_USER = 10;
@@ -59,6 +61,7 @@ function toPublic(row) {
             : null,
         email_hint: row.type === 'email' ? maskEmail(row.email) : null,
         verified: row.type !== 'email' || Boolean(row.email_verified_at),
+        signed: Boolean(row.signing_secret),
         last_delivery_at: row.last_delivery_at ?? null,
         last_delivery_ok: row.last_delivery_ok ?? null,
         last_delivery_error: row.last_delivery_error ?? null
@@ -163,11 +166,15 @@ const createChannel = async (req, res) => {
             });
         }
 
+        const secret = type === 'webhook' ? createSigningSecret() : null;
+
         const result = await db.query(
-            `INSERT INTO notification_channels (user_id, type, name, url, email)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [req.user.id, type, name.trim(), channelUrl, channelEmail]
+            `INSERT INTO notification_channels (user_id, type, name, url, email, signing_secret)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [req.user.id, type, name.trim(), channelUrl, channelEmail,
+                secret && encryptUrl(secret)]
         );
+        await recordChange(req.user.id, 'Channel added', `${name.trim()} (${type})`);
 
         const verificationError = type === 'email'
             ? await sendCode(result.rows[0], req.user.email)
@@ -175,6 +182,8 @@ const createChannel = async (req, res) => {
 
         res.status(201).json({
             ...toPublic(result.rows[0]),
+            // Returned only here and when rotated.
+            ...(secret && { signing_secret: secret }),
             ...(verificationError && { verification_error: verificationError })
         });
     } catch (error) {
@@ -260,6 +269,18 @@ const updateChannel = async (req, res) => {
             [name.trim(), isActive, Number(id), req.user.id, url, email, destinationChanged]
         );
 
+        const changes = [
+            name.trim() !== channel.name && 'name',
+            isActive !== channel.is_active && (isActive ? 'resumed' : 'paused'),
+            destinationChanged && 'destination'
+        ].filter(Boolean);
+
+        if (changes.length) {
+            await recordChange(
+                req.user.id, 'Channel updated', `${name.trim()}: ${changes.join(', ')}`
+            );
+        }
+
         const verificationError = destinationChanged && channel.type === 'email'
             ? await sendCode(result.rows[0], req.user.email)
             : null;
@@ -290,6 +311,7 @@ const verifyChannel = async (req, res) => {
             });
         }
 
+        await recordChange(req.user.id, 'Email verified', row.name);
         res.json(toPublic(row));
     } catch (error) {
         console.error('Verify channel failed:', error);
@@ -327,12 +349,13 @@ const deleteChannel = async (req, res) => {
 
     try {
         const result = await db.query(
-            'DELETE FROM notification_channels WHERE id = $1 AND user_id = $2 RETURNING id',
+            'DELETE FROM notification_channels WHERE id = $1 AND user_id = $2 RETURNING name',
             [Number(id), req.user.id]
         );
         if (!result.rows.length) {
             return res.status(404).json({ message: 'Channel not found' });
         }
+        await recordChange(req.user.id, 'Channel deleted', result.rows[0].name);
         res.json({ message: 'Channel deleted' });
     } catch (error) {
         console.error('Delete channel failed:', error);
@@ -346,7 +369,9 @@ const testChannel = async (req, res) => {
 
     try {
         const result = await db.query(
-            'SELECT * FROM notification_channels WHERE id = $1 AND user_id = $2',
+            `SELECT *, (SELECT timezone FROM users
+                        WHERE users.id = notification_channels.user_id) AS time_zone
+             FROM notification_channels WHERE id = $1 AND user_id = $2`,
             [Number(id), req.user.id]
         );
         if (!result.rows.length) {
@@ -382,7 +407,32 @@ const testChannel = async (req, res) => {
     }
 };
 
+// Creates or replaces a webhook's secret. The old one stops working at once.
+const rotateSigningSecret = async (req, res) => {
+    const { id } = req.params;
+    if (!validateId(id)) return res.status(400).json({ message: 'Invalid channel ID' });
+
+    try {
+        const secret = createSigningSecret();
+        const result = await db.query(
+            `UPDATE notification_channels SET signing_secret = $3
+             WHERE id = $1 AND user_id = $2 AND type = 'webhook' RETURNING *`,
+            [Number(id), req.user.id, encryptUrl(secret)]
+        );
+        if (!result.rows.length) {
+            return res.status(404).json({ message: 'Webhook channel not found' });
+        }
+
+        await recordChange(req.user.id, 'Webhook secret generated', result.rows[0].name);
+        res.json({ ...toPublic(result.rows[0]), signing_secret: secret });
+    } catch (error) {
+        console.error('Rotate signing secret failed:', error.message);
+        res.status(500).json({ message: 'Failed to generate a signing secret' });
+    }
+};
+
 module.exports = {
+    rotateSigningSecret,
     listChannels,
     createChannel,
     updateChannel,

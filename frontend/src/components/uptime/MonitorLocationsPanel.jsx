@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import useHosts from '../../hooks/useHosts';
 import { apiFetch } from '../../utils/apiFetch';
 import { API_BASE_URL } from '../../config/api';
+import { formatDateTime } from "../../utils/dateTime";
 
 function formatDate(value) {
   if (!value) return 'Never';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? 'Unknown' : formatDateTime(date);
 }
 
 function hostStatusClass(status) {

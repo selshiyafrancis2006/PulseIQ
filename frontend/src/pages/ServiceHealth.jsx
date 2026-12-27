@@ -10,6 +10,7 @@ import ServiceHealthToolbar from "../components/serviceHealth/ServiceHealthToolb
 import ServiceList from "../components/serviceHealth/ServiceList";
 import ServiceSkeleton from "../components/serviceHealth/ServiceSkeleton";
 import EmptyState from "../components/serviceHealth/EmptyState";
+import { formatTime } from "../utils/dateTime";
 
 export default function ServiceHealth() {
   const [range, setRange] = useState("24h");
@@ -127,7 +128,7 @@ export default function ServiceHealth() {
 
       {updatedAt && (
         <p className="text-xs text-gray-500">
-          Last updated: {new Date(updatedAt).toLocaleTimeString()}
+          Last updated: {formatTime(updatedAt)}
         </p>
       )}
 

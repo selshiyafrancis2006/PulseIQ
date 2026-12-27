@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAlertDetails } from "../../services/alertHistory.service";
 import AlertMetricChart from "./AlertMetricChart";
+import { formatDateTime } from "../../utils/dateTime";
 
 const EVENT_LABELS = {
   trigger: "Triggered",
@@ -35,7 +36,7 @@ const RULE_ROWS = [
   ["no_data_minutes", "No-data after (minutes)"],
 ];
 
-const formatTime = (value) => (value ? new Date(value).toLocaleString() : "");
+const formatTime = (value) => (value ? formatDateTime(value) : "");
 
 function Section({ title, children }) {
   return (

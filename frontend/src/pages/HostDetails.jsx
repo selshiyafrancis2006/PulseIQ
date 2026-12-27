@@ -13,6 +13,7 @@ import {
   formatMemory,
   formatRate,
 } from '../utils/hostStatus';
+import { formatDate } from "../utils/dateTime";
 
 function InfoCard({ title, children }) {
   return (
@@ -351,7 +352,7 @@ export default function HostDetails() {
               label="Registered"
               value={
                 host.created_at
-                  ? new Date(host.created_at).toLocaleDateString()
+                  ? formatDate(host.created_at)
                   : null
               }
             />

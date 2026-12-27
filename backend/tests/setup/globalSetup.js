@@ -27,6 +27,12 @@ module.exports = async function globalSetup() {
     try {
         await client.connect();
 
+        // Preferences, webhook signing and change history.
+        await client.query(require('fs').readFileSync(
+            path.resolve(__dirname, '../../migrations/20261229_configuration_tier3.sql'),
+            'utf8'
+        ));
+
         // Account sessions and channel verification.
         await client.query(require('fs').readFileSync(
             path.resolve(__dirname, '../../migrations/20261228_configuration_tier2.sql'),

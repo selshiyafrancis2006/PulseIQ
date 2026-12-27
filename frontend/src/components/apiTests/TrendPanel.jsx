@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDateTime } from "../../utils/dateTime";
 
 const RANGES = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days']];
 
@@ -15,7 +16,7 @@ function Bars({ title, points, heightFor, labelFor, colorFor }) {
         {points.map((point) => (
           <div
             key={point.start}
-            title={`${new Date(point.start).toLocaleString()}: ${labelFor(point)}`}
+            title={`${formatDateTime(point.start)}: ${labelFor(point)}`}
             className={`min-w-[4px] flex-1 rounded-t ${colorFor(point)}`}
             style={{ height: `${Math.max(4, heightFor(point))}%` }}
           />

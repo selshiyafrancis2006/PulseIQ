@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
+import { formatDateTime } from "../utils/dateTime";
 
 const inputClass =
   'mt-2 w-full rounded-lg border border-[#303030] bg-[#111] px-4 py-3 text-sm text-white outline-none focus:border-emerald-500';
@@ -256,7 +257,7 @@ export default function StatusPageIncidents({ monitors = [] }) {
                   <p className="text-xs capitalize text-emerald-400">{update.status}</p>
                   <p className="mt-1 whitespace-pre-wrap text-sm text-gray-300">{update.message}</p>
                   <p className="mt-1 text-xs text-gray-500">
-                    {new Date(update.created_at).toLocaleString()}
+                    {formatDateTime(update.created_at)}
                   </p>
                 </div>
               ))}

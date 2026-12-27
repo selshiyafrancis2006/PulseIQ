@@ -2,6 +2,7 @@ import { severityConfig } from "../../config/alertSeverity";
 import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { formatMetricValue } from "../../utils/metricFormatting";
+import { formatDateTime } from "../../utils/dateTime";
 
 function formatAlertDuration(startTimestamp, endTimestamp) {
   const start = Date.parse(startTimestamp);
@@ -88,7 +89,7 @@ export default function AlertCard({
   );
   const resolvedAtLabel =
     Number.isFinite(resolvedAtMs)
-      ? new Date(resolvedAtMs).toLocaleString()
+      ? formatDateTime(resolvedAtMs)
       : "";
 
   const severity =
@@ -154,7 +155,7 @@ export default function AlertCard({
         </div>
 
         <span className="text-gray-400 text-xs">
-          {new Date(alert.timestamp).toLocaleString()}
+          {formatDateTime(alert.timestamp)}
         </span>
       </div>
 
@@ -199,7 +200,7 @@ export default function AlertCard({
       {alert.escalated_at && (
         <p className="mt-1 text-sm text-gray-400">
           Opened as warning, escalated to critical{" · "}
-          {new Date(alert.escalated_at).toLocaleString()}
+          {formatDateTime(alert.escalated_at)}
         </p>
       )}
 
@@ -274,7 +275,7 @@ export default function AlertCard({
               )}
               {alert.process_pid != null && <p>PID: {alert.process_pid}</p>}
               {alert.process_started_at && (
-                <p>Started: {new Date(alert.process_started_at).toLocaleString()}</p>
+                <p>Started: {formatDateTime(alert.process_started_at)}</p>
               )}
             </div>
           )}
@@ -352,7 +353,7 @@ export default function AlertCard({
                 ? ` by ${alert.acknowledged_by_email}`
                 : ""}
               {" · "}
-              {new Date(alert.acknowledged_at).toLocaleString()}
+              {formatDateTime(alert.acknowledged_at)}
             </span>
             {!alert.resolved_at && (
               <button

@@ -16,6 +16,7 @@ import {
   Tooltip,
   Legend
 } from 'chart.js'
+import { formatTime } from "../utils/dateTime";
 
 ChartJS.register(
   CategoryScale,
@@ -87,7 +88,7 @@ export default function App() {
               data
             ]);
             setLastUpdated(
-              new Date().toLocaleTimeString()
+              formatTime(Date.now())
             );
           }
         } catch {
@@ -289,8 +290,7 @@ export default function App() {
   ========================= */
 
   const labels = metrics.map(metric =>
-    new Date(metric.timestamp)
-      .toLocaleTimeString([], {
+    formatTime(metric.timestamp, undefined, {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit'

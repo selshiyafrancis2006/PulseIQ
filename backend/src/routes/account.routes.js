@@ -4,6 +4,8 @@ const accountService = require('../services/account.service');
 const { closeUserSockets } = require('../services/websocket.service');
 const { createPasswordCheckLimiter } = require('../middleware/authRateLimit.middleware');
 const { passwordError } = require('../utils/accountRules');
+const { getPreferences, updatePreferences } = require('../services/preferences.service');
+const { recordChange, listChanges } = require('../services/configHistory.service');
 
 const router = express.Router();
 // Stops a stolen session from being used to guess the password.
@@ -25,6 +27,7 @@ router.post('/password', passwordLimiter, async (req, res) => {
         if (!token) return res.status(400).json({ error: 'Current password is incorrect' });
 
         closeUserSockets(req.user.id);
+        await recordChange(req.user.id, 'Password changed');
         return res.json({ token });
     } catch (error) {
         console.error('Change password failed:', error.message);
@@ -53,6 +56,42 @@ router.delete('/', passwordLimiter, async (req, res) => {
     } catch (error) {
         console.error('Delete account failed:', error.message);
         return res.status(500).json({ error: 'Failed to delete account' });
+    }
+});
+
+router.get('/preferences', async (req, res) => {
+    try {
+        return res.json(await getPreferences(req.user.id));
+    } catch (error) {
+        console.error('Get preferences failed:', error.message);
+        return res.status(500).json({ error: 'Failed to load preferences' });
+    }
+});
+
+router.put('/preferences', async (req, res) => {
+    try {
+        const { error, changed } = await updatePreferences(req.user.id, req.body || {});
+        if (error) return res.status(400).json({ error });
+
+        const preferences = await getPreferences(req.user.id);
+        await recordChange(
+            req.user.id,
+            'Preferences changed',
+            changed.map((key) => `${key}: ${preferences[key] ?? 'default'}`).join(', ')
+        );
+        return res.json(preferences);
+    } catch (error) {
+        console.error('Save preferences failed:', error.message);
+        return res.status(500).json({ error: 'Failed to save preferences' });
+    }
+});
+
+router.get('/history', async (req, res) => {
+    try {
+        return res.json(await listChanges(req.user.id));
+    } catch (error) {
+        console.error('Get change history failed:', error.message);
+        return res.status(500).json({ error: 'Failed to load history' });
     }
 });
 

@@ -16,6 +16,10 @@ import MonitorLocationsPanel from '../components/uptime/MonitorLocationsPanel';
 import MonitorNotificationRouting from '../components/uptime/MonitorNotificationRouting';
 import MaintenanceBadge from '../components/uptime/MaintenanceBadge';
 import { maintenanceRanges } from '../utils/maintenance';
+import {
+  formatDateTime as inZone,
+  formatTime as timeInZone,
+} from "../utils/dateTime";
 
 const RANGES = [
   { value: '24h', label: '24 hours' },
@@ -26,14 +30,14 @@ const RANGES = [
 const formatDateTime = (value) => {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '—' : inZone(date);
 };
 
 const formatTime = (value) => {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString([], {
+  return inZone(date, undefined, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -351,7 +355,7 @@ useEffect(() => {
             </div>
           )}
           <p className="mt-3 text-xs text-gray-600">
-            {lastUpdated ? `Last updated ${lastUpdated.toLocaleTimeString()}` : 'Waiting for data'}
+            {lastUpdated ? `Last updated ${timeInZone(lastUpdated)}` : 'Waiting for data'}
           </p>
         </div>
 

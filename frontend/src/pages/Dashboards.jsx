@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import useDashboards from '../hooks/useDashboards'
 import { useNavigate } from 'react-router-dom'
+import { formatDate, formatDateTime } from "../utils/dateTime";
 
 export default function Dashboards() {
 
@@ -169,10 +170,10 @@ export default function Dashboards() {
                     )}
                   </td>
                   <td className="px-5 py-4 text-gray-400">
-                    {new Date(dashboard.updated_at).toLocaleString()}
+                    {formatDateTime(dashboard.updated_at)}
                   </td>
                   <td className="px-5 py-4 text-gray-400">
-                    {new Date(dashboard.created_at).toLocaleDateString()}
+                    {formatDate(dashboard.created_at)}
                   </td>
                   <td className="px-5 py-4 text-right space-x-2">
                     {renamingId === dashboard.id ? (

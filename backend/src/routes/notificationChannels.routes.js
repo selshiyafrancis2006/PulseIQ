@@ -9,7 +9,8 @@ const {
     deleteChannel,
     testChannel,
     verifyChannel,
-    resendVerification
+    resendVerification,
+    rotateSigningSecret
 } = require('../controllers/notificationChannels.controller');
 
 router.get('/', listChannels);
@@ -18,6 +19,7 @@ router.patch('/:id', limitWhen((req) => req.body?.email !== undefined), updateCh
 router.delete('/:id', deleteChannel);
 router.post('/:id/test', channelTestLimiter, testChannel);
 router.post('/:id/verify', verifyChannel);
+router.post('/:id/signing-secret', rotateSigningSecret);
 router.post('/:id/send-verification', channelTestLimiter, resendVerification);
 
 module.exports = router;

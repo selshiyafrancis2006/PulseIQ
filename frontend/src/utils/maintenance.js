@@ -1,3 +1,4 @@
+import { formatDateTime } from "./dateTime";
 // Helpers for the maintenance windows page.
 // The API wants exactly one of ends_at or duration_minutes; this UI always
 // sends duration_minutes, plus starts_at only for a scheduled window.
@@ -120,7 +121,7 @@ export function buildSchedulePayload(form) {
 export function formatWindowDate(value) {
   if (!value) return '-';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '-' : formatDateTime(date);
 }
 
 // What each kind of window silences. Shown under the "Applies to" field.

@@ -9,6 +9,7 @@ import {
   YAxis
 } from 'recharts';
 import { maintenanceRanges } from '../../utils/maintenance';
+import { formatTime } from "../../utils/dateTime";
 
 function ResponseTimeChart({ data }) {
 const chartData = data
@@ -48,7 +49,7 @@ const chartData = data
                 : [`${value} ms`, 'Response Time']
             }
             labelFormatter={(label) =>
-              new Date(label).toLocaleTimeString()
+              formatTime(label)
             }
           />
 

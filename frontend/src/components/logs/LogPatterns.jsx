@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../../services/api";
+import { formatDateTime } from "../../utils/dateTime";
 
 // Similar messages grouped together. Errors unless another level is chosen.
 export default function LogPatterns({ params, onOpen }) {
@@ -68,7 +69,7 @@ export default function LogPatterns({ params, onOpen }) {
               {item.pattern}
             </span>
             <span className="text-xs text-zinc-500">
-              Last seen {new Date(item.last_seen).toLocaleString()}
+              Last seen {formatDateTime(item.last_seen)}
             </span>
           </span>
         </button>

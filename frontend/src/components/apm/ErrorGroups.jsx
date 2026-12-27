@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../services/api'
 import usePageVisible from '../../hooks/usePageVisible'
+import { formatDateTime } from "../../utils/dateTime";
 
 const RANGES = ['1h', '6h', '24h', '7d']
 const REFRESH_MS = 15000
@@ -156,10 +157,10 @@ function FragmentRows({ group, hostId, open, onToggle }) {
         </td>
         <td className="px-5 py-4 font-semibold">{group.count}</td>
         <td className="px-5 py-4 text-gray-400">
-          {new Date(group.first_seen).toLocaleString()}
+          {formatDateTime(group.first_seen)}
         </td>
         <td className="px-5 py-4 text-gray-400">
-          {new Date(group.last_seen).toLocaleString()}
+          {formatDateTime(group.last_seen)}
         </td>
         <td className="px-5 py-4">
           {group.last_trace_id && (

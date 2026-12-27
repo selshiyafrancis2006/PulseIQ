@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { getErrorMessage } from "../../hooks/useNotificationChannels";
+import { formatDateTime } from "../../utils/dateTime";
 
 function LastDelivery({ channel }) {
   if (!channel.last_delivery_at) {
     return <p className="text-xs text-gray-500">Nothing sent yet</p>;
   }
 
-  const when = new Date(channel.last_delivery_at).toLocaleString();
+  const when = formatDateTime(channel.last_delivery_at);
 
   return channel.last_delivery_ok ? (
     <p className="text-xs text-gray-500">Last delivery succeeded {when}</p>

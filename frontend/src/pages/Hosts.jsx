@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import useHosts from '../hooks/useHosts'
 import { getHostStatus, STATUS_META, timeAgo } from '../utils/hostStatus'
 import InstallInstructions from '../components/hosts/InstallInstructions'
+import { formatDate } from "../utils/dateTime";
 
 function parseTagsInput(input) {
   return input
@@ -565,7 +566,7 @@ const closeModal = () => {
                 </td>
 
                 <td className="whitespace-nowrap px-5 py-4 text-gray-400">
-                  {new Date(host.created_at).toLocaleDateString()}
+                  {formatDate(host.created_at)}
                 </td>
 
                 <td className="px-5 py-4">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../../utils/apiFetch'
 import { API_BASE_URL } from '../../config/api'
+import { formatTime } from "../../utils/dateTime";
 
 export default function MonitorStatusWidget({ monitorId }) {
   const [monitor, setMonitor] = useState(null)
@@ -79,7 +80,7 @@ export default function MonitorStatusWidget({ monitorId }) {
 
       {monitor.checked_at && (
         <p className="text-xs text-gray-600 mt-1">
-          Checked {new Date(monitor.checked_at).toLocaleTimeString()}
+          Checked {formatTime(monitor.checked_at)}
         </p>
       )}
 

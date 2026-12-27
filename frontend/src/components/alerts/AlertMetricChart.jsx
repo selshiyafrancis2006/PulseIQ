@@ -1,3 +1,4 @@
+import { formatTime } from "../../utils/dateTime";
 const WIDTH = 480;
 const HEIGHT = 160;
 const PAD = 8;
@@ -55,7 +56,7 @@ export default function AlertMetricChart({ chart }) {
         {summary}. Red line: when the alert opened
         {threshold === null ? "." : "; dashed line: threshold."}
         {" "}
-        {new Date(minT).toLocaleTimeString()} to {new Date(maxT).toLocaleTimeString()}.
+        {formatTime(minT)} to {formatTime(maxT)}.
       </figcaption>
     </figure>
   );

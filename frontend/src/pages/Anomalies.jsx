@@ -3,6 +3,7 @@ import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import HostSelector from '../components/shared/hostSelector'
 import { METRICS, METRIC_NAMES } from '../config/metricNames'
+import { formatDateTime } from "../utils/dateTime";
 
 const PAGE_SIZE = 50
 // Largest page the API accepts.
@@ -442,7 +443,7 @@ export default function Anomalies() {
       if (currentHostRef.current !== hostId) return
 
       const until = data?.muted_until
-        ? ` until ${new Date(data.muted_until).toLocaleString()}`
+        ? ` until ${formatDateTime(data.muted_until)}`
         : ` for ${option.label}`
       const scope = scopeText(anomaly)
 
@@ -677,7 +678,7 @@ export default function Anomalies() {
                 <span className="min-w-0 break-all text-gray-300">
                   {name}
                   <span className="ml-2 text-xs text-gray-500">
-                    until {new Date(mute.muted_until).toLocaleString()}
+                    until {formatDateTime(mute.muted_until)}
                   </span>
                 </span>
                 <button
@@ -722,7 +723,7 @@ export default function Anomalies() {
         }`}
       >
         <td className="px-5 py-4 text-gray-400 whitespace-nowrap">
-          <div>{new Date(startedAt).toLocaleString()}</div>
+          <div>{formatDateTime(startedAt)}</div>
           {duration && (
             <div className="mt-1 text-xs text-gray-500">Lasted {duration}</div>
           )}

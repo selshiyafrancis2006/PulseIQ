@@ -2,6 +2,8 @@ const db = require('../config/db');
 const { checkHttp } = require('./httpCheck.service');
 const nodemailer = require('nodemailer');
 const { decryptUrl } = require('./notificationChannelCrypto.service');
+const { localizeText } = require('../utils/localTime');
+const { SIGNATURE_HEADER, signatureFor } = require('../utils/webhookSignature');
 const { recordDelivery } = require('./channelDelivery.service');
 
 const SEND_TIMEOUT_MS = 5000;
@@ -509,8 +511,8 @@ async function sendEmail(channel, event) {
         await transporter.sendMail({
             from: process.env.SMTP_FROM,
             to: channel.email,
-            subject: message.subject,
-            text: message.text
+            subject: localizeText(message.subject, channel.time_zone),
+            text: localizeText(message.text, channel.time_zone)
         });
     } finally {
         transporter.close();
@@ -561,11 +563,24 @@ async function sendToChannel(channel, event) {
         ? buildSlackPayload(event)
         : buildWebhookPayload(event);
 
+    // Webhook timestamps stay ISO 8601: a program reads them.
+    if (channel.type === 'slack' && payload.text) {
+        payload.text = localizeText(payload.text, channel.time_zone);
+    }
+
+    const body = JSON.stringify(payload);
+    const headers = { 'Content-Type': 'application/json' };
+
+    // An unreadable secret fails the delivery; it is never sent unsigned.
+    if (channel.type === 'webhook' && channel.signing_secret) {
+        headers[SIGNATURE_HEADER] = signatureFor(decryptUrl(channel.signing_secret), body);
+    }
+
     const response = await checkHttp({
         url: channel.url,
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        headers,
+        body,
         timeout_ms: SEND_TIMEOUT_MS
     });
 
@@ -688,7 +703,9 @@ async function notifyUser(
 
     try {
         const result = await db.query(
-            `SELECT id, type, name, url, email
+            `SELECT id, type, name, url, email, signing_secret,
+                    (SELECT timezone FROM users
+                     WHERE users.id = notification_channels.user_id) AS time_zone
              FROM notification_channels
              WHERE user_id = $1
                AND is_active = true

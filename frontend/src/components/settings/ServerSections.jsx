@@ -64,6 +64,12 @@ export default function ServerSections() {
             </Link>
           </li>
           <li className="flex flex-wrap justify-between gap-2">
+            <span className="text-gray-400">Alert thresholds and rules</span>
+            <Link to="/alerts" className="font-semibold text-emerald-400 hover:underline">
+              Manage thresholds
+            </Link>
+          </li>
+          <li className="flex flex-wrap justify-between gap-2">
             <span className="text-gray-400">Prometheus exporter (/metrics)</span>
             {config ? (
               <span className="text-white">

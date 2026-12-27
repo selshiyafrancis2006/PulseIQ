@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { formatDateTime } from "../../utils/dateTime";
 
 // Drawn from the top of a bar to the bottom.
 const LEVELS = [
@@ -11,7 +12,7 @@ const LEVELS = [
 const total = (bucket) =>
   LEVELS.reduce((sum, [level]) => sum + (bucket[level] || 0), 0);
 
-const label = (time) => new Date(time).toLocaleString();
+const label = (time) => formatDateTime(time);
 
 export default function LogsHistogram({ data, error, zoomed, onZoom, onResetZoom }) {
   const chartRef = useRef(null);

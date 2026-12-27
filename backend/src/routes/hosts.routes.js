@@ -1,6 +1,7 @@
 const express = require('express');
 const { getHostProcesses, getHostProcessHistory, getHostProcessSparklines, getHostProcessEvents } = require('../services/hostProcesses.service');
 const { generateApiKey, hashApiKey } = require('../utils/apiKey');
+const { recordChange } = require('../services/configHistory.service');
 const router = express.Router();
 const pool = require('../config/db');
 const { OFFLINE_THRESHOLD_SECONDS, statusSql } = require('../utils/hostStatus');
@@ -509,6 +510,8 @@ router.post('/:id/regenerate-key', async (req, res) => {
             return res.status(404).json({ error: 'Host not found' });
         }
 
+        await recordChange(req.user.id, 'Host API key regenerated', result.rows[0].name);
+
         // Shown once, never stored
         res.json({
             ...result.rows[0],
@@ -546,6 +549,8 @@ router.delete('/:id', async (req, res) => {
                 error: 'Host not found'
             });
         }
+
+        await recordChange(req.user.id, 'Host deleted', result.rows[0].name);
 
         res.json({
             message: 'Host deleted successfully',

@@ -16,6 +16,7 @@ import {
 import { formatMetricValue } from '../../utils/metricFormatting'
 import { METRICS, getMetricAxisId } from '../../config/metricNames'
 import { buildEventDatasets } from '../../utils/chartEvents'
+import { formatDateTime, formatTime } from "../../utils/dateTime";
 
 ChartJS.register(
   CategoryScale,
@@ -100,13 +101,13 @@ export default function MetricsChart({
     const date = new Date(timestamp)
 
     return range && range.minutes >= 1440
-      ? date.toLocaleString([], {
+      ? formatDateTime(date, undefined, {
           month: 'short',
           day: 'numeric',
           hour: '2-digit',
           minute: '2-digit'
         })
-      : date.toLocaleTimeString()
+      : formatTime(date)
   }
 
   const labels = chartPoints.map(point =>

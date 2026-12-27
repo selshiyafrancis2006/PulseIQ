@@ -1,3 +1,4 @@
+import { formatDateTime, formatTime } from "./dateTime";
 // Ranges the APM API accepts (see backend/src/utils/apmRange.js) and how
 // often each is worth refreshing: a 7-day series is expensive to compute
 // and barely changes in 5 seconds.
@@ -39,7 +40,7 @@ export const formatBucketLabel = (timestamp, rangeValue) => {
   const date = new Date(timestamp)
 
   if (rangeValue === '24h' || rangeValue === '7d') {
-    return date.toLocaleString([], {
+    return formatDateTime(date, undefined, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -47,7 +48,7 @@ export const formatBucketLabel = (timestamp, rangeValue) => {
     })
   }
 
-  return date.toLocaleTimeString([], {
+  return formatTime(date, undefined, {
     hour: '2-digit',
     minute: '2-digit',
     ...(rangeValue === '15m' ? { second: '2-digit' } : {})

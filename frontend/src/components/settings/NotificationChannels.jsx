@@ -4,6 +4,7 @@ import useNotificationChannels, {
 } from "../../hooks/useNotificationChannels";
 import api from "../../services/api";
 import ChannelEditForm from "./ChannelEditForm";
+import WebhookSigning from "./WebhookSigning";
 import ChannelStatus from "./ChannelStatus";
 
 const TYPE_LABELS = {
@@ -29,6 +30,9 @@ export default function NotificationChannels() {
     updateChannel,
     verifyChannel,
     resendCode,
+    rotateSecret,
+    newSecret,
+    dismissSecret,
   } = useNotificationChannels();
 
   const [emailEnabled, setEmailEnabled] = useState(true);
@@ -307,6 +311,18 @@ const handleTest = async (id) => {
         </form>
       )}
 
+      {newSecret && (
+        <div role="status" className="space-y-2 rounded-xl border border-yellow-500/40 bg-yellow-500/10 p-4">
+          <p className="text-sm text-yellow-200">
+            Signing secret for {newSecret.name}. Copy it now: it is not shown again.
+          </p>
+          <code className="block select-all break-all text-xs text-white">{newSecret.secret}</code>
+          <button type="button" onClick={dismissSecret} className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white">
+            I have copied it
+          </button>
+        </div>
+      )}
+
       {actionError && (
         <p className="text-sm text-red-400">{actionError}</p>
       )}
@@ -414,6 +430,10 @@ const handleTest = async (id) => {
                     onVerify={verifyChannel}
                     onResend={resendCode}
                   />
+
+                  {channel.type === "webhook" && (
+                    <WebhookSigning channel={channel} onRotate={rotateSecret} />
+                  )}
 
                   {editingId === channel.id && (
                     <ChannelEditForm
