@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import api from '../../services/api'
 import ApmRequestsTable from './ApmRequestsTable'
 
@@ -38,6 +39,23 @@ afterEach(() => {
 })
 
 describe('ApmRequestsTable', () => {
+  test('includes the host ID in distributed trace links', async () => {
+    api.get.mockResolvedValue({
+      data: page([trace(1, { trace_id: 'trace-1' })])
+    })
+
+    render(
+      <MemoryRouter>
+        <ApmRequestsTable hostId={7} range="6h" />
+      </MemoryRouter>
+    )
+
+    const link = await screen.findByRole('link', { name: '/route-1' })
+
+    expect(link).toHaveAttribute('href', '/apm/traces/trace-1?host_id=7')
+  })
+
+
   test('loads the latest requests for the host and range', async () => {
     render(<ApmRequestsTable hostId={7} range="6h" />)
 

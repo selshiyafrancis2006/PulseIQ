@@ -338,7 +338,7 @@ export default function ApmRequestsTable({
                   <td className="px-5 py-4 font-medium">
                     {trace.trace_id ? (
                       <Link
-                        to={`/apm/traces/${encodeURIComponent(trace.trace_id)}`}
+                        to={`/apm/traces/${encodeURIComponent(trace.trace_id)}?host_id=${encodeURIComponent(hostId)}`}
                         className="hover:underline text-emerald-400"
                         title="View distributed trace"
                       >

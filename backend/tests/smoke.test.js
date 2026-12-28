@@ -11,6 +11,13 @@ test('health route responds', async () => {
     expect(res.status).toBe(200);
 });
 
+test('readiness route confirms database connectivity', async () => {
+    const res = await request(app).get('/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+});
+
 
 test('responses include Helmet security headers', async () => {
     const res = await request(app).get('/');

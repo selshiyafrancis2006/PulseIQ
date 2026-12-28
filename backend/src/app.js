@@ -7,7 +7,9 @@ const pool = require('./config/db');
 const { URL } = require('url');
 const jwt = require('jsonwebtoken');
 const JWT_SECRET = require('./config/jwt');
-const corsOptions = require('./config/cors');
+const corsConfig = require('./config/cors');
+const corsOptions = corsConfig;
+const { isOriginAllowed } = corsConfig;
 
 const {
     setWSS
@@ -48,7 +50,16 @@ if (process.env.TRUST_PROXY) {
     app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 }
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({
+    server,
+    verifyClient(info, done) {
+        if (!isOriginAllowed(info.origin)) {
+            return done(false, 403, 'Origin not allowed');
+        }
+
+        return done(true);
+    }
+});
 
 // Initialize websocket service
 setWSS(wss);
@@ -87,6 +98,17 @@ app.use('/api/maintenance-windows', authenticate, maintenanceWindowRoutes);
 // Health Route
 app.get('/', (req, res) => {
     res.json({ message: 'PulseIQ backend is running!' });
+});
+
+// Readiness requires a working database connection.
+// Migrations complete before the server starts in Docker.
+app.get('/ready', async (req, res) => {
+    try {
+        await pool.query('SELECT 1');
+        res.status(200).json({ status: 'ready' });
+    } catch (error) {
+        res.status(503).json({ status: 'not_ready' });
+    }
 });
 
 // WebSocket Connection
@@ -230,5 +252,4 @@ module.exports = {
     app,
     server
 };
-
 

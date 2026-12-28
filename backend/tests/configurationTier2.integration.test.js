@@ -41,6 +41,79 @@ const channels = '/api/notification-channels';
 const lastCode = () => sendMail.mock.calls.at(-1)[0].text.match(/Verification code: (\d{6})/)[1];
 
 describe('accounts', () => {
+    test('account deletion clears historical user references without deleting another users records', async () => {
+        const user = await createUser();
+        const other = await createUser();
+
+        const host = await pool.query(
+            `INSERT INTO hosts (name, api_key_hash, user_id)
+             VALUES ('historical-host', 'historical-key', $1)
+             RETURNING id`,
+            [other.id]
+        );
+
+        const alert = await pool.query(
+            `INSERT INTO alerts (metric_name, metric_value, host_id)
+             VALUES ('cpu_usage', 75, $1)
+             RETURNING id`,
+            [host.rows[0].id]
+        );
+
+        const event = await pool.query(
+            `INSERT INTO alert_events
+                (alert_id, host_id, event_type, user_id, note)
+             VALUES ($1, $2, 'acknowledge', $3, 'Historical acknowledgement')
+             RETURNING id`,
+            [alert.rows[0].id, host.rows[0].id, user.id]
+        );
+
+        const anomaly = await pool.query(
+            `INSERT INTO anomalies
+                (host_id, metric_name, value, baseline_mean,
+                 baseline_stddev, deviation_score, status,
+                 status_updated_by)
+             VALUES ($1, 'cpu_usage', 95, 40, 5, 11,
+                     'acknowledged', $2)
+             RETURNING id`,
+            [host.rows[0].id, user.id]
+        );
+
+        const deleted = await api(user, 'delete', '/api/account', {
+            password: 'password123'
+        });
+
+        expect(deleted.status).toBe(200);
+
+        const survivingEvent = await pool.query(
+            'SELECT user_id, note FROM alert_events WHERE id = $1',
+            [event.rows[0].id]
+        );
+        expect(survivingEvent.rows).toEqual([{
+            user_id: null,
+            note: 'Historical acknowledgement'
+        }]);
+
+        const survivingAnomaly = await pool.query(
+            'SELECT status_updated_by, status FROM anomalies WHERE id = $1',
+            [anomaly.rows[0].id]
+        );
+        expect(survivingAnomaly.rows).toEqual([{
+            status_updated_by: null,
+            status: 'acknowledged'
+        }]);
+
+        expect((await pool.query(
+            'SELECT id FROM hosts WHERE id = $1',
+            [host.rows[0].id]
+        )).rows).toHaveLength(1);
+
+        expect((await pool.query(
+            'SELECT id FROM alerts WHERE id = $1',
+            [alert.rows[0].id]
+        )).rows).toHaveLength(1);
+
+        expect((await get(other)).status).toBe(200);
+    });
     test('changing the password signs out older sessions only', async () => {
         const user = await createUser();
         // A token from before session versions existed.
@@ -107,34 +180,123 @@ describe('accounts', () => {
         expect((await pool.query('SELECT * FROM users')).rows).toHaveLength(0);
     });
 
-    test('deleting an account needs the password and removes only its data', async () => {
-        const user = await createUser();
-        const other = await createUser();
-        const host = await pool.query(
-            `INSERT INTO hosts (name, api_key_hash, user_id) VALUES ('h', 'x', $1) RETURNING id`,
-            [user.id]
+    test('deleting an account needs the password, cascades owned data and preserves other users', async () => {
+    const user = await createUser();
+    const other = await createUser();
+
+    const host = await pool.query(
+        `INSERT INTO hosts (name, api_key_hash, user_id)
+         VALUES ('owned-host', 'owned-key-hash', $1) RETURNING id`,
+        [user.id]
+    );
+
+    const otherHost = await pool.query(
+        `INSERT INTO hosts (name, api_key_hash, user_id)
+         VALUES ('other-host', 'other-key-hash', $1) RETURNING id`,
+        [other.id]
+    );
+
+    const ownedAlert = await pool.query(
+        `INSERT INTO alerts (metric_name, metric_value, host_id, acknowledged_at, acknowledged_by)
+         VALUES ('cpu_usage', 99, $1, NOW(), $2) RETURNING id`,
+        [host.rows[0].id, user.id]
+    );
+
+    const otherAlert = await pool.query(
+        `INSERT INTO alerts (metric_name, metric_value, host_id, acknowledged_at, acknowledged_by)
+         VALUES ('cpu_usage', 80, $1, NOW(), $2) RETURNING id`,
+        [otherHost.rows[0].id, user.id]
+    );
+
+    const dashboard = await pool.query(
+        `INSERT INTO dashboards (user_id, name)
+         VALUES ($1, 'Owned dashboard') RETURNING id`,
+        [user.id]
+    );
+
+    await pool.query(
+        `INSERT INTO monitors (name, url, user_id)
+         VALUES ('owned-monitor', 'https://example.com', $1)`,
+        [user.id]
+    );
+
+    await pool.query(
+        `INSERT INTO logs (level, message, user_id)
+         VALUES ('INFO', 'owned log', $1)`,
+        [user.id]
+    );
+
+    const schedule = await pool.query(
+        `INSERT INTO maintenance_schedules
+            (user_id, weekdays, start_time, duration_minutes, timezone)
+         VALUES ($1, ARRAY[1]::smallint[], '10:00', 60, 'UTC')
+         RETURNING id`,
+        [user.id]
+    );
+
+    const historicalWindow = await pool.query(
+        `INSERT INTO maintenance_windows
+            (user_id, reason, starts_at, ends_at, ended_by)
+         VALUES ($1, 'Other user historical window', NOW(),
+                 NOW() + INTERVAL '1 hour', $2)
+         RETURNING id`,
+        [other.id, user.id]
+    );
+
+    expect((await api(user, 'delete', '/api/account', {
+        password: 'nope'
+    })).status).toBe(400);
+
+    expect((await pool.query(
+        'SELECT id FROM users WHERE id = $1', [user.id]
+    )).rows).toHaveLength(1);
+
+    expect((await api(user, 'delete', '/api/account', {
+        password: 'password123'
+    })).status).toBe(200);
+
+    for (const [table, column, value] of [
+        ['users', 'id', user.id],
+        ['hosts', 'id', host.rows[0].id],
+        ['monitors', 'user_id', user.id],
+        ['alerts', 'id', ownedAlert.rows[0].id],
+        ['logs', 'user_id', user.id],
+        ['dashboards', 'id', dashboard.rows[0].id],
+        ['maintenance_schedules', 'id', schedule.rows[0].id]
+    ]) {
+        const result = await pool.query(
+            `SELECT 1 FROM ${table} WHERE ${column} = $1`,
+            [value]
         );
-        await pool.query(
-            `INSERT INTO alerts (metric_name, metric_value, host_id, acknowledged_at, acknowledged_by)
-             VALUES ('cpu_usage', 99, $1, NOW(), $2)`,
-            [host.rows[0].id, user.id]
-        );
-        await pool.query(`INSERT INTO monitors (name, url, user_id) VALUES ('m', 'https://example.com', $1)`, [user.id]);
-        await pool.query(`INSERT INTO logs (level, message, user_id) VALUES ('INFO', 'x', $1)`, [user.id]);
+        expect(result.rows).toHaveLength(0);
+    }
 
-        expect((await api(user, 'delete', '/api/account', { password: 'nope' })).status).toBe(400);
-        expect((await api(user, 'delete', '/api/account', { password: 'password123' })).status).toBe(200);
+    const survivingAlert = await pool.query(
+        'SELECT acknowledged_by FROM alerts WHERE id = $1',
+        [otherAlert.rows[0].id]
+    );
+    expect(survivingAlert.rows).toEqual([{ acknowledged_by: null }]);
 
-        for (const table of ['users', 'hosts', 'monitors', 'alerts', 'logs']) {
-            const column = table === 'users' ? 'id' : table === 'alerts' ? 'host_id' : 'user_id';
-            const value = table === 'alerts' ? host.rows[0].id : user.id;
-            const left = await pool.query(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [value]);
-            expect([table, left.rows.length]).toEqual([table, 0]);
-        }
+    const survivingWindow = await pool.query(
+        'SELECT user_id, ended_by FROM maintenance_windows WHERE id = $1',
+        [historicalWindow.rows[0].id]
+    );
+    expect(survivingWindow.rows).toEqual([{
+        user_id: other.id,
+        ended_by: null
+    }]);
 
-        expect((await get(user)).status).toBe(401);
-        expect((await get(other)).status).toBe(200);
-    });
+    expect((await pool.query(
+        'SELECT id FROM hosts WHERE id = $1', [otherHost.rows[0].id]
+    )).rows).toHaveLength(1);
+
+    expect((await pool.query(
+        'SELECT id FROM users WHERE id = $1', [other.id]
+    )).rows).toHaveLength(1);
+
+    expect((await get(user)).status).toBe(401);
+    expect((await get(other)).status).toBe(200);
+});
 });
 
 describe('channels', () => {

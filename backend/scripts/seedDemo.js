@@ -90,6 +90,54 @@ async function seed(userId) {
     );
 }
 
+const REQUIRED_TABLES = [
+    'schema_migrations',
+    'users',
+    'hosts',
+    'metrics',
+    'monitors',
+    'monitor_results',
+    'monitor_rollups_1h',
+    'status_pages',
+    'status_page_monitors',
+    'status_page_incidents',
+    'status_page_incident_updates'
+];
+
+async function waitForSchema() {
+    const deadline = Date.now() + 120000;
+    let lastError = null;
+
+    while (Date.now() < deadline) {
+        try {
+            const result = await pool.query(
+                `SELECT table_name,
+                        to_regclass('public.' || quote_ident(table_name)) AS relation
+                 FROM unnest($1::text[]) AS required(table_name)`,
+                [REQUIRED_TABLES]
+            );
+
+            const missing = result.rows
+                .filter(row => !row.relation)
+                .map(row => row.table_name);
+
+            if (missing.length === 0) {
+                console.log('Database and demo seed schema are ready.');
+                return;
+            }
+
+            lastError = new Error(`Missing required tables: ${missing.join(', ')}`);
+        } catch (error) {
+            lastError = error;
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+
+    throw new Error(
+        `Database schema did not become ready within 120 seconds. ${lastError?.message || ''}`
+    );
+}
 async function reportOnce(apiUrl) {
     for (const name of HOSTS) {
         const wave = Math.sin(Date.now() / 60000);
@@ -116,6 +164,8 @@ async function main() {
         setInterval(() => reportOnce(apiUrl).catch(err => console.error(err.message)), 5000);
         return;
     }
+
+    await waitForSchema();
 
     if (process.argv.includes('--reset')) {
         await pool.query('DELETE FROM users WHERE email = $1', [EMAIL]);
