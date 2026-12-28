@@ -31,7 +31,10 @@ async function isCurrentUntracked(client) {
         if (!found.rows[0].name) return false;
     }
 
-    return columnExists(client, 'metric_rollups_5m', 'minute_mask');
+    const hasMinuteMask = await columnExists(client, 'metric_rollups_5m', 'minute_mask');
+    const hasDefaultRuleProvenance = await columnExists(client, 'alert_rules', 'is_default');
+
+    return hasMinuteMask && hasDefaultRuleProvenance;
 }
 
 async function record(client, files) {
@@ -96,11 +99,15 @@ async function migrate(client, { baseline = null, log = console.log } = {}) {
         const pending = files.filter((file) => !done.has(file));
 
         for (const file of pending) {
-            await client.query(read(path.join(DIR, file)));
-            await record(client, [file]);
-            log(`Applied ${file}`);
+            try {
+                await client.query(read(path.join(DIR, file)));
+                await record(client, [file]);
+                log(`Applied ${file}`);
+            } catch (error) {
+                await client.query('ROLLBACK').catch(() => {});
+                throw error;
+            }
         }
-
         return pending;
     } finally {
         await client.query("SELECT pg_advisory_unlock(hashtext('pulseiq:migrate'))");

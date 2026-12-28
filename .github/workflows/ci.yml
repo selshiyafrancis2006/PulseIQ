@@ -228,7 +228,56 @@ jobs:
       - name: Check the app, the API and demo data
         run: |
           curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/ > /dev/null
+
+          docker compose exec -T backend node -e '
+          const pool = require("./src/config/db");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const migrationFiles = fs.readdirSync(path.join(process.cwd(), "migrations"))
+            .filter(file => file.endsWith(".sql"));
+
+          (async () => {
+            const deadline = Date.now() + 120000;
+
+            while (Date.now() < deadline) {
+              try {
+                const { rows } = await pool.query(
+                  "SELECT to_regclass($1) AS users, to_regclass($2) AS migrations",
+                  ["public.users", "public.schema_migrations"]
+                );
+
+                if (rows[0].users && rows[0].migrations) {
+                  const result = await pool.query(
+                    "SELECT COUNT(DISTINCT name)::int AS applied, EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = $2 AND table_name = $3 AND column_name = $4) AS alert_rule_provenance FROM schema_migrations WHERE name = ANY($1)",
+                    [migrationFiles, "public", "alert_rules", "is_default"]
+                  );
+
+                  if (
+                    result.rows[0].applied === migrationFiles.length &&
+                    result.rows[0].alert_rule_provenance
+                  ) {
+                    console.log(`Database schema is ready: ${migrationFiles.length} migrations applied.`);
+                    return;
+                  }
+                }
+              } catch (error) {
+                // Database initialization may still be in progress.
+              }
+
+              await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+
+            throw new Error("Database schema did not become ready within 120 seconds.");
+          })()
+            .catch(error => {
+              console.error(error.message);
+              process.exitCode = 1;
+            })
+            .finally(() => pool.end());
+          '
+
           docker compose exec -T backend node scripts/seedDemo.js
+
           curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/public/status/demo
 
       - name: Show logs on failure

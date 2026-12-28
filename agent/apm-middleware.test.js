@@ -437,9 +437,13 @@ test('omits the service field when no service name is configured', async () => {
 // ---- Step 2: every reported trace is acceptable to the backend -----------
 
 test('a negative duration (clock stepped back) is clamped to 0', async () => {
-    const realNow = Date.now;
+    const originalHrtimeBigint = process.hrtime.bigint;
     let calls = 0;
-    Date.now = () => (calls++ === 0 ? 5000 : 4000);
+
+    process.hrtime.bigint = () => {
+        calls += 1;
+        return calls === 1 ? 5000000000n : 4000000000n;
+    };
 
     let traces;
 
@@ -447,11 +451,10 @@ test('a negative duration (clock stepped back) is clamped to 0', async () => {
         const transport = makeTransport();
         const middleware = build({ transport });
         runRequest(middleware);
-        Date.now = realNow;
         await middleware.stop();
         traces = transport.calls.flat();
     } finally {
-        Date.now = realNow;
+        process.hrtime.bigint = originalHrtimeBigint;
     }
 
     assert.equal(traces[0].duration_ms, 0);

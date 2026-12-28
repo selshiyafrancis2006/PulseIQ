@@ -270,8 +270,9 @@ function createApmMiddleware(options = {}) {
             recorded = true;
 
             try {
-                const durationMs = Math.round(
-                    Number(process.hrtime.bigint() - start) / 1e6
+                const durationMs = Math.max(
+                    0,
+                    Math.round(Number(process.hrtime.bigint() - start) / 1e6)
                 );
 
                 const statusCode = aborted ? CLIENT_CLOSED_STATUS : normalizeStatus(res.statusCode);
