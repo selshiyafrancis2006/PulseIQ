@@ -27,6 +27,7 @@ test('refuses an untracked database that is behind', async () => {
 test('applies only what follows the baseline, and only once', async () => {
     // Represent a table already present at the selected baseline.
     await client.query('CREATE TABLE alert_rules (id SERIAL PRIMARY KEY)');
+    await client.query('CREATE TABLE maintenance_windows (id SERIAL PRIMARY KEY)');
     const applied = await migrate(client, { baseline: '20261231_status_page_tier3.sql', log });
 
     expect(applied).toContain('20270101_password_reset.sql');

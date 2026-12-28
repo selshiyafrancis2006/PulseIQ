@@ -1,10 +1,10 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import Sidebar from '../components/Sidebar'
 import useTimeZone from '../hooks/useTimeZone'
 
 export default function DashboardLayout({ children }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
-  const timeZone = useTimeZone()
+  useTimeZone()
 
   return (
     <div className="flex h-screen min-h-screen bg-[#0f0f0f]">
@@ -35,7 +35,7 @@ export default function DashboardLayout({ children }) {
         </button>
 
         {/* A different zone redraws the page. */}
-        <Fragment key={timeZone ?? ''}>{children}</Fragment>
+        {children}
       </main>
     </div>
   )

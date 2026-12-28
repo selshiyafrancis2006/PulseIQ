@@ -7,34 +7,38 @@ function setWSS(serverWSS) {
 }
 
 function broadcastMetrics(data) {
-
     if (!wss) {
-
-        console.log(
-            'WebSocket server not initialized'
-        );
-
+        console.log('[WS DEBUG] Server not initialized');
         return;
-
     }
 
-    wss.clients.forEach((client) => {
+    const clients = [...wss.clients];
+    let sent = 0;
 
-        if (
-            client.readyState === 1 &&
-            client.hostId === data.host_id &&
-            // Process-page sockets get only process notices
-            client.channel !== 'processes'
-        ) {
-
-            client.send(
-                JSON.stringify(data)
-            );
-
-        }
-
+    console.log('[WS DEBUG] Metric broadcast', {
+        metricHostId: data.host_id,
+        metricHostIdType: typeof data.host_id,
+        clientCount: clients.length,
+        clients: clients.map(client => ({
+            readyState: client.readyState,
+            hostId: client.hostId,
+            hostIdType: typeof client.hostId,
+            channel: client.channel
+        }))
     });
 
+    clients.forEach(client => {
+        if (
+            client.readyState === 1 &&
+            Number(client.hostId) === Number(data.host_id) &&
+            client.channel !== 'processes'
+        ) {
+            client.send(JSON.stringify(data));
+            sent += 1;
+        }
+    });
+
+    console.log('[WS DEBUG] Metric broadcast complete', { sent });
 }
 
 // Tells open Processes pages that a host has a new snapshot. Only a notice is

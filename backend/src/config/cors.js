@@ -22,6 +22,16 @@ function isOriginAllowed(origin) {
     return allowedOrigins.includes(origin);
 }
 
+
+// The page and its WebSocket share an address behind the bundled nginx, so
+// that needs no CORS_ORIGINS entry.
+function isSameHost(origin, host) {
+    try {
+        return Boolean(host) && new URL(origin).host === host.toLowerCase();
+    } catch {
+        return false;
+    }
+}
 const corsOptions = {
     origin(origin, callback) {
         return callback(null, isOriginAllowed(origin));
@@ -31,5 +41,6 @@ const corsOptions = {
 
 module.exports = {
     ...corsOptions,
-    isOriginAllowed
+    isOriginAllowed,
+    isSameHost
 };

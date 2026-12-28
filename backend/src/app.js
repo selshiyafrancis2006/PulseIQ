@@ -9,7 +9,7 @@ const jwt = require('jsonwebtoken');
 const JWT_SECRET = require('./config/jwt');
 const corsConfig = require('./config/cors');
 const corsOptions = corsConfig;
-const { isOriginAllowed } = corsConfig;
+const { isOriginAllowed, isSameHost } = corsConfig;
 
 const {
     setWSS
@@ -53,7 +53,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({
     server,
     verifyClient(info, done) {
-        if (!isOriginAllowed(info.origin)) {
+        if (!isOriginAllowed(info.origin) && !isSameHost(info.origin, info.req.headers.host)) {
             return done(false, 403, 'Origin not allowed');
         }
 
