@@ -324,6 +324,19 @@ async function validateMonitorHttpUrl(input) {
     return validateHttpUrl(input, privateTargetsEnabled());
 }
 
+// The reason a monitor URL would always be refused when checked, or null.
+// A hostname that does not resolve right now is not refused: that can pass.
+async function blockedMonitorUrlReason(input) {
+    try {
+        await validateMonitorHttpUrl(input);
+        return null;
+    } catch (error) {
+        return error.message === 'Monitor hostname could not be resolved'
+            ? null
+            : error.message;
+    }
+}
+
 async function validatePublicTcpTarget(inputHost, inputPort) {
     return validateTcpTarget(inputHost, inputPort, false);
 }
@@ -337,6 +350,7 @@ async function validateMonitorTcpTarget(inputHost, inputPort) {
 }
 
 module.exports = {
+    blockedMonitorUrlReason,
     validatePublicHttpUrl,
     validatePublicTcpTarget,
     validateMonitorHttpUrl,

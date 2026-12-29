@@ -1,5 +1,8 @@
 const db = require('../../config/db');
-const { validateMonitorTcpTarget } = require('../../services/urlSecurity.service');
+const {
+    blockedMonitorUrlReason,
+    validateMonitorTcpTarget
+} = require('../../services/urlSecurity.service');
 const { validateDnsTarget } = require('../../services/dnsCheck.service');
 const { DNS_EXPECTED_VALUES_ERROR, EXPECTED_KEYWORD_ERROR, EXPECTED_STATUS_CODES_ERROR, FAILURE_THRESHOLD_ERROR, HEARTBEAT_GRACE_ERROR, HTTP_SETTINGS_ERROR, MAX_RESPONSE_TIME_ERROR, RENOTIFY_ERROR, SLO_TARGET_ERROR, SLO_WINDOW_ERROR, normalizeTags, validateDnsExpectedValues, validateExpectedKeyword, validateExpectedStatusCodes, validateFailureThreshold, validateHeartbeatGraceSeconds, validateHttpBody, validateHttpHeaders, validateHttpMethod, validateInterval, validateMaxResponseTime, validateMonitorId, validateName, validateRenotify, validateSloTargetPercent, validateSloWindowDays, validateTcpTimeout, validateTimeout, validateUrl } = require('./validation');
 
@@ -286,6 +289,12 @@ if (type === 'HTTP') {
                 return res.status(400).json({ message: urlError });
             }
             url = url.trim();
+
+            // Only a changed URL, so older monitors can still be edited.
+            if (url !== monitor.url) {
+                const blocked = await blockedMonitorUrlReason(url);
+                if (blocked) return res.status(400).json({ message: blocked });
+            }
         }
 
         let tags = monitor.tags || [];

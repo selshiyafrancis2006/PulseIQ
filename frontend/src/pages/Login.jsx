@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
 
@@ -9,6 +9,20 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [canRegister, setCanRegister] = useState(true)
+
+  // Only hides the Sign Up tab. The server enforces the setting itself.
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/api/auth/registration`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data?.open === false) {
+          setCanRegister(false)
+          setIsLogin(true)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   const handleSubmit = async () => {
     setError('')
@@ -63,24 +77,26 @@ export default function Login() {
         </p>
 
         {/* Toggle */}
-        <div className="flex bg-[#1a1a1a] rounded-xl p-1 mb-8">
-          <button
-            onClick={() => setIsLogin(true)}
-            className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
-              isLogin ? 'bg-emerald-400 text-black' : 'text-gray-400'
-            }`}
-          >
-            Login
-          </button>
-          <button
-            onClick={() => setIsLogin(false)}
-            className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
-              !isLogin ? 'bg-emerald-400 text-black' : 'text-gray-400'
-            }`}
-          >
-            Sign Up
-          </button>
-        </div>
+        {canRegister && (
+          <div className="flex bg-[#1a1a1a] rounded-xl p-1 mb-8">
+            <button
+              onClick={() => setIsLogin(true)}
+              className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
+                isLogin ? 'bg-emerald-400 text-black' : 'text-gray-400'
+              }`}
+            >
+              Login
+            </button>
+            <button
+              onClick={() => setIsLogin(false)}
+              className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
+                !isLogin ? 'bg-emerald-400 text-black' : 'text-gray-400'
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
+        )}
 
         {/* Error */}
         {error && (

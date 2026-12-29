@@ -26,7 +26,7 @@ cd PulseIQ
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080> and register. No `.env` file is needed: secrets are generated on first start and kept in a Docker volume. These defaults are for your own machine. Before exposing PulseIQ to a network, set `POSTGRES_PASSWORD` in a `.env` next to `docker-compose.yml` **before the first start**, and put HTTPS in front.
+Open <http://localhost:8080> and register. No `.env` file is needed: secrets are generated on first start and kept in a Docker volume. These defaults are for your own machine. Before exposing PulseIQ to a network, set `POSTGRES_PASSWORD` in a `.env` next to `docker-compose.yml` **before the first start**, and put HTTPS in front. After registering, you can [turn off sign-up](docs/setup.md#turning-off-sign-up).
 
 ### Try it with sample data
 

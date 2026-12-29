@@ -1,6 +1,9 @@
 const db = require('../../config/db');
 const { getMaxMonitorsPerUser } = require('../../config/limits');
-const { validateMonitorTcpTarget } = require('../../services/urlSecurity.service');
+const {
+    blockedMonitorUrlReason,
+    validateMonitorTcpTarget
+} = require('../../services/urlSecurity.service');
 const { validateDnsTarget } = require('../../services/dnsCheck.service');
 const { DNS_EXPECTED_VALUES_ERROR, EXPECTED_KEYWORD_ERROR, EXPECTED_STATUS_CODES_ERROR, FAILURE_THRESHOLD_ERROR, HEARTBEAT_GRACE_ERROR, HTTP_SETTINGS_ERROR, MAX_RESPONSE_TIME_ERROR, RENOTIFY_ERROR, SLO_TARGET_ERROR, SLO_WINDOW_ERROR, normalizeTags, validateDnsExpectedValues, validateExpectedKeyword, validateExpectedStatusCodes, validateFailureThreshold, validateHeartbeatGraceSeconds, validateHttpBody, validateHttpHeaders, validateHttpMethod, validateInterval, validateMaxResponseTime, validateName, validateRenotify, validateSloTargetPercent, validateSloWindowDays, validateTcpTimeout, validateTimeout, validateUrl } = require('./validation');
 
@@ -157,6 +160,9 @@ if (monitor_type === 'HTTP') {
             const urlError = validateUrl(url);
             if (urlError) return res.status(400).json({ message: urlError });
             storedUrl = url.trim();
+
+            const blocked = await blockedMonitorUrlReason(storedUrl);
+            if (blocked) return res.status(400).json({ message: blocked });
         } else if (monitor_type === 'TCP') {
             let target;
             try {

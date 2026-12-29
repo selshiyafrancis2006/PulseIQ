@@ -14,6 +14,16 @@ A new database gets `init.sql`; an existing one gets only the files in `backend/
 
 A new migration must sort after the existing files, and its tables and columns must also be added to `init.sql`.
 
+## Turning off sign-up
+
+Anyone who can reach PulseIQ can create an account. Once you have registered yours, add this to `backend/.env` and restart the backend (`docker compose up -d` with Docker):
+
+```env
+ALLOW_REGISTRATION=false
+```
+
+Existing accounts keep working.
+
 ## Behind an HTTPS proxy
 
 Sign-in, registration, password reset and status page limits are counted per client address. Behind your own HTTPS proxy, every visitor seems to come from the proxy, so they would share one limit. Set the address the frontend container sees the proxy as, in the `.env` next to `docker-compose.yml`:
@@ -68,6 +78,7 @@ SMTP_FROM=
 
 Keep SMTP credentials private. Do not commit actual `.env` files to Git. Email delivery requires valid SMTP configuration.
 ## Private Monitor Targets
+An HTTP monitor whose URL points to a blocked address is refused when you save it, including one meant to be checked only by agents.
 
 By default, PulseIQ only allows monitors to target public IP addresses and public hostnames.
 

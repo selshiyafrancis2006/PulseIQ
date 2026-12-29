@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 
 const {
+    getRegistrationStatus,
     registerUser,
     loginUser
 } = require('../controllers/auth.controller');
@@ -15,6 +16,8 @@ const {
     forgotPassword,
     resetPassword
 } = require('../controllers/passwordReset.controller');
+
+router.get('/registration', getRegistrationStatus);
 
 router.post('/register', registerLimiter, registerUser);
 

@@ -1,7 +1,21 @@
 const authService = require('../services/auth.service');
 const { normalizeEmail, isValidEmail, passwordError } = require('../utils/accountRules');
 
+// Open unless the operator sets ALLOW_REGISTRATION=false.
+const registrationOpen = () =>
+    String(process.env.ALLOW_REGISTRATION || '').trim().toLowerCase() !== 'false';
+
+const getRegistrationStatus = (req, res) => {
+    res.json({ open: registrationOpen() });
+};
+
 const registerUser = async (req, res) => {
+
+    if (!registrationOpen()) {
+        return res.status(403).json({
+            error: 'Registration is turned off on this server'
+        });
+    }
 
     try {
 
@@ -87,6 +101,7 @@ const loginUser = async (req, res) => {
 };
 
 module.exports = {
+    getRegistrationStatus,
     registerUser,
     loginUser
 };
