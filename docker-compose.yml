@@ -62,6 +62,8 @@ services:
       dockerfile: frontend/Dockerfile
     ports:
       - "${WEB_PORT:-8080}:80"
+    environment:
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-127.0.0.1}
     depends_on:
       backend:
         condition: service_healthy

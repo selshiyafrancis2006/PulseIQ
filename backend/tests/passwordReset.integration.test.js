@@ -1,6 +1,7 @@
 const request = require('supertest');
+const WebSocket = require('ws');
 const pool = require('../src/config/db');
-const { app } = require('../src/app');
+const { app, server } = require('../src/app');
 const service = require('../src/services/passwordReset.service');
 
 const email = `reset-${Date.now()}@example.test`;
@@ -47,4 +48,32 @@ test('an expired or replaced link is refused', async () => {
         [userId]
     );
     expect((await reset(second, 'new-password')).status).toBe(400);
+});
+
+test('a reset closes live connections that are already open', async () => {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    const login = await request(app).post('/api/auth/login').send({ email, password: 'new-password' });
+    const socket = new WebSocket(
+        `ws://127.0.0.1:${server.address().port}/ws?channel=logs&token=${login.body.token}`
+    );
+    const closed = new Promise((resolve) => socket.once('close', resolve));
+
+    try {
+        await new Promise((resolve, reject) => {
+            socket.once('open', resolve);
+            socket.once('error', reject);
+        });
+        // The server checks the session after the socket opens.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+
+        const token = tokenFrom(await service.createResetLink(userId));
+        expect((await reset(token, 'newer-password')).status).toBe(200);
+
+        // 1006: the server dropped the connection.
+        await expect(closed).resolves.toBe(1006);
+    } finally {
+        socket.terminate();
+        await new Promise((resolve) => server.close(resolve));
+    }
 });

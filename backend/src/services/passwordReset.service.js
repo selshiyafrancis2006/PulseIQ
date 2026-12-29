@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const { normalizeEmail } = require('../utils/accountRules');
 const { publicAppUrl } = require('../utils/publicAppUrl');
+const { closeUserSockets } = require('./websocket.service');
 const { isEmailConfigured, createSmtpTransporter } = require('./notification.service');
 
 const LIFETIME_MINUTES = 60;
@@ -81,6 +82,10 @@ async function resetPassword(token, newPassword) {
         }
 
         await client.query('COMMIT');
+
+        // Sockets are only checked when they open, so drop the ones already open.
+        if (used.rows.length) closeUserSockets(used.rows[0].user_id);
+
         return used.rows.length > 0;
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});

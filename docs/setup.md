@@ -14,6 +14,18 @@ A new database gets `init.sql`; an existing one gets only the files in `backend/
 
 A new migration must sort after the existing files, and its tables and columns must also be added to `init.sql`.
 
+## Behind an HTTPS proxy
+
+Sign-in, registration, password reset and status page limits are counted per client address. Behind your own HTTPS proxy, every visitor seems to come from the proxy, so they would share one limit. Set the address the frontend container sees the proxy as, in the `.env` next to `docker-compose.yml`:
+
+```env
+TRUSTED_PROXY=172.18.0.1
+```
+
+For a proxy on the Docker host this is usually the gateway of the Compose network (`docker network inspect pulseiq_default`). A range such as `172.18.0.0/16` also works. The proxy must add `X-Forwarded-For`.
+
+Set it only if nobody can reach port 8080 except through the proxy (block it in the firewall). Anyone connecting from a trusted address can fake their own address.
+
 ## Forgotten passwords
 
 With SMTP and `APP_URL` set, the sign-in page emails a reset link. Without email, print one on the server:
