@@ -30,6 +30,7 @@ const hostsRoutes = require('./routes/hosts.routes');
 const apmRoutes = require('./routes/apm.routes');
 const anomalyRoutes = require('./routes/anomaly.routes');
 const dashboardRoutes = require('./routes/dashboard.routes');
+const { inputGuard } = require('./middleware/inputGuard.middleware');
 const agentRateLimit = require('./middleware/agentRateLimit.middleware');
 const { publicStatusLimiter } = require('./middleware/publicRateLimit.middleware');
 const notificationChannelRoutes = require('./routes/notificationChannels.routes');
@@ -40,7 +41,7 @@ const apiTestRoutes = require('./routes/apiTest.routes');
 const prometheusRoutes = require('./routes/prometheus.routes');
 const configurationRoutes = require('./routes/configuration.routes');
 const accountRoutes = require('./routes/account.routes');
-const { isSessionCurrent } = require('./services/session.service');
+const { findSession } = require('./services/session.service');
 
 const app = express();
 // Behind a TLS-terminating reverse proxy, set TRUST_PROXY=1 so req.ip and
@@ -69,6 +70,8 @@ app.use(helmet());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/agent', agentRateLimit, agentRoutes);
+// Agent payloads are cleaned field by field, so they are not refused here.
+app.use(inputGuard);
 app.use(loggerMiddleware);
 app.use('/metrics', prometheusRoutes);
 
@@ -147,8 +150,11 @@ wss.on('connection', async (ws, req) => {
         return;
     }
 
+    let session;
+
     try {
-        if (!(await isSessionCurrent(decoded))) {
+        session = await findSession(decoded);
+        if (!session) {
             ws.close(4401, 'Invalid or expired token');
             return;
         }
@@ -158,7 +164,8 @@ wss.on('connection', async (ws, req) => {
         return;
     }
 
-    ws.userId = decoded.id;
+    ws.userId = session.ownerId;
+    ws.actorId = decoded.id;
 
     // Log notices are per user, not per host.
     if (searchParams.get('channel') === 'logs') {
@@ -175,7 +182,7 @@ wss.on('connection', async (ws, req) => {
 
         const ownership = await pool.query(
             'SELECT id FROM hosts WHERE id = $1 AND user_id = $2',
-            [Number(hostId), decoded.id]
+            [Number(hostId), session.ownerId]
         );
 
         if (ownership.rows.length === 0) {

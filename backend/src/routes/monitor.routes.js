@@ -1,6 +1,9 @@
 ﻿const express = require('express');
 const crypto = require('crypto');
+const { idParam } = require('../middleware/inputGuard.middleware');
 const router = express.Router();
+router.param('id', idParam('Invalid monitor ID'));
+router.param('eventId', idParam('Invalid monitor ID'));
 
 const db = require('../config/db');
 

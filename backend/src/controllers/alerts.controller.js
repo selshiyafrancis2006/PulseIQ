@@ -324,7 +324,7 @@ const getAlerts = async (req, res) => {
             !Number.isInteger(limit) ||
             limit < 1 ||
             limit > 100 ||
-            !Number.isInteger(offset) ||
+            !Number.isSafeInteger(offset) ||
             offset < 0
         ) {
             return res.status(400).json({

@@ -1,23 +1,11 @@
 import { useNavigate } from "react-router-dom";
 import SettingsBlock from "./SettingsBlock";
 import { ChangePasswordForm, DeleteAccountForm } from "./PasswordForms";
-
-// Display only. The server verifies the token on every request.
-function signedInEmail() {
-  try {
-    const payload = localStorage.getItem("token").split(".")[1];
-    const binary = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-
-    return JSON.parse(new TextDecoder().decode(bytes)).email || null;
-  } catch {
-    return null;
-  }
-}
+import { signedIn } from "../../utils/session";
 
 export default function AccountSection() {
   const navigate = useNavigate();
-  const email = signedInEmail();
+  const { email, role } = signedIn();
 
   const signOut = () => {
     localStorage.removeItem("token");
@@ -42,7 +30,7 @@ export default function AccountSection() {
 
       <div className="mt-6 space-y-6 border-t border-[#2a2a2a] pt-6">
         <ChangePasswordForm />
-        <DeleteAccountForm />
+        <DeleteAccountForm member={role !== "owner"} />
       </div>
     </SettingsBlock>
   );

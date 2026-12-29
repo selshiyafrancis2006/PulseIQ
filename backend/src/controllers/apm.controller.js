@@ -4,12 +4,20 @@ const { parseTraceQuery, parseServiceParam } = require('../utils/apmTraceQuery')
 
 // Shared request checks. Returns { hostId, range, service } or null once it
 // has already sent the error response. `service` is the optional filter.
+// A repeated query parameter arrives as an array, so the type matters too.
+const isHostId = (value) => typeof value === 'string' && /^\d{1,10}$/.test(value);
+
 const parseRequest = async (req, res, { needsRange }) => {
 
     const hostId = req.query.host_id;
 
     if (!hostId) {
         res.status(400).json({ error: 'host_id is required' });
+        return null;
+    }
+
+    if (!isHostId(hostId)) {
+        res.status(400).json({ error: 'host_id must be a number' });
         return null;
     }
 
@@ -53,6 +61,10 @@ const getTraces = async (req, res) => {
             return res.status(400).json({ error: 'host_id is required' });
         }
 
+        if (!isHostId(hostId)) {
+            return res.status(400).json({ error: 'host_id must be a number' });
+        }
+
         const parsed = parseTraceQuery(req.query);
 
         if (parsed.error) {
@@ -89,6 +101,10 @@ const getRouteDetail = async (req, res) => {
 
         if (!hostId) {
             return res.status(400).json({ error: 'host_id is required' });
+        }
+
+        if (!isHostId(hostId)) {
+            return res.status(400).json({ error: 'host_id must be a number' });
         }
 
         const parsed = parseTraceQuery(req.query, { requireRoute: true });

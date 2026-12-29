@@ -5,6 +5,7 @@ import HistorySection from "../components/settings/HistorySection";
 import PreferencesSection from "../components/settings/PreferencesSection";
 import NotificationChannels from "../components/settings/NotificationChannels";
 import ServerSections from "../components/settings/ServerSections";
+import TeamSection from "../components/settings/TeamSection";
 
 export default function Settings() {
   // Saving preferences redraws every time on the page in the new zone.
@@ -22,6 +23,8 @@ export default function Settings() {
       </div>
 
       <AccountSection />
+
+      <TeamSection />
 
       {/* Its own heading is the section title. */}
       <NotificationChannels />

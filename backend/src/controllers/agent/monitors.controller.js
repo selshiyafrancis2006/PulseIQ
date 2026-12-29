@@ -1,3 +1,4 @@
+const { MAX_ID } = require('../../middleware/inputGuard.middleware');
 const pool = require('../../config/db');
 const { cleanString } = require('../../utils/agentInput');
 
@@ -61,7 +62,7 @@ async function recordMonitorResult(req, res) {
             error_message
         } = body;
 
-        if (!Number.isSafeInteger(monitor_id) || monitor_id < 1) {
+        if (!Number.isSafeInteger(monitor_id) || monitor_id < 1 || monitor_id > MAX_ID) {
             return res.status(400).json({ error: 'Invalid monitor_id' });
         }
 

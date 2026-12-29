@@ -5,11 +5,11 @@
 jest.mock('../src/config/jwt', () => 'test-jwt-secret');
 
 jest.mock('../src/services/session.service', () => ({
-    isSessionCurrent: jest.fn()
+    findSession: jest.fn()
 }));
 
 const jwt = require('jsonwebtoken');
-const { isSessionCurrent } = require('../src/services/session.service');
+const { findSession } = require('../src/services/session.service');
 const authenticate = require('../src/middleware/auth.middleware');
 
 function createResponse() {
@@ -27,7 +27,7 @@ function createResponse() {
 describe('Authentication middleware security', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        isSessionCurrent.mockResolvedValue(true);
+        findSession.mockResolvedValue({ ownerId: 10, role: 'owner' });
         jwt.verify.mockReturnValue({
             id: 10,
             email: 'student@test.dev',
@@ -80,7 +80,7 @@ describe('Authentication middleware security', () => {
             { algorithms: ['HS256'] }
         );
 
-        expect(isSessionCurrent).toHaveBeenCalledWith({
+        expect(findSession).toHaveBeenCalledWith({
             id: 10,
             email: 'student@test.dev',
             sv: 0
@@ -88,6 +88,25 @@ describe('Authentication middleware security', () => {
 
         expect(next).toHaveBeenCalledTimes(1);
         expect(req.user.id).toBe(10);
+        expect(req.actor).toEqual({ id: 10, email: 'student@test.dev', role: 'owner' });
+    });
+
+    test('keeps the signed-in member separate from the shared account owner', async () => {
+        findSession.mockResolvedValue({ ownerId: 99, role: 'viewer' });
+
+        const req = {
+            method: 'GET',
+            originalUrl: '/api/hosts',
+            headers: { authorization: 'Bearer member-token' }
+        };
+        const res = createResponse();
+        const next = jest.fn();
+
+        await authenticate(req, res, next);
+
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(req.actor).toEqual({ id: 10, email: 'student@test.dev', role: 'viewer' });
+        expect(req.user.id).toBe(99);
     });
 
     test('rejects a token when JWT verification fails', async () => {
@@ -107,7 +126,7 @@ describe('Authentication middleware security', () => {
             await authenticate(req, res, next);
 
             expect(res.status).toHaveBeenCalledWith(401);
-            expect(isSessionCurrent).not.toHaveBeenCalled();
+            expect(findSession).not.toHaveBeenCalled();
             expect(next).not.toHaveBeenCalled();
         } finally {
             console.error.mockRestore();
@@ -115,7 +134,7 @@ describe('Authentication middleware security', () => {
     });
 
     test('rejects a token belonging to an outdated session', async () => {
-        isSessionCurrent.mockResolvedValue(false);
+        findSession.mockResolvedValue(false);
 
         const req = {
             headers: { authorization: 'Bearer old-session-token' }
