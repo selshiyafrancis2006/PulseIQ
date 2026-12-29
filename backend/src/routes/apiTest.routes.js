@@ -2,7 +2,9 @@ const express = require('express');
 const controller = require('../controllers/apiTest.controller');
 const { apiTestRunLimiter } = require('../middleware/apiTestRateLimit.middleware');
 
+const { idParam } = require('../middleware/inputGuard.middleware');
 const router = express.Router();
+router.param('id', idParam());
 
 router.get('/', controller.listApiTests);
 router.post('/', controller.createApiTest);

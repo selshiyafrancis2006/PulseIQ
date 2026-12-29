@@ -14,6 +14,27 @@ A new database gets `init.sql`; an existing one gets only the files in `backend/
 
 A new migration must sort after the existing files, and its tables and columns must also be added to `init.sql`.
 
+## Team accounts
+
+The account owner adds people under **Settings > Team**, choosing a temporary password that each member should change after signing in.
+
+| Role | Can do |
+| --- | --- |
+| Viewer | Read everything the owner sees. Change only their own password. |
+| Editor | Also add, change and delete monitoring items and settings. |
+
+Only the owner manages the team. Removing a member ends their sessions. Deleting the owner account removes its members too.
+
+Limits:
+
+- Give access only to people you trust: viewers can read monitor request headers and bodies, which may hold credentials.
+- Acknowledgements and change history are recorded under the owner's account, not the member who acted.
+- The screens still show edit buttons to viewers; the server refuses the change.
+
+## Backups
+
+See [backup and restore](backup.md).
+
 ## Turning off sign-up
 
 Anyone who can reach PulseIQ can create an account. Once you have registered yours, add this to `backend/.env` and restart the backend (`docker compose up -d` with Docker):

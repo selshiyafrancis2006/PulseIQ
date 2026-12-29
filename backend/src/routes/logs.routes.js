@@ -1,6 +1,8 @@
 const express = require("express");
 
+const { idParam } = require('../middleware/inputGuard.middleware');
 const router = express.Router();
+router.param('id', idParam());
 
 const {
   getLogs,

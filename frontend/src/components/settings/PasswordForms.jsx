@@ -74,7 +74,7 @@ export function ChangePasswordForm() {
   );
 }
 
-export function DeleteAccountForm() {
+export function DeleteAccountForm({ member = false }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -111,8 +111,9 @@ export function DeleteAccountForm() {
   return (
     <form onSubmit={submit} className="max-w-sm space-y-3">
       <p className="text-sm text-red-400">
-        This permanently deletes your account, hosts, monitors, alerts, logs and
-        settings. It cannot be undone.
+        {member
+          ? "This removes your login. The team's data is kept."
+          : "This permanently deletes your account, its team logins, hosts, monitors, alerts, logs and settings. It cannot be undone."}
       </p>
       <Field label="Password" value={password} onChange={setPassword} autoComplete="current-password" />
       {error && <p className="text-sm text-red-400">{error}</p>}

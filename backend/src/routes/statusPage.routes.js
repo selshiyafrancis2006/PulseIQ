@@ -12,7 +12,10 @@ const {
 
 const { clearCacheOnChange } = require('../services/statusPageCache');
 
+const { idParam } = require('../middleware/inputGuard.middleware');
 const router = express.Router();
+router.param('id', idParam());
+router.param('updateId', idParam());
 router.use(clearCacheOnChange);
 
 router.get('/', getConfig);

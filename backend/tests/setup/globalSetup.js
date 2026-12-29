@@ -1287,6 +1287,12 @@ CREATE INDEX IF NOT EXISTS idx_monitor_escalation_stage_channels_channel
             'utf8'
         ));
 
+        // Team members and their roles.
+        await client.query(require('fs').readFileSync(
+            path.join(__dirname, '../../migrations/20270104_team_accounts.sql'),
+            'utf8'
+        ));
+
         // Single-use password reset tokens.
         await client.query(require('fs').readFileSync(
             path.join(__dirname, '../../migrations/20270101_password_reset.sql'),

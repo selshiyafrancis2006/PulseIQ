@@ -85,7 +85,7 @@ function notifyLogs(userId) {
 // accepted again.
 function closeUserSockets(userId) {
     wss?.clients.forEach((client) => {
-        if (client.userId === userId) client.terminate();
+        if (client.userId === userId || client.actorId === userId) client.terminate();
     });
 }
 

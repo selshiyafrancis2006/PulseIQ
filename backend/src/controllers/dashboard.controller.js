@@ -1,5 +1,11 @@
 const dashboardService = require('../services/dashboard.service');
 
+// The column is VARCHAR(255).
+const dashboardNameError = (name) => {
+    if (typeof name !== 'string' || !name.trim()) return 'Dashboard name is required';
+    return name.trim().length > 255 ? 'Dashboard name must be 255 characters or fewer' : null;
+};
+
 const listDashboards = async (req, res) => {
     try {
 
@@ -34,8 +40,9 @@ const createDashboard = async (req, res) => {
 
         const { name } = req.body;
 
-        if (!name || !name.trim()) {
-            return res.status(400).json({ error: 'Dashboard name is required' });
+        const nameError = dashboardNameError(name);
+        if (nameError) {
+            return res.status(400).json({ error: nameError });
         }
 
         const dashboard = await dashboardService.createDashboard(req.user.id, name.trim());
@@ -52,8 +59,9 @@ const renameDashboard = async (req, res) => {
 
         const { name } = req.body;
 
-        if (!name || !name.trim()) {
-            return res.status(400).json({ error: 'Dashboard name is required' });
+        const nameError = dashboardNameError(name);
+        if (nameError) {
+            return res.status(400).json({ error: nameError });
         }
 
         const dashboard = await dashboardService.renameDashboard(req.params.id, req.user.id, name.trim());

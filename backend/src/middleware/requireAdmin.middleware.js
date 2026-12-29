@@ -4,7 +4,8 @@
         .map(id => id.trim())
         .filter(Boolean);
 
-    const userId = req.user?.id;
+    // The person signed in, so a team member does not inherit admin rights.
+    const userId = req.actor?.id ?? req.user?.id;
 
     if (!userId || !adminIds.includes(String(userId))) {
         return res.status(403).json({

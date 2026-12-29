@@ -13,7 +13,9 @@ const {
     deleteGroupController
 } = require('../controllers/serviceHealthGroups.controller');
 
+const { idParam } = require('../middleware/inputGuard.middleware');
 const router = express.Router();
+router.param('groupId', idParam());
 
 router.get('/', getServiceHealthController);
 

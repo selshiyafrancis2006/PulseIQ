@@ -20,7 +20,7 @@ async function changePassword(userId, currentPassword, newPassword) {
     const result = await pool.query(
         `UPDATE users SET password = $1, session_version = session_version + 1
          WHERE id = $2 AND password = $3
-         RETURNING id, email, session_version`,
+         RETURNING id, email, session_version, role`,
         [await bcrypt.hash(newPassword, 10), userId, user.password]
     );
 
@@ -40,4 +40,7 @@ async function deleteAccount(userId, password) {
     return true;
 }
 
-module.exports = { changePassword, deleteAccount };
+const checkPassword = async (userId, password) =>
+    Boolean(await findWithPassword(userId, password));
+
+module.exports = { changePassword, checkPassword, deleteAccount };
