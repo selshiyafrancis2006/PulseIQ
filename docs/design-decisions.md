@@ -75,9 +75,3 @@ Baselines use the median and median absolute deviation, so a few spikes do not w
 ## Uptime scheduling
 
 Due monitors are claimed with `FOR UPDATE SKIP LOCKED` and a claim token with an expiry, so a slow check is not started twice and a crashed one is picked up again. Checks refuse private and loopback addresses by default, to stop users probing the server's own network.
-
-## Questions to prepare for
-
-- Why PostgreSQL and not a time-series database? One service to run and back up; rollups and retention cover the expected size. A time-series store would be the next step for many hosts.
-- What breaks with two backend instances? In-memory state (above), and scheduled jobs that are not claimed row by row would need checking.
-- How would you scale ingestion? Batch inserts, partition raw tables by time, then move jobs into a separate worker.
