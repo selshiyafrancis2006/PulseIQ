@@ -1,16 +1,47 @@
 const db = require('../config/db');
-const { notifyUser } = require('./notification.service');
+const {
+    enqueueAlertNotification,
+    processAlertNotificationOutbox
+} = require('./alertNotificationOutbox.service');
 
 const {
     OFFLINE_THRESHOLD_SECONDS,
     statusSql
 } = require('../utils/hostStatus');
 
-async function sendHostLifecycleNotification(userId, event) {
+// Saves the alert and its notification together, so a failed or interrupted
+// send is retried by the outbox. Returns true if an alert was created.
+async function recordLifecycleAlert(host, sql, params, type, message) {
+    const client = await db.connect();
+
     try {
-        await notifyUser(userId, event);
+        await client.query('BEGIN');
+
+        const result = await client.query(sql, params);
+        const alert = result.rows[0];
+
+        if (alert && host.user_id) {
+            await enqueueAlertNotification(client, {
+                userId: host.user_id,
+                // Keeps "recovered" behind the "offline" it follows.
+                groupKey: `host-lifecycle:${host.id}`,
+                alertId: alert.id,
+                event: {
+                    type,
+                    host: { id: host.id, name: host.name },
+                    message,
+                    occurredAt: new Date().toISOString()
+                }
+            });
+        }
+
+        await client.query('COMMIT');
+        return Boolean(alert);
     } catch (error) {
-        console.error('Host lifecycle notification failed:', error.message);
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
     }
 }
 
@@ -36,6 +67,8 @@ async function checkHostStatus() {
         FROM hosts
         WHERE last_seen_at IS NOT NULL
     `, [OFFLINE_THRESHOLD_SECONDS]);
+
+    let queued = false;
 
     for (const host of result.rows) {
         // Account-wide and host windows mute host alerts. Nothing is recorded,
@@ -67,7 +100,9 @@ async function checkHostStatus() {
 
             // Insert an offline event only if the host is still
             // stale and no unresolved outage already exists.
-            const inserted = await db.query(`
+            const created = await recordLifecycleAlert(
+                host,
+                `
                 INSERT INTO alerts (
                     metric_name,
                     metric_value,
@@ -102,22 +137,17 @@ async function checkHostStatus() {
                         )
                   )
                 RETURNING id
-            `, [host.id, OFFLINE_THRESHOLD_SECONDS]);
+            `,
+                [host.id, OFFLINE_THRESHOLD_SECONDS],
+                'HOST_OFFLINE',
+                `Host ${host.name} has stopped reporting.`
+            );
 
-            if (inserted.rowCount > 0) {
+            if (created) {
+                queued = true;
                 console.log(
                     `Host offline alert created (host_id: ${host.id})`
                 );
-
-                await sendHostLifecycleNotification(host.user_id, {
-                    type: 'HOST_OFFLINE',
-                    host: {
-                        id: host.id,
-                        name: host.name
-                    },
-                    message: `Host ${host.name} has stopped reporting.`,
-                    occurredAt: new Date().toISOString()
-                });
             }
 
             continue;
@@ -131,7 +161,9 @@ async function checkHostStatus() {
         ) {
             // One statement, so the outage is closed exactly when the
             // recovery event is recorded.
-            const recovered = await db.query(`
+            const created = await recordLifecycleAlert(
+                host,
+                `
                 WITH recovery AS (
                 INSERT INTO alerts (
                     metric_name,
@@ -178,29 +210,23 @@ async function checkHostStatus() {
                       AND alerts.resolved_at IS NULL
                 )
                 SELECT id FROM recovery
-            `, [
-                host.id,
-                latestEvent.timestamp,
-                latestEvent.id
-            ]);
+            `,
+                [host.id, latestEvent.timestamp, latestEvent.id],
+                'HOST_RECOVERED',
+                `Host ${host.name} is reporting again.`
+            );
 
-            if (recovered.rowCount > 0) {
+            if (created) {
+                queued = true;
                 console.log(
                     `Host recovered (host_id: ${host.id}, name: ${host.name})`
                 );
-
-                await sendHostLifecycleNotification(host.user_id, {
-                    type: 'HOST_RECOVERED',
-                    host: {
-                        id: host.id,
-                        name: host.name
-                    },
-                    message: `Host ${host.name} is reporting again.`,
-                    occurredAt: new Date().toISOString()
-                });
             }
         }
     }
+
+    // First attempt now; alertNotification.job.js retries what fails.
+    if (queued) await processAlertNotificationOutbox();
 }
 
 module.exports = { checkHostStatus };

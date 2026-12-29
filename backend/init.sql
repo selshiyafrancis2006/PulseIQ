@@ -1,3 +1,6 @@
+-- This file assumes UTC, also when run with psql.
+SET TIME ZONE 'UTC';
+
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,

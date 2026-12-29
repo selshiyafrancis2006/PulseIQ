@@ -57,6 +57,9 @@ async function migrate(client, { baseline = null, log = console.log } = {}) {
     await client.query("SELECT pg_advisory_lock(hashtext('pulseiq:migrate'))");
 
     try {
+        // The schema files assume UTC, whatever the database's default is.
+        await client.query("SET TIME ZONE 'UTC'");
+
         const tracked = (await client.query("SELECT to_regclass('schema_migrations') AS name"))
             .rows[0].name;
         const installed = (await client.query("SELECT to_regclass('users') AS name"))
@@ -110,6 +113,7 @@ async function migrate(client, { baseline = null, log = console.log } = {}) {
         }
         return pending;
     } finally {
+        await client.query('RESET TIME ZONE');
         await client.query("SELECT pg_advisory_unlock(hashtext('pulseiq:migrate'))");
     }
 }

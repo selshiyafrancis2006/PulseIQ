@@ -3,7 +3,7 @@ jest.mock('../src/services/notification.service', () => {
 
     return {
         ...actual,
-        notifyUser: jest.fn().mockResolvedValue([])
+        notifyUser: jest.fn()
     };
 });
 
@@ -56,7 +56,7 @@ async function lifecycleEvents(hostId) {
 
 beforeEach(() => {
     notifyUser.mockClear();
-    notifyUser.mockResolvedValue([]);
+    notifyUser.mockResolvedValue([{ channel_id: 1, ok: true }]);
 });
 
 beforeAll(async () => {
@@ -108,7 +108,10 @@ test('offline and recovered events are created once per outage', async () => {
             type: 'HOST_OFFLINE',
             host: { id: hostId, name: 'lifecycle-host' },
             message: 'Host lifecycle-host has stopped reporting.'
-        })
+        }),
+        null,
+        false,
+        { throwOnLookupError: true }
     );
 
     // Host reports again -> exactly one recovered event.
@@ -128,7 +131,10 @@ test('offline and recovered events are created once per outage', async () => {
             type: 'HOST_RECOVERED',
             host: { id: hostId, name: 'lifecycle-host' },
             message: 'Host lifecycle-host is reporting again.'
-        })
+        }),
+        null,
+        false,
+        { throwOnLookupError: true }
     );
 
     // Outage 2 after recovery -> a new offline event.
@@ -141,4 +147,23 @@ test('offline and recovered events are created once per outage', async () => {
         'host_offline'
     ]);
     expect(notifyUser).toHaveBeenCalledTimes(3);
+});
+
+test('a failed offline notification is retried', async () => {
+    const hostId = await registerHost('retry-host');
+    notifyUser.mockResolvedValue([{ channel_id: 1, ok: false, error: 'boom' }]);
+    await setLastSeen(hostId, "NOW() - INTERVAL '120 seconds'");
+
+    await checkHostStatus();
+
+    const { rows } = await pool.query(
+        `SELECT status, attempts, pending_channel_ids
+         FROM alert_notification_outbox
+         WHERE group_key = $1`,
+        [`host-lifecycle:${hostId}`]
+    );
+
+    expect(rows).toEqual([
+        { status: 'pending', attempts: 1, pending_channel_ids: [1] }
+    ]);
 });

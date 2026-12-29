@@ -116,7 +116,20 @@ app.get('/ready', async (req, res) => {
 // and agent.routes.js â€” no per-client polling here.
 wss.on('connection', async (ws, req) => {
 
-    const { searchParams } = new URL(req.url, `http://${req.headers.host}`);
+    // Without a listener, one malformed frame would crash the whole process.
+    ws.on('error', (error) => {
+        console.error('WebSocket client error:', error.message);
+    });
+
+    let searchParams;
+
+    try {
+        // Only the query string is needed, so the client's Host header is not used.
+        ({ searchParams } = new URL(req.url, 'http://localhost'));
+    } catch {
+        ws.close(4400, 'Invalid request');
+        return;
+    }
     const token = searchParams.get('token');
     const hostId = searchParams.get('host_id');
 
