@@ -4,3 +4,8 @@
 !**/.env.example
 **/npm-debug.log
 .git
+
+# Not needed to run the backend
+backend/tests
+backend/coverage
+backend/jest.config.js

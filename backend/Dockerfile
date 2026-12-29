@@ -6,17 +6,12 @@ WORKDIR /app
 
 COPY backend/package*.json ./
 
-RUN npm install
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY backend/ ./
 
+# Metric and alert filter lists shared with the frontend
 COPY shared/ /shared/
-
-COPY docs/ /docs/
-
-# Provide repository paths expected by backend integration tests
-COPY agent/ /agent/
-RUN ln -s /app /backend
 
 USER node
 
