@@ -1,7 +1,7 @@
 // Capture notifications instead of sending them.
 jest.mock('../src/services/notification.service', () => ({
     ...jest.requireActual('../src/services/notification.service'),
-    notifyUser: jest.fn().mockResolvedValue([])
+    notifyUser: jest.fn().mockResolvedValue([{ channel_id: 1, ok: true }])
 }));
 
 const {
@@ -87,7 +87,7 @@ async function addWindow(userId, startsOffset, endsOffset) {
 beforeEach(async () => {
     await resetDb();
     notifyUser.mockClear();
-    notifyUser.mockResolvedValue([]);
+    notifyUser.mockResolvedValue([{ channel_id: 1, ok: true }]);
 });
 
 // Let any background notification work finish before the next test.

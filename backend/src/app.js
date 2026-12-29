@@ -128,7 +128,7 @@ wss.on('connection', async (ws, req) => {
     let decoded;
 
     try {
-        decoded = jwt.verify(token, JWT_SECRET);
+        decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     } catch (err) {
         ws.close(4401, 'Invalid or expired token');
         return;

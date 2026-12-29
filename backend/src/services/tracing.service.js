@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const { cleanString, cleanValue } = require('../utils/logRedaction');
 
 // ---------- limits ----------
 
@@ -85,7 +86,7 @@ function sanitizeSpans(rawSpans) {
 
         let attributes = null;
         if (raw.attributes && typeof raw.attributes === 'object' && !Array.isArray(raw.attributes)) {
-            const json = JSON.stringify(raw.attributes);
+            const json = JSON.stringify(cleanValue(raw.attributes));
             if (json.length <= MAX_ATTRIBUTES_JSON) attributes = json;
         }
 
@@ -107,13 +108,13 @@ function sanitizeSpans(rawSpans) {
 function sanitizeError(raw) {
     if (!raw || typeof raw !== 'object') return null;
 
-    const errorClass = cleanText(raw.class, 100);
+    const errorClass = cleanString(cleanText(raw.class, 100));
     if (!errorClass) return null;
 
     return {
         error_class: errorClass,
-        message: cleanText(raw.message, 1000),
-        stack: typeof raw.stack === 'string' ? raw.stack.slice(0, 4000) : ''
+        message: cleanString(cleanText(raw.message, 1000)),
+        stack: cleanString(cleanText(raw.stack, 4000))
     };
 }
 

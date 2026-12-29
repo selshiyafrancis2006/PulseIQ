@@ -18,6 +18,8 @@ COPY docs/ /docs/
 COPY agent/ /agent/
 RUN ln -s /app /backend
 
+USER node
+
 EXPOSE 5000
 
 CMD ["node", "server.js"]

@@ -161,6 +161,10 @@ async function deliver(row) {
             throw new Error('Notification delivery returned an invalid result.');
         }
 
+        if (outcomes.length === 0) {
+            throw new Error('No eligible notification channels are configured.');
+        }
+
         const failed = outcomes
             .filter((outcome) => outcome && outcome.ok === false);
 

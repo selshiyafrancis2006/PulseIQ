@@ -7,7 +7,7 @@ const signToken = (user) =>
     jwt.sign(
         { id: user.id, email: user.email, sv: user.session_version ?? 0 },
         JWT_SECRET,
-        { expiresIn: '7d' }
+        { algorithm: 'HS256', expiresIn: '7d' }
     );
 
 // False once the account is deleted or its password has changed since the

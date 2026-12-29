@@ -146,6 +146,61 @@ describe('trace field validation', () => {
         expect(tracing.sanitizeSpans(many)).toHaveLength(tracing.MAX_SPANS_PER_TRACE);
     });
 
+    test('sanitizeSpans redacts secrets in nested span attributes', () => {
+        const sanitized = tracing.sanitizeSpans([{
+            span_id: '1234567890abcdef',
+            kind: 'http',
+            name: 'GET /users',
+            duration_ms: 25,
+            start_offset_ms: 5,
+            attributes: {
+                api_key: 'supersecretvalue',
+                nested: {
+                    password: 'hiddenpassword',
+                    message: 'Authorization: Bearer abcdefghijklmnop'
+                },
+                status_code: 200
+            }
+        }]);
+
+        expect(sanitized).toHaveLength(1);
+
+        const attributes = JSON.parse(sanitized[0].attributes);
+
+        expect(attributes.api_key).toBe('[REDACTED]');
+        expect(attributes.nested.password).toBe('[REDACTED]');
+        expect(attributes.nested.message).toContain('[REDACTED]');
+        expect(attributes.nested.message).not.toContain('abcdefghijklmnop');
+        expect(attributes.status_code).toBe(200);
+    });
+    test('sanitizeError redacts credentials from exception messages and stacks', () => {
+        const sanitized = tracing.sanitizeError({
+            class: 'TypeError',
+            message: 'Authorization: Bearer abcdefghijklmnop api_key=supersecretvalue',
+            stack: 'Error: failed https://user:password@example.com/resource'
+        });
+
+        expect(sanitized.error_class).toBe('TypeError');
+
+        expect(sanitized.message).toContain('[REDACTED]');
+        expect(sanitized.message).not.toContain('abcdefghijklmnop');
+        expect(sanitized.message).not.toContain('supersecretvalue');
+
+        expect(sanitized.stack).toContain('[REDACTED]');
+        expect(sanitized.stack).not.toContain('user:password');
+    });
+
+    test('sanitizeError preserves existing field length limits', () => {
+        const sanitized = tracing.sanitizeError({
+            class: 'E'.repeat(150),
+            message: 'M'.repeat(1500),
+            stack: 'S'.repeat(5000)
+        });
+
+        expect(sanitized.error_class).toHaveLength(100);
+        expect(sanitized.message).toHaveLength(1000);
+        expect(sanitized.stack).toHaveLength(4000);
+    });
     test('fingerprints ignore line numbers and digits but not the error class', () => {
         const stackAt = (line) =>
             `Error: x\n    at charge (/srv/app/payments.js:${line}:9)\n    at next (/srv/app/other.js:1:1)`;

@@ -1,6 +1,6 @@
 jest.mock('../src/services/notification.service', () => ({
     ...jest.requireActual('../src/services/notification.service'),
-    notifyUser: jest.fn().mockResolvedValue([])
+    notifyUser: jest.fn().mockResolvedValue([{ channel_id: 1, ok: true }])
 }));
 
 const {

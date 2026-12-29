@@ -3,7 +3,7 @@ jest.mock('../src/services/notification.service', () => {
 
     return {
         ...actual,
-        notifyUser: jest.fn().mockResolvedValue([])
+        notifyUser: jest.fn().mockResolvedValue([{ channel_id: 1, ok: true }])
     };
 });
 
@@ -83,7 +83,7 @@ afterAll(async () => {
 beforeEach(async () => {
     await resetDb();
     notifyUser.mockReset();
-    notifyUser.mockResolvedValue([]);
+    notifyUser.mockResolvedValue([{ channel_id: 1, ok: true }]);
 });
 
 describe('host metric notification payloads', () => {

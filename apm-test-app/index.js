@@ -29,6 +29,16 @@ app.get('/slow', async (req, res) => {
     res.json({ message: 'Slow request completed' });
 });
 
+
+app.get('/error', (req, res) => {
+    res.status(500).json({
+        error: 'Intentional APM verification error'
+    });
+});
+
+app.get('/throw', (req, res, next) => {
+    next(new RangeError('Intentional APM verification exception'));
+});
 app.get('/__flush', async (req, res) => {
     try {
         await apm.flush();
@@ -38,6 +48,8 @@ app.get('/__flush', async (req, res) => {
         res.status(500).json({ error: 'APM flush failed' });
     }
 });
+
+app.use(createApmMiddleware.errorHandler());
 
 const server = app.listen(3001, '127.0.0.1', () => {
     console.log('APM test app listening on http://127.0.0.1:3001');
@@ -56,3 +68,5 @@ async function shutdown() {
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+

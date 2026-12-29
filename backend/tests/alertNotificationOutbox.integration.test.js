@@ -3,7 +3,7 @@
 // "recovered" message without a start.
 jest.mock('../src/services/notification.service', () => ({
     ...jest.requireActual('../src/services/notification.service'),
-    notifyUser: jest.fn().mockResolvedValue([])
+    notifyUser: jest.fn().mockResolvedValue([{ channel_id: 1, ok: true }])
 }));
 
 const {
@@ -73,7 +73,7 @@ const sentTypes = () => notifyUser.mock.calls.map(([, event]) => event.type);
 beforeEach(async () => {
     await resetDb();
     notifyUser.mockReset();
-    notifyUser.mockResolvedValue([]);
+    notifyUser.mockResolvedValue([{ channel_id: 1, ok: true }]);
 });
 
 afterAll(async () => {
@@ -81,6 +81,23 @@ afterAll(async () => {
 });
 
 describe('durable delivery', () => {
+    test('zero eligible channels are not marked as sent', async () => {
+        const { hostId } = await createHostWithCpuRule();
+
+        notifyUser.mockResolvedValueOnce([]);
+
+        await evaluateAlerts(cpu(hostId, 95));
+
+        const [row] = await outbox();
+
+        expect(row.status).toBe('pending');
+        expect(row.attempts).toBe(1);
+        expect(row.last_error).toBe(
+            'No eligible notification channels are configured.'
+        );
+        expect(row.finished_at).toBeNull();
+    });
+
     test('a message is saved as sent after a normal delivery', async () => {
         const { hostId } = await createHostWithCpuRule();
 
@@ -171,7 +188,7 @@ describe('durable delivery', () => {
         );
 
         await makeDue();
-        notifyUser.mockResolvedValueOnce([]);
+        notifyUser.mockResolvedValueOnce([{ channel_id: 1, ok: true }]);
 
         const summary = await processAlertNotificationOutbox();
 

@@ -10,16 +10,18 @@ const authenticate = async (req, res, next) => {
         return res.status(401).json({ error: 'Access denied' });
     }
 
-    const token = authHeader.split(' ')[1];
+    const match = authHeader.match(/^Bearer\s+(\S+)$/i);
 
-    if (!token) {
+    if (!match) {
         return res.status(401).json({ error: 'Invalid token' });
     }
+
+    const token = match[1];
 
     let decoded;
 
     try {
-        decoded = jwt.verify(token, JWT_SECRET);
+        decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     } catch (err) {
         console.error('Auth middleware error:', err.message);
         return res.status(401).json({ error: 'Unauthorized' });
