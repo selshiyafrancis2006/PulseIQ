@@ -16,7 +16,7 @@ import {
   Tooltip,
   Legend
 } from 'chart.js'
-import { formatTime } from "../utils/dateTime";
+import { formatDateTime, formatTime } from "../utils/dateTime";
 
 ChartJS.register(
   CategoryScale,
@@ -30,13 +30,23 @@ ChartJS.register(
 
 const MAX_POINTS = 100
 
+// A sample older than this no longer describes the host.
+const STALE_MS = 2 * 60 * 1000
+
+const sampleTime = sample => {
+  const value = new Date(sample?.collected_at || sample?.timestamp).getTime()
+  return Number.isFinite(value) ? value : null
+}
+
 export default function App() {
 
   const [metrics, setMetrics] = useState([])
   const [latest, setLatest] = useState(null)
   const [alerts, setAlerts] = useState([])
   const [connected, setConnected] = useState(false)
-  const [lastUpdated, setLastUpdated] = useState('')
+  // The newest stored sample, so the cards have values before (or without) a live one
+  const [stored, setStored] = useState({ hostId: null, sample: null })
+  const [now, setNow] = useState(() => Date.now())
   const [timeRange, setTimeRange] = useState('1m')
   const [systemInfo, setSystemInfo] = useState(null)
   const { hosts, selectedHostId, setSelectedHostId } = useHosts()
@@ -61,7 +71,7 @@ export default function App() {
 
       const token = localStorage.getItem('token');
       if (!token) {
-        console.warn('No auth token found — skipping WebSocket connection');
+        console.warn('No auth token found - skipping WebSocket connection');
         return;
       }
       socket = new WebSocket(
@@ -87,9 +97,7 @@ export default function App() {
               ...prev.slice(-(MAX_POINTS - 1)),
               data
             ]);
-            setLastUpdated(
-              formatTime(Date.now())
-            );
+            setNow(Date.now());
           }
         } catch {
   console.error('Failed to parse WebSocket message:', event.data);
@@ -98,17 +106,17 @@ export default function App() {
 
       // FIX: Log useful details instead of the raw Event object
       socket.onerror = () => {
-        console.error(`WebSocket error — could not reach ${WS_URL}`);
+        console.error(`WebSocket error - could not reach ${WS_URL}`);
       };
 
-      // FIX: Auto-reconnect after 3 seconds on disconnect — but only for
+      // FIX: Auto-reconnect after 3 seconds on disconnect - but only for
       // transient failures. Auth/ownership rejections won't fix themselves
       // by retrying, so those are handled separately instead of looping.
       socket.onclose = (event) => {
         console.warn(`WebSocket closed (code: ${event.code})`);
         setConnected(false);
 
-        // Invalid/missing/expired token — same handling as a REST 401:
+        // Invalid/missing/expired token - same handling as a REST 401:
         // clear it and send the user back to log in.
         if (event.code === 4401) {
           localStorage.removeItem('token');
@@ -119,20 +127,20 @@ export default function App() {
         }
 
         // Token is valid, but this host isn't (or no longer is) owned by
-        // this account — retrying changes nothing, so stop.
+        // this account - retrying changes nothing, so stop.
         if (event.code === 4403) {
           console.error('WebSocket rejected: host not found or not owned by this account.');
           return;
         }
 
-        // Missing/invalid host_id — shouldn't happen given the
+        // Missing/invalid host_id - shouldn't happen given the
         // selectedHostId guard above, but fail safe rather than loop.
         if (event.code === 4400) {
           console.error('WebSocket rejected: missing or invalid host_id.');
           return;
         }
 
-        // Anything else (server restart, network blip, etc.) — retry.
+        // Anything else (server restart, network blip, etc.) - retry.
         reconnectTimer = setTimeout(connect, 3000);
       };
 
@@ -180,6 +188,53 @@ export default function App() {
 
     fetchMetrics();
   }, [timeRange, selectedHostId]);
+
+  /* =========================
+     LAST STORED SAMPLE
+  ========================= */
+
+  useEffect(() => {
+    if (!selectedHostId) {
+      return
+    }
+
+    let active = true
+
+    const fetchLatest = async () => {
+      let sample = null
+
+      try {
+        const res = await apiFetch(
+          `${API_BASE_URL}/api/metrics/latest?host_id=${selectedHostId}`
+        )
+
+        if (!res.ok) {
+          throw new Error(`Request failed (${res.status})`)
+        }
+
+        sample = await res.json()
+      } catch (err) {
+        console.error('Failed to fetch the latest sample:', err)
+      }
+
+      if (active) {
+        setStored({ hostId: selectedHostId, sample })
+        setNow(Date.now())
+      }
+    }
+
+    fetchLatest()
+
+    return () => {
+      active = false
+    }
+  }, [selectedHostId])
+
+  // Lets the values turn stale when a host stops reporting
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10000)
+    return () => clearInterval(timer)
+  }, [])
 
   /* =========================
      ALERTS FETCH
@@ -380,7 +435,7 @@ export default function App() {
       return {
         label: 'Critical',
         color: 'text-red-500',
-        icon: '🔴'
+        icon: '\u{1F534}'
       }
 
     }
@@ -390,7 +445,7 @@ export default function App() {
       return {
         label: 'Warning',
         color: 'text-yellow-400',
-        icon: '🟡'
+        icon: '\u{1F7E1}'
       }
 
     }
@@ -398,21 +453,51 @@ export default function App() {
     return {
       label: 'Healthy',
       color: 'text-green-500',
-      icon: '🟢'
+      icon: '\u{1F7E2}'
     }
 
   }
 
-  const health = latest
+  const loaded = stored.hostId === selectedHostId
+  const storedSample = loaded ? stored.sample : null
+
+  // Whichever valid sample is newer: a live sample or the stored one
+  const latestTime = sampleTime(latest)
+  const storedTime = sampleTime(storedSample)
+
+  const current =
+    latest && (
+      storedTime === null ||
+      (latestTime !== null && latestTime >= storedTime)
+    )
+      ? latest
+      : storedSample
+
+  const currentTime = sampleTime(current)
+  const stale = current && (
+    currentTime === null || now - currentTime > STALE_MS
+  )
+
+  const health = current && !stale
     ? getSystemHealth(
-        latest.cpu_usage,
-        latest.memory_usage
+        current.cpu_usage,
+        current.memory_usage
       )
-    : {
-        label: 'Loading...',
-        color: 'text-gray-400',
-        icon: '⏳'
-      }
+    : !current && !loaded && hosts.length > 0
+      ? {
+          label: 'Loading...',
+          color: 'text-gray-400',
+          icon: '\u23F3'
+        }
+      : {
+          label: stale ? 'No recent data' : 'No data',
+          color: 'text-gray-400',
+          icon: '\u26AA'
+        }
+
+  const lastUpdated = current && currentTime !== null
+    ? (stale ? formatDateTime : formatTime)(currentTime)
+    : ''
 
   return (
 
@@ -424,7 +509,7 @@ export default function App() {
 
       {/* HEADER */}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
 
         <h1
           className="
@@ -443,7 +528,7 @@ export default function App() {
           PulseIQ
         </h1>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
 
         {/* HOST SELECTOR */}
 
@@ -554,7 +639,7 @@ export default function App() {
             <div className="flex items-center gap-3">
 
               <span className={severity.color}>
-                ●
+                {'\u25CF'}
               </span>
 
               <div>
@@ -680,9 +765,9 @@ export default function App() {
 
             <p className={`text-4xl font-bold ${color}`}>
 
-              {latest
+              {current
                 ? parseFloat(
-                    latest[key]
+                    current[key]
                   ).toFixed(1)
                 : '--'}
 
@@ -722,7 +807,7 @@ export default function App() {
             ].map(([label, value]) => (
               <div key={label}>
                 <span className="text-gray-500">{label}:</span>
-                <span className="ml-2 text-white">{value || '—'}</span>
+                <span className="ml-2 text-white">{value || '\u2014'}</span>
               </div>
             ))}
           </div>

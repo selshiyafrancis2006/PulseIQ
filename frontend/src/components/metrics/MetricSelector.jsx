@@ -158,7 +158,7 @@ export default function MetricSelector({
       </div>
       {/* QUERY SETTINGS */}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-4 min-w-0">
         <div>
           <label htmlFor="metrics-step" className="text-xs uppercase tracking-widest text-gray-500 mb-2 block">
             Step

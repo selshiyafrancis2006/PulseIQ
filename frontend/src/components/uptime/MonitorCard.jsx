@@ -126,7 +126,7 @@ onDismissHeartbeatRotationPopup,
     to={`/uptime/${monitor.id}`}
     className="text-sm text-emerald-400 hover:text-emerald-300"
   >
-    View details ?
+    View details {'\u2192'}
   </Link>
 </div>
           <p className="text-gray-500 text-sm">
@@ -312,7 +312,7 @@ onDismissHeartbeatRotationPopup,
               liveStatus === 'LIVE' ? 'text-emerald-400' : 'text-gray-500'
             }`}
           >
-            {liveStatus === 'LIVE' ? '?' : liveStatus === 'PAUSED' ? '?' : '?'} {liveStatus}
+            {liveStatus === 'LIVE' ? '\u25CF' : liveStatus === 'PAUSED' ? '\u275A\u275A' : '\u25CB'} {liveStatus}
           </span>
         </div>
       </div>
@@ -333,7 +333,7 @@ onDismissHeartbeatRotationPopup,
                 className="flex justify-between text-xs"
               >
                 <span className={getEventColor(event.type)}>
-                  {event.type === 'DOWN' ? '?' : event.type === 'UP' ? '?' : '?'} {event.type}
+                  {event.type === 'DOWN' ? '\u25BC' : event.type === 'UP' ? '\u25B2' : '\u25CF'} {event.type}
                 </span>
                 <span className="text-gray-500">
                   {event.message}
