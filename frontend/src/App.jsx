@@ -33,6 +33,7 @@ const StatusPageSettings = lazy(() => import('./pages/StatusPageSettings'))
 const PublicStatusPage = lazy(() => import('./pages/PublicStatusPage'))
 const StatusPageHistory = lazy(() => import('./pages/StatusPageHistory'))
 const StatusEmailAction = lazy(() => import('./pages/StatusEmailAction'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 const ApiTests = lazy(() => import('./pages/ApiTests'))
 const MaintenanceWindows = lazy(() => import('./pages/MaintenanceWindows'))
 
@@ -298,6 +299,8 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
+        <Route path="*" element={<NotFound />} />
 
         </Routes>
       </Suspense>

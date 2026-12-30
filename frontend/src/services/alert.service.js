@@ -2,7 +2,7 @@ import { apiFetch } from '../utils/apiFetch';
 import { API_BASE_URL } from '../config/api';
 
 const API = `${API_BASE_URL}/api/alert-rules`;
-const PROCESS_API = `${API_BASE_URL}/api/alerts/process-rules`;
+const PROCESS_API = `${API_BASE_URL}/api/process-rules`;
 
 async function parseResponse(res) {
   const data = await res.json().catch(() => ({}));

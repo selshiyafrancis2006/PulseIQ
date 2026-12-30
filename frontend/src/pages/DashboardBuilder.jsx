@@ -207,6 +207,7 @@ export default function DashboardBuilder() {
 
         <div className="flex items-center gap-3">
           <select
+            aria-label="Time range"
             value={timeRange}
             onChange={(e) => setTimeRange(e.target.value)}
             className="

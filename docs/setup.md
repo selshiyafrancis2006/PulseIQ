@@ -27,9 +27,9 @@ Only the owner manages the team. Removing a member ends their sessions. Deleting
 
 Limits:
 
-- Give access only to people you trust: viewers can read monitor request headers and bodies, which may hold credentials.
+- Give access only to people you trust: viewers can read the monitoring data. Monitor request header values and bodies are hidden from them.
 - Acknowledgements and change history are recorded under the owner's account, not the member who acted.
-- The screens still show edit buttons to viewers; the server refuses the change.
+- Edit controls are hidden from viewers, and the server refuses changes from them.
 
 ## Backups
 

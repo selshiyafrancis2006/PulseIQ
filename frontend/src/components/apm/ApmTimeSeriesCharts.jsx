@@ -76,6 +76,7 @@ function ChartPanel({ title, testId, unit, labels, datasets, showLegend = false 
       <h2 className="text-lg font-semibold mb-4">{title}</h2>
       <div className="h-56" data-testid={testId}>
         <Line
+          aria-label="Request time series chart"
           data={{ labels, datasets }}
           options={baseOptions(unit, showLegend)}
         />

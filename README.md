@@ -132,6 +132,8 @@ docs/      feature guides and design notes
 - [Scaling](docs/scaling.md): two backend instances
 - [Backup and restore](docs/backup.md) and [disaster recovery](docs/disaster-recovery.md)
 
+Problems installing: [troubleshooting](docs/troubleshooting.md).
+
 Settings, SMTP, private monitor targets, Prometheus export and upgrades: [docs/setup.md](docs/setup.md).
 
 ## License

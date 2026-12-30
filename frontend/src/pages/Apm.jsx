@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
+import LoadError from '../components/LoadError'
 import HostSelector from '../components/shared/hostSelector'
 import ApmRangeSelector from '../components/apm/ApmRangeSelector'
 import ApmOverviewCards from '../components/apm/ApmOverviewCards'
@@ -20,7 +21,10 @@ import {
 
 export default function Apm() {
 
-  const { hosts, selectedHostId, setSelectedHostId } = useHosts()
+  const {
+    hosts, selectedHostId, setSelectedHostId,
+    loading: hostsLoading, error: hostsError, refetch: refetchHosts
+  } = useHosts()
   const [searchParams] = useSearchParams()
   const deepLinkAppliedRef = useRef(false)
 
@@ -276,7 +280,15 @@ export default function Apm() {
               Routes
             </h2>
 
-            {!ready ? (
+            {hostsError && hosts.length === 0 ? (
+              <div className="p-5">
+                <LoadError message={hostsError} onRetry={() => refetchHosts()} />
+              </div>
+            ) : hostsLoading === false && hosts.length === 0 ? (
+              <p className="p-5 text-sm text-gray-500">
+                No hosts yet. Add one under Hosts, then point the APM middleware at its API key.
+              </p>
+            ) : !ready ? (
               <p className="p-5 text-sm text-gray-500">Loading...</p>
             ) : data.failed ? (
               <p className="p-5 text-sm text-red-400">

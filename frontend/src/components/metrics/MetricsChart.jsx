@@ -435,6 +435,7 @@ export default function MetricsChart({
       >
 
         <Line
+          aria-label="Metric history chart"
           data={data}
           options={options}
         />

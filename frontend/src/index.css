@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Text greys and the button green adjusted to reach WCAG AA (4.5:1). */
+@theme {
+  --color-gray-500: #8d95a3;
+  --color-gray-600: #858d9b;
+  --color-zinc-500: #8b8b94;
+  --color-emerald-600: #047857;
+}
+
 html,
 body,
 #root {

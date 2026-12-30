@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import useDashboards from '../hooks/useDashboards'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatDate, formatDateTime } from "../utils/dateTime";
 import WriteOnly from '../components/WriteOnly'
+import Dialog from '../components/Dialog'
+import LoadError from '../components/LoadError'
 
 export default function Dashboards() {
 
-  const { dashboards, loading, createDashboard, renameDashboard, deleteDashboard } = useDashboards()
+  const { dashboards, loading, loadError, refetch, createDashboard, renameDashboard, deleteDashboard } = useDashboards()
   const navigate = useNavigate()
 
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -19,6 +21,7 @@ export default function Dashboards() {
 
   const [dashboardToDelete, setDashboardToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   const openCreateModal = () => {
     setShowCreateModal(true)
@@ -62,12 +65,14 @@ export default function Dashboards() {
 
   const submitRename = async (id) => {
     if (!renameValue.trim()) return
+    setActionError('')
 
     try {
       await renameDashboard(id, renameValue.trim())
       cancelRename()
     } catch (err) {
       console.error('Failed to rename dashboard:', err)
+      setActionError(err.response?.data?.error || 'Failed to rename the dashboard')
     }
   }
 
@@ -78,12 +83,15 @@ export default function Dashboards() {
     if (!dashboardToDelete) return
 
     setDeleting(true)
+    setActionError('')
 
     try {
       await deleteDashboard(dashboardToDelete.id)
       setDashboardToDelete(null)
     } catch (err) {
       console.error('Failed to delete dashboard:', err)
+      setDashboardToDelete(null)
+      setActionError(err.response?.data?.error || 'Failed to delete the dashboard')
     } finally {
       setDeleting(false)
     }
@@ -119,6 +127,8 @@ export default function Dashboards() {
         </WriteOnly>
       </div>
 
+      {actionError && <LoadError message={actionError} />}
+
       {/* DASHBOARDS LIST */}
       <div className="
         bg-[#1a1a1a]
@@ -129,11 +139,16 @@ export default function Dashboards() {
 
         {loading ? (
           <p className="p-5 text-sm text-gray-500">Loading dashboards...</p>
+        ) : loadError ? (
+          <div className="p-5">
+            <LoadError message={loadError} onRetry={refetch} />
+          </div>
         ) : dashboards.length === 0 ? (
           <p className="p-5 text-sm text-gray-500">
             No dashboards yet. Click "New Dashboard" to create your first one.
           </p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[#2a2a2a] text-left text-gray-500 uppercase text-xs tracking-widest">
@@ -169,7 +184,13 @@ export default function Dashboards() {
                         "
                       />
                     ) : (
-                      dashboard.name
+                      <Link
+                        to={`/dashboards/${dashboard.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="hover:text-emerald-400"
+                      >
+                        {dashboard.name}
+                      </Link>
                     )}
                   </td>
                   <td className="px-5 py-4 text-gray-400">
@@ -251,14 +272,14 @@ export default function Dashboards() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
 
       </div>
 
       {/* CREATE MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 w-full max-w-md">
+        <Dialog label="New Dashboard" onClose={closeCreateModal}>
 
             <h2 className="text-xl font-bold mb-4">New Dashboard</h2>
 
@@ -315,14 +336,12 @@ export default function Dashboards() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* DELETE CONFIRM MODAL */}
       {dashboardToDelete && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 w-full max-w-md">
+        <Dialog label="Delete this dashboard?" onClose={closeDeleteModal}>
 
             <h2 className="text-xl font-bold mb-2">Delete this dashboard?</h2>
 
@@ -356,8 +375,7 @@ export default function Dashboards() {
                 {deleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
     </div>

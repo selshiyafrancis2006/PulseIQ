@@ -5,22 +5,15 @@ import { getHostStatus, STATUS_META, timeAgo } from '../utils/hostStatus'
 import InstallInstructions from '../components/hosts/InstallInstructions'
 import { formatDate } from "../utils/dateTime";
 import WriteOnly from '../components/WriteOnly'
+import Dialog from '../components/Dialog'
+
+const HOSTS_PER_PAGE = 25
 
 function parseTagsInput(input) {
   return input
     .split(',')
     .map(tag => tag.trim())
     .filter(tag => tag.length > 0)
-}
-
-function Modal({ children }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[#2a2a2a] bg-[#1a1a1a] p-6">
-        {children}
-      </div>
-    </div>
-  )
 }
 
 // One-time API key display, used after registering and after regenerating
@@ -149,6 +142,7 @@ const {
   // Tag filter
   const [filterInput, setFilterInput] = useState('')
   const [searchInput, setSearchInput] = useState('')
+  const [page, setPage] = useState(1)
 
   // Edit host
   const [hostToEdit, setHostToEdit] = useState(null)
@@ -295,6 +289,17 @@ const closeModal = () => {
     }
   }
 
+  const matchingHosts = hosts.filter((host) =>
+    (host.name || '').toLowerCase().includes(searchInput.trim().toLowerCase())
+  )
+  const pageCount = Math.max(1, Math.ceil(matchingHosts.length / HOSTS_PER_PAGE))
+  // Deleting or filtering can leave the chosen page past the end.
+  const currentPage = Math.min(page, pageCount)
+  const pageHosts = matchingHosts.slice(
+    (currentPage - 1) * HOSTS_PER_PAGE,
+    currentPage * HOSTS_PER_PAGE
+  )
+
   return (
     <div className="space-y-8 text-white">
 
@@ -371,7 +376,7 @@ const closeModal = () => {
   <input
     type="text"
     value={searchInput}
-    onChange={(e) => setSearchInput(e.target.value)}
+    onChange={(e) => { setSearchInput(e.target.value); setPage(1) }}
     placeholder="Search hosts by name..."
     aria-label="Search hosts by name"
     className="
@@ -484,24 +489,14 @@ const closeModal = () => {
         </thead>
 
        <tbody>
-  {hosts.filter((host) =>
-    (host.name || '')
-      .toLowerCase()
-      .includes(searchInput.trim().toLowerCase())
-  ).length === 0 ? (
+  {matchingHosts.length === 0 ? (
     <tr>
       <td colSpan={9} className="px-5 py-8 text-center text-sm text-gray-500">
         No hosts match your search.
       </td>
     </tr>
   ) : (
-    hosts
-      .filter((host) =>
-        (host.name || '')
-          .toLowerCase()
-          .includes(searchInput.trim().toLowerCase())
-      )
-      .map((host) => {
+    pageHosts.map((host) => {
                 const meta = STATUS_META[getHostStatus(host)];
 
             return (
@@ -612,6 +607,20 @@ const closeModal = () => {
       )}
         </tbody>
       </table>
+
+    {pageCount > 1 && (
+      <nav aria-label="Host pages" className="flex items-center justify-between gap-3 border-t border-[#2a2a2a] px-5 py-3 text-sm">
+        <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}
+          className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
+          Previous
+        </button>
+        <span role="status" className="text-gray-400">Page {currentPage} of {pageCount}</span>
+        <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}
+          className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
+          Next
+        </button>
+      </nav>
+    )}
     </div>
   )}
 </div>
@@ -619,7 +628,7 @@ const closeModal = () => {
 
       {/* EDIT HOST */}
       {hostToEdit && (
-        <Modal>
+        <Dialog label="Edit host" onClose={() => setHostToEdit(null)}>
           <h2 className="text-xl font-bold mb-4">Edit Host</h2>
 
           <form onSubmit={handleEditSubmit} className="space-y-4">
@@ -678,12 +687,12 @@ const closeModal = () => {
               </button>
             </div>
           </form>
-        </Modal>
+        </Dialog>
       )}
 
       {/* REGENERATE KEY: CONFIRM */}
       {hostToRotate && (
-        <Modal>
+        <Dialog label="Regenerate API key" onClose={() => setHostToRotate(null)}>
           <h2 className="text-lg font-semibold text-white">
             Regenerate API key?
           </h2>
@@ -724,23 +733,23 @@ const closeModal = () => {
               {rotating ? 'Regenerating...' : 'Regenerate'}
             </button>
           </div>
-        </Modal>
+        </Dialog>
       )}
 
       {/* REGENERATE KEY: RESULT */}
       {rotatedKey && (
-        <Modal>
+        <Dialog label="New API key">
           <KeyReveal
             heading={`New key for ${rotatedKey.name}`}
             apiKey={rotatedKey.apiKey}
             onDone={() => setRotatedKey(null)}
           />
-        </Modal>
+        </Dialog>
       )}
 
       {/* DELETE HOST */}
       {hostToDelete && (
-        <Modal>
+        <Dialog label="Delete host" onClose={() => setHostToDelete(null)}>
           <h2 className="text-lg font-semibold text-white">Delete host?</h2>
 
           <p className="mt-3 text-sm text-gray-400">
@@ -772,12 +781,12 @@ const closeModal = () => {
               {deleting ? 'Deleting...' : 'Delete Host'}
             </button>
           </div>
-        </Modal>
+        </Dialog>
       )}
 
       {/* ADD HOST */}
       {showAddModal && (
-        <Modal>
+        <Dialog label="Add host" onClose={newHost ? undefined : closeModal}>
           {!newHost ? (
             <>
               <h2 className="text-xl font-bold mb-4">Add Host</h2>
@@ -847,7 +856,7 @@ const closeModal = () => {
               onDone={closeModal}
             />
           )}
-        </Modal>
+        </Dialog>
       )}
 
     </div>

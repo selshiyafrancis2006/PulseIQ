@@ -135,6 +135,7 @@ export default function CustomMetricsChart({ metrics = [], metricName = '' }) {
         aria-label={`${metricName} custom metrics chart. ${latestValues.join('; ')}`}
       >
         <Line
+          aria-label="Custom metric history chart"
           data={{ labels, datasets }}
           options={{
             responsive: true,

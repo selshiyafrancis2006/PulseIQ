@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react'
+﻿import Dialog from '../Dialog'
+import { useEffect, useState } from 'react'
 import { apiFetch } from '../../utils/apiFetch'
 import { API_BASE_URL } from '../../config/api'
 import { DASHBOARD_METRIC_OPTIONS } from '../../config/metricNames'
@@ -133,8 +134,7 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
     true // log_count has no required selection beyond severity, which always has a default
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-      <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-6 w-full max-w-md">
+    <Dialog label="Add Widget" onClose={onClose}>
 
         <h2 className="text-xl font-bold mb-4">Add Widget</h2>
 
@@ -328,7 +328,6 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
           </div>
 
         </form>
-      </div>
-    </div>
+    </Dialog>
   )
 }
