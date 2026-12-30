@@ -1,9 +1,11 @@
+import { signedIn } from '../utils/session'
 import { useEffect, useRef, useState } from 'react'
 import api from '../services/api'
 import useHosts from '../hooks/useHosts'
 import HostSelector from '../components/shared/hostSelector'
 import { METRICS, METRIC_NAMES } from '../config/metricNames'
 import { formatDateTime } from "../utils/dateTime";
+import WriteOnly from '../components/WriteOnly'
 
 const PAGE_SIZE = 50
 // Largest page the API accepts.
@@ -681,15 +683,17 @@ export default function Anomalies() {
                     until {formatDateTime(mute.muted_until)}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  aria-label={`Cancel mute for ${name}`}
-                  disabled={cancellingIds.includes(mute.id)}
-                  onClick={() => cancelMute(mute)}
-                  className="rounded-md border border-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
+                <WriteOnly>
+                  <button
+                    type="button"
+                    aria-label={`Cancel mute for ${name}`}
+                    disabled={cancellingIds.includes(mute.id)}
+                    onClick={() => cancelMute(mute)}
+                    className="rounded-md border border-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </WriteOnly>
               </li>
             )
           })}
@@ -779,7 +783,7 @@ export default function Anomalies() {
           <select
             aria-label={`Status of ${label} anomaly ${a.id}`}
             value={status}
-            disabled={saving}
+            disabled={saving || signedIn().role === 'viewer'}
             onChange={(e) => changeStatus(a, e.target.value)}
             className={`rounded-md border bg-gray-800 px-2 py-1 text-xs ${STATUS_STYLES[status]}`}
           >
@@ -791,20 +795,22 @@ export default function Anomalies() {
           </select>
         </td>
         <td className="px-5 py-4">
-          <select
-            aria-label={`Mute ${label} for anomaly ${a.id}`}
-            value=""
-            disabled={saving}
-            onChange={(e) => muteSeries(a, Number(e.target.value))}
-            className="rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300"
-          >
-            <option value="" disabled>Mute…</option>
-            {MUTE_OPTIONS.map((option) => (
-              <option key={option.minutes} value={option.minutes}>
-                Mute {option.label}
-              </option>
-            ))}
-          </select>
+          <WriteOnly>
+            <select
+              aria-label={`Mute ${label} for anomaly ${a.id}`}
+              value=""
+              disabled={saving}
+              onChange={(e) => muteSeries(a, Number(e.target.value))}
+              className="rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300"
+            >
+              <option value="" disabled>Mute…</option>
+              {MUTE_OPTIONS.map((option) => (
+                <option key={option.minutes} value={option.minutes}>
+                  Mute {option.label}
+                </option>
+              ))}
+            </select>
+          </WriteOnly>
         </td>
       </tr>
     )

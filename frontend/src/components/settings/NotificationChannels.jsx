@@ -6,6 +6,7 @@ import api from "../../services/api";
 import ChannelEditForm from "./ChannelEditForm";
 import WebhookSigning from "./WebhookSigning";
 import ChannelStatus from "./ChannelStatus";
+import WriteOnly from '../WriteOnly'
 
 const TYPE_LABELS = {
   slack: "Slack",
@@ -198,12 +199,14 @@ const handleTest = async (id) => {
         </div>
 
         {!showForm && (
-          <button
-            onClick={openForm}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
-          >
-            + Add Channel
-          </button>
+          <WriteOnly>
+            <button
+              onClick={openForm}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+            >
+              + Add Channel
+            </button>
+          </WriteOnly>
         )}
       </div>
 
@@ -394,32 +397,40 @@ const handleTest = async (id) => {
                         </>
                       ) : (
                         <>
-                          <button
-                            onClick={() => handleTest(channel.id)}
-                            disabled={testingId === channel.id || channel.verified === false}
-                            className="rounded-md bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition-colors hover:bg-emerald-600/30 disabled:opacity-50"
-                          >
-                            {testingId === channel.id ? "Sending..." : "Send test"}
-                          </button>
-                          <button
-                            onClick={() => setEditingId(channel.id)}
-                            className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#333]"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleToggle(channel)}
-                            disabled={isBusy}
-                            className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#333] disabled:opacity-50"
-                          >
-                            {channel.is_active ? "Pause" : "Resume"}
-                          </button>
-                          <button
-                            onClick={() => setConfirmDeleteId(channel.id)}
-                            className="rounded-md bg-red-600/10 px-3 py-1.5 text-xs font-semibold text-red-400 transition-colors hover:bg-red-600/20"
-                          >
-                            Delete
-                          </button>
+                          <WriteOnly>
+                            <button
+                              onClick={() => handleTest(channel.id)}
+                              disabled={testingId === channel.id || channel.verified === false}
+                              className="rounded-md bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition-colors hover:bg-emerald-600/30 disabled:opacity-50"
+                            >
+                              {testingId === channel.id ? "Sending..." : "Send test"}
+                            </button>
+                          </WriteOnly>
+                          <WriteOnly>
+                            <button
+                              onClick={() => setEditingId(channel.id)}
+                              className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#333]"
+                            >
+                              Edit
+                            </button>
+                          </WriteOnly>
+                          <WriteOnly>
+                            <button
+                              onClick={() => handleToggle(channel)}
+                              disabled={isBusy}
+                              className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#333] disabled:opacity-50"
+                            >
+                              {channel.is_active ? "Pause" : "Resume"}
+                            </button>
+                          </WriteOnly>
+                          <WriteOnly>
+                            <button
+                              onClick={() => setConfirmDeleteId(channel.id)}
+                              className="rounded-md bg-red-600/10 px-3 py-1.5 text-xs font-semibold text-red-400 transition-colors hover:bg-red-600/20"
+                            >
+                              Delete
+                            </button>
+                          </WriteOnly>
                         </>
                       )}
                     </div>

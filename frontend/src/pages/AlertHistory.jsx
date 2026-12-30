@@ -19,6 +19,7 @@ import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
 import AlertSkeleton from "../components/alerts/AlertSkeleton";
 import HISTORY_FILTERS from "../config/historyFilters";
 import { formatTime } from "../utils/dateTime";
+import WriteOnly from '../components/WriteOnly'
 
 const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "", search: "" };
 const FILTER_KEYS = Object.keys(NO_FILTERS);
@@ -852,21 +853,27 @@ export default function AlertHistory() {
               <span className="text-sm text-gray-300">
                 {selectedVisibleIds.length} selected · {eligibleVisibleAlerts.length} eligible on this page
               </span>
-              <button type="button" onClick={handleSelectAllVisible}
-                disabled={eligibleVisibleAlerts.length === 0 || bulkAcknowledging}
-                className="text-sm text-emerald-400 hover:underline disabled:opacity-50">
-                Select all eligible visible
-              </button>
-              <button type="button" onClick={() => setSelectedAlertIds([])}
-                disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
-                className="text-sm text-gray-400 hover:text-white disabled:opacity-50">
-                Clear selection
-              </button>
-              <button type="button" onClick={handleBulkAcknowledge}
-                disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
-                className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 disabled:opacity-50">
-                {bulkAcknowledging ? "Acknowledging..." : `Acknowledge selected (${selectedVisibleIds.length})`}
-              </button>
+              <WriteOnly>
+                <button type="button" onClick={handleSelectAllVisible}
+                  disabled={eligibleVisibleAlerts.length === 0 || bulkAcknowledging}
+                  className="text-sm text-emerald-400 hover:underline disabled:opacity-50">
+                  Select all eligible visible
+                </button>
+              </WriteOnly>
+              <WriteOnly>
+                <button type="button" onClick={() => setSelectedAlertIds([])}
+                  disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
+                  className="text-sm text-gray-400 hover:text-white disabled:opacity-50">
+                  Clear selection
+                </button>
+              </WriteOnly>
+              <WriteOnly>
+                <button type="button" onClick={handleBulkAcknowledge}
+                  disabled={selectedVisibleIds.length === 0 || bulkAcknowledging}
+                  className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 disabled:opacity-50">
+                  {bulkAcknowledging ? "Acknowledging..." : `Acknowledge selected (${selectedVisibleIds.length})`}
+                </button>
+              </WriteOnly>
             </div>
             {bulkAcknowledgementResult && <p role="status" className="mt-3 text-sm text-emerald-400">{bulkAcknowledgementResult}</p>}
             {bulkAcknowledgementError && <p role="alert" className="mt-3 text-sm text-red-400">{bulkAcknowledgementError}</p>}

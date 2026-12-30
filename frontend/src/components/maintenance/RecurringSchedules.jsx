@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
 import { WEEKDAYS, formatWindowDate, scopeName } from '../../utils/maintenance';
+import WriteOnly from '../WriteOnly'
 
 export default function RecurringSchedules({ url, version, onChanged }) {
   const [schedules, setSchedules] = useState([]);
@@ -78,14 +79,16 @@ export default function RecurringSchedules({ url, version, onChanged }) {
                   `; next: ${formatWindowDate(item.next_starts_at)}`}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={busyId === item.id}
-              onClick={() => stop(item.id)}
-              className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-            >
-              Stop repeating
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                disabled={busyId === item.id}
+                onClick={() => stop(item.id)}
+                className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+              >
+                Stop repeating
+              </button>
+            </WriteOnly>
           </li>
         ))}
       </ul>

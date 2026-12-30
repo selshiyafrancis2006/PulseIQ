@@ -5,6 +5,7 @@ import ResponseTimeChart from './ResponseTimeChart';
 import MonitorStatusBadge from './MonitorStatusBadge';
 import MaintenanceBadge from './MaintenanceBadge';
 import { Link } from 'react-router-dom';
+import WriteOnly from '../WriteOnly'
 function MonitorCard({
 
   monitor,
@@ -165,14 +166,16 @@ onDismissHeartbeatRotationPopup,
           />
 
                     {monitor.monitor_type === 'HEARTBEAT' && (
-            <button
-              type="button"
-              onClick={() => onRotateHeartbeatToken(monitor)}
-              disabled={busy}
-              className="rounded-md border border-amber-800 px-3 py-1.5 text-sm text-amber-300 hover:bg-[#252525] disabled:opacity-50"
-            >
-              Rotate token
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                onClick={() => onRotateHeartbeatToken(monitor)}
+                disabled={busy}
+                className="rounded-md border border-amber-800 px-3 py-1.5 text-sm text-amber-300 hover:bg-[#252525] disabled:opacity-50"
+              >
+                Rotate token
+              </button>
+            </WriteOnly>
           )}
 
           
@@ -242,32 +245,38 @@ onDismissHeartbeatRotationPopup,
 )}
 
 
-          <button
-            type="button"
-            onClick={() => onEdit(monitor)}
-            disabled={busy}
-            className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
-          >
-            Edit
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => onEdit(monitor)}
+              disabled={busy}
+              className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
+            >
+              Edit
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={() => onTogglePause(monitor)}
-            disabled={busy}
-            className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
-          >
-            {monitor.is_active === false ? 'Resume' : 'Pause'}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => onTogglePause(monitor)}
+              disabled={busy}
+              className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
+            >
+              {monitor.is_active === false ? 'Resume' : 'Pause'}
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={() => onDelete(monitor)}
-            disabled={busy}
-            className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#1b1b1b] disabled:opacity-50"
-          >
-            Delete
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => onDelete(monitor)}
+              disabled={busy}
+              className="rounded-md border border-[#3a3a3a] px-3 py-1.5 text-sm text-gray-200 hover:bg-[#1b1b1b] disabled:opacity-50"
+            >
+              Delete
+            </button>
+          </WriteOnly>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { getErrorMessage } from "../../hooks/useNotificationChannels";
 import { formatDateTime } from "../../utils/dateTime";
+import WriteOnly from '../WriteOnly'
 
 function LastDelivery({ channel }) {
   if (!channel.last_delivery_at) {
@@ -44,38 +45,40 @@ export default function ChannelStatus({ channel, onVerify, onResend }) {
       <p className="text-xs text-yellow-400">
         Not verified, so no alerts are sent. Enter the code emailed to this address.
       </p>
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          run(() => onVerify(channel.id, code.trim()), "");
-        }}
-      >
-        <input
-          aria-label="Verification code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          className="w-32 rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] px-3 py-1.5 text-sm text-white outline-none focus:border-emerald-500"
-        />
-        <button
-          type="submit"
-          disabled={busy || code.trim().length !== 6}
-          className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+      <WriteOnly>
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(() => onVerify(channel.id, code.trim()), "");
+          }}
         >
-          Verify
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => run(() => onResend(channel.id), "Code sent")}
-          className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-        >
-          Resend code
-        </button>
-      </form>
+          <input
+            aria-label="Verification code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="w-32 rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] px-3 py-1.5 text-sm text-white outline-none focus:border-emerald-500"
+          />
+          <button
+            type="submit"
+            disabled={busy || code.trim().length !== 6}
+            className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            Verify
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => run(() => onResend(channel.id), "Code sent")}
+            className="rounded-md bg-[#2a2a2a] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            Resend code
+          </button>
+        </form>
+      </WriteOnly>
       {message && <p className="text-xs text-gray-300">{message}</p>}
     </div>
   );

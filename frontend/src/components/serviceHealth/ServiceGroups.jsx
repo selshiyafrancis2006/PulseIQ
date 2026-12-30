@@ -1,6 +1,7 @@
 import { useState } from "react";
 import api from "../../services/api";
 import ServiceStatusBadge from "./ServiceStatusBadge";
+import WriteOnly from '../WriteOnly'
 
 // Turns a list id ("monitor:1", "apm:2:api") into a group member.
 function toMember(id) {
@@ -65,9 +66,11 @@ export default function ServiceGroups({ groups, error, refresh, services }) {
     <section aria-label="My services" className="bg-[#161B22] border border-gray-800 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">My services</h2>
-        <button type="button" className={button} onClick={() => setDraft({ id: null, name: "", members: [] })}>
-          New service
-        </button>
+        <WriteOnly>
+          <button type="button" className={button} onClick={() => setDraft({ id: null, name: "", members: [] })}>
+            New service
+          </button>
+        </WriteOnly>
       </div>
 
       {error && <p className="text-sm text-yellow-200">Could not load your services.</p>}
@@ -89,25 +92,29 @@ export default function ServiceGroups({ groups, error, refresh, services }) {
             {group.members.map((m) => m.service?.name ?? "Unavailable").join(", ")}
           </p>
           <div className="flex gap-4">
-            <button
-              type="button"
-              className={button}
-              onClick={() => setDraft({ id: group.id, name: group.name, members: group.members.map(toId) })}
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              className={button}
-              disabled={saving}
-              onClick={() =>
-                confirmId === group.id
-                  ? run(() => api.delete(`/service-health/groups/${group.id}`))
-                  : setConfirmId(group.id)
-              }
-            >
-              {confirmId === group.id ? "Confirm delete" : "Delete"}
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                className={button}
+                onClick={() => setDraft({ id: group.id, name: group.name, members: group.members.map(toId) })}
+              >
+                Edit
+              </button>
+            </WriteOnly>
+            <WriteOnly>
+              <button
+                type="button"
+                className={button}
+                disabled={saving}
+                onClick={() =>
+                  confirmId === group.id
+                    ? run(() => api.delete(`/service-health/groups/${group.id}`))
+                    : setConfirmId(group.id)
+                }
+              >
+                {confirmId === group.id ? "Confirm delete" : "Delete"}
+              </button>
+            </WriteOnly>
           </div>
         </div>
       ))}

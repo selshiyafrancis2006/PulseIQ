@@ -141,6 +141,9 @@ router.delete('/', passwordLimiter, async (req, res) => {
         }
 
         closeUserSockets(userId);
+        if (req.actor.role !== 'owner') {
+            await recordChange(req.user.id, 'Team member left', `${req.actor.role} member`);
+        }
         // The request log must not point at the account that is now gone.
         req.user = undefined;
         return res.json({ message: 'Account deleted' });

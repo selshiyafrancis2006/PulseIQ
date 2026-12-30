@@ -4,16 +4,14 @@ const https = require('node:https');
 const tls = require('node:tls');
 const net = require('node:net');
 const { validateMonitorHttpUrl } = require('./urlSecurity.service');
+// Headers that carry credentials. They must never follow a redirect to
+// a different origin (scheme, host or port).
+const { SENSITIVE_HEADER_PATTERN } = require('../utils/monitorSecrets');
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const MAX_REDIRECTS = 3;
-
-// Headers that carry credentials. They must never follow a redirect to
-// a different origin (scheme, host or port).
-const SENSITIVE_HEADER_PATTERN =
-    /^(authorization|proxy-authorization|cookie|x-api-key)$|api[-_]?key|token|secret|password|passwd|credential|session/i;
 
 // Headers that describe a request body. They are removed whenever the
 // body is dropped (for example when a redirect switches the method to GET).

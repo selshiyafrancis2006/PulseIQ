@@ -20,6 +20,7 @@ import {
   formatDateTime as inZone,
   formatTime as timeInZone,
 } from "../utils/dateTime";
+import WriteOnly from '../components/WriteOnly'
 
 const RANGES = [
   { value: '24h', label: '24 hours' },
@@ -656,16 +657,18 @@ const hasCertificateData =
                       Acknowledged {formatDateTime(incident.acknowledged_at)}
                     </p>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleAcknowledgeEvent(incident.id)}
-                      disabled={String(acknowledgingEventId) === String(incident.id)}
-                      className="rounded-md border border-emerald-800 px-3 py-1.5 text-xs text-emerald-400 hover:bg-emerald-950/40 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {String(acknowledgingEventId) === String(incident.id)
-                        ? 'Acknowledging...'
-                        : 'Acknowledge'}
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        onClick={() => void handleAcknowledgeEvent(incident.id)}
+                        disabled={String(acknowledgingEventId) === String(incident.id)}
+                        className="rounded-md border border-emerald-800 px-3 py-1.5 text-xs text-emerald-400 hover:bg-emerald-950/40 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {String(acknowledgingEventId) === String(incident.id)
+                          ? 'Acknowledging...'
+                          : 'Acknowledge'}
+                      </button>
+                    </WriteOnly>
                   )}
                 </div>
               </div>

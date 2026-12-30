@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../config/api';
 import { apiFetch } from '../utils/apiFetch';
 import { formatDateTime } from "../utils/dateTime";
+import WriteOnly from './WriteOnly'
 
 const inputClass =
   'mt-2 w-full rounded-lg border border-[#303030] bg-[#111] px-4 py-3 text-sm text-white outline-none focus:border-emerald-500';
@@ -229,73 +230,75 @@ export default function StatusPageIncidents({ monitors = [] }) {
         </div>
       )}
 
-      <form onSubmit={createIncident} className="space-y-4 rounded-lg border border-[#303030] p-4">
-        <h3 className="font-medium text-white">Create an incident</h3>
-
-        <label className="block text-sm text-gray-300">
-          Incident title
-          <input
-            className={inputClass}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={160}
-            placeholder="e.g. API requests experiencing delays"
-            required
-          />
-        </label>
-
-        <label className="block text-sm text-gray-300">
-          Impact
-          <select className={inputClass} value={impact} onChange={(event) => setImpact(event.target.value)}>
-            <option value="minor">Minor</option>
-            <option value="major">Major</option>
-            <option value="critical">Critical</option>
-          </select>
-        </label>
-
-        <label className="block text-sm text-gray-300">
-          Initial announcement
-          <textarea
-            className={inputClass}
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            maxLength={5000}
-            rows={3}
-            placeholder="Describe what is happening and what users may experience."
-            required
-          />
-        </label>
-
-        <div>
-          <p className="text-sm text-gray-300">Affected monitors (optional)</p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {monitors.map((monitor) => (
-              <label key={monitor.id} className="flex items-center gap-2 text-sm text-gray-300">
-                <input
-                  type="checkbox"
-                  className="accent-emerald-500"
-                  checked={monitorIds.includes(Number(monitor.id))}
-                  onChange={() => toggleMonitor(Number(monitor.id))}
-                />
-                <span className="truncate">{monitor.name}</span>
-              </label>
-            ))}
-            {monitors.length === 0 && (
-              <p className="text-xs text-gray-400">
-                Add monitors to this page and save to link them.
-              </p>
-            )}
+      <WriteOnly>
+        <form onSubmit={createIncident} className="space-y-4 rounded-lg border border-[#303030] p-4">
+          <h3 className="font-medium text-white">Create an incident</h3>
+  
+          <label className="block text-sm text-gray-300">
+            Incident title
+            <input
+              className={inputClass}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={160}
+              placeholder="e.g. API requests experiencing delays"
+              required
+            />
+          </label>
+  
+          <label className="block text-sm text-gray-300">
+            Impact
+            <select className={inputClass} value={impact} onChange={(event) => setImpact(event.target.value)}>
+              <option value="minor">Minor</option>
+              <option value="major">Major</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+  
+          <label className="block text-sm text-gray-300">
+            Initial announcement
+            <textarea
+              className={inputClass}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              maxLength={5000}
+              rows={3}
+              placeholder="Describe what is happening and what users may experience."
+              required
+            />
+          </label>
+  
+          <div>
+            <p className="text-sm text-gray-300">Affected monitors (optional)</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {monitors.map((monitor) => (
+                <label key={monitor.id} className="flex items-center gap-2 text-sm text-gray-300">
+                  <input
+                    type="checkbox"
+                    className="accent-emerald-500"
+                    checked={monitorIds.includes(Number(monitor.id))}
+                    onChange={() => toggleMonitor(Number(monitor.id))}
+                  />
+                  <span className="truncate">{monitor.name}</span>
+                </label>
+              ))}
+              {monitors.length === 0 && (
+                <p className="text-xs text-gray-400">
+                  Add monitors to this page and save to link them.
+                </p>
+              )}
+            </div>
           </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
-        >
-          {saving ? 'Publishing...' : 'Publish incident'}
-        </button>
-      </form>
+  
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
+          >
+            {saving ? 'Publishing...' : 'Publish incident'}
+          </button>
+        </form>
+      </WriteOnly>
 
       <div className="space-y-4">
         <h3 className="font-medium text-white">Incident history</h3>
@@ -319,14 +322,18 @@ export default function StatusPageIncidents({ monitors = [] }) {
               <span className="rounded-md border border-[#383838] px-2 py-1 text-xs capitalize text-gray-300">
                 {incident.status.replaceAll('_', ' ')}
               </span>
-                <button type="button" className={linkClass} disabled={saving}
-                  aria-label={`Edit incident ${incident.title}`} onClick={() => startEdit(incident)}>
-                  Edit
-                </button>
-                <button type="button" className={linkClass} disabled={saving}
-                  aria-label={`Delete incident ${incident.title}`} onClick={() => removeIncident(incident)}>
-                  Delete
-                </button>
+                <WriteOnly>
+                  <button type="button" className={linkClass} disabled={saving}
+                    aria-label={`Edit incident ${incident.title}`} onClick={() => startEdit(incident)}>
+                    Edit
+                  </button>
+                </WriteOnly>
+                <WriteOnly>
+                  <button type="button" className={linkClass} disabled={saving}
+                    aria-label={`Delete incident ${incident.title}`} onClick={() => removeIncident(incident)}>
+                    Delete
+                  </button>
+                </WriteOnly>
               </div>
             </div>
 
@@ -394,15 +401,19 @@ export default function StatusPageIncidents({ monitors = [] }) {
                     <>
                       <p className="mt-1 whitespace-pre-wrap text-sm text-gray-300">{update.message}</p>
                       <div className="mt-1 flex gap-3">
-                        <button type="button" className={linkClass} disabled={saving}
-                          onClick={() => setEditing({ key: `update-${update.id}`, message: update.message })}>
-                          Edit update
-                        </button>
-                        {incident.updates.length > 1 && (
+                        <WriteOnly>
                           <button type="button" className={linkClass} disabled={saving}
-                            onClick={() => removeUpdate(incident, update)}>
-                            Delete update
+                            onClick={() => setEditing({ key: `update-${update.id}`, message: update.message })}>
+                            Edit update
                           </button>
+                        </WriteOnly>
+                        {incident.updates.length > 1 && (
+                          <WriteOnly>
+                            <button type="button" className={linkClass} disabled={saving}
+                              onClick={() => removeUpdate(incident, update)}>
+                              Delete update
+                            </button>
+                          </WriteOnly>
                         )}
                       </div>
                     </>
@@ -439,14 +450,16 @@ export default function StatusPageIncidents({ monitors = [] }) {
                 maxLength={5000}
                 placeholder="Write an incident update..."
               />
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => addUpdate(incident.id)}
-                className="rounded-lg border border-[#383838] px-4 py-3 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
-              >
-                {incident.status === 'resolved' ? 'Reopen incident' : 'Add update'}
-              </button>
+              <WriteOnly>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => addUpdate(incident.id)}
+                  className="rounded-lg border border-[#383838] px-4 py-3 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                >
+                  {incident.status === 'resolved' ? 'Reopen incident' : 'Add update'}
+                </button>
+              </WriteOnly>
             </div>
           </article>
         ))}

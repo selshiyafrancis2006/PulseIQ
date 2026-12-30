@@ -7,6 +7,8 @@ const {
 const { validateDnsTarget } = require('../../services/dnsCheck.service');
 const { DNS_EXPECTED_VALUES_ERROR, EXPECTED_KEYWORD_ERROR, EXPECTED_STATUS_CODES_ERROR, FAILURE_THRESHOLD_ERROR, HEARTBEAT_GRACE_ERROR, HTTP_SETTINGS_ERROR, MAX_RESPONSE_TIME_ERROR, RENOTIFY_ERROR, SLO_TARGET_ERROR, SLO_WINDOW_ERROR, normalizeTags, validateDnsExpectedValues, validateExpectedKeyword, validateExpectedStatusCodes, validateFailureThreshold, validateHeartbeatGraceSeconds, validateHttpBody, validateHttpHeaders, validateHttpMethod, validateInterval, validateMaxResponseTime, validateName, validateRenotify, validateSloTargetPercent, validateSloWindowDays, validateTcpTimeout, validateTimeout, validateUrl } = require('./validation');
 
+const { presentMonitor } = require('../../utils/monitorSecrets');
+
 const createMonitor = async (req, res) => {
     try {
         const body = req.body || {};
@@ -303,7 +305,7 @@ if (monitor_type === 'HTTP') {
             await client.query('COMMIT');
 
             return res.status(201).json({
-                ...result.rows[0],
+                ...presentMonitor(result.rows[0], req.actor?.role),
                 ...(heartbeatToken ? { heartbeat_token: heartbeatToken } : {})
             });
         } catch (insertError) {

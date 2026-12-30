@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import api from "../../services/api";
 import { formatDateTime, setTimeZone } from "../../utils/dateTime";
 import SettingsBlock from "./SettingsBlock";
+import WriteOnly from '../WriteOnly'
 
 const zones = () => Intl.supportedValuesOf?.("timeZone") ?? [];
 
@@ -105,13 +106,15 @@ export default function PreferencesSection({ onSaved }) {
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
-          >
-            {busy ? "Saving..." : "Save preferences"}
-          </button>
+          <WriteOnly>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {busy ? "Saving..." : "Save preferences"}
+            </button>
+          </WriteOnly>
         </form>
       )}
     </SettingsBlock>

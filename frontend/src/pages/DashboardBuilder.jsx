@@ -8,6 +8,7 @@ import MetricChartWidget from '../components/dashboards/MetricChartWidget'
 import MonitorStatusWidget from '../components/dashboards/MonitorStatusWidget'
 import LogCountWidget from '../components/dashboards/LogCountWidget'
 import ApmSummaryWidget from '../components/dashboards/ApmSummaryWidget'
+import WriteOnly from '../components/WriteOnly'
 
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
@@ -234,38 +235,42 @@ export default function DashboardBuilder() {
           )}
 
           {editMode && (
+            <WriteOnly>
+              <button
+                onClick={() => setShowAddWidget(true)}
+                className="
+                  px-4 py-2
+                  rounded-lg
+                  bg-emerald-600
+                  hover:bg-emerald-500
+                  text-sm
+                  font-semibold
+                  transition-colors
+                "
+              >
+                + Add Widget
+              </button>
+            </WriteOnly>
+          )}
+
+          <WriteOnly>
             <button
-              onClick={() => setShowAddWidget(true)}
-              className="
+              onClick={() => setEditMode((prev) => !prev)}
+              className={`
                 px-4 py-2
                 rounded-lg
-                bg-emerald-600
-                hover:bg-emerald-500
                 text-sm
                 font-semibold
                 transition-colors
-              "
+                ${editMode
+                  ? 'bg-emerald-600 hover:bg-emerald-500'
+                  : 'bg-[#2a2a2a] hover:bg-[#333] text-gray-300'
+                }
+              `}
             >
-              + Add Widget
+              {editMode ? 'Done Editing' : 'Edit Dashboard'}
             </button>
-          )}
-
-          <button
-            onClick={() => setEditMode((prev) => !prev)}
-            className={`
-              px-4 py-2
-              rounded-lg
-              text-sm
-              font-semibold
-              transition-colors
-              ${editMode
-                ? 'bg-emerald-600 hover:bg-emerald-500'
-                : 'bg-[#2a2a2a] hover:bg-[#333] text-gray-300'
-              }
-            `}
-          >
-            {editMode ? 'Done Editing' : 'Edit Dashboard'}
-          </button>
+          </WriteOnly>
         </div>
       </div>
 

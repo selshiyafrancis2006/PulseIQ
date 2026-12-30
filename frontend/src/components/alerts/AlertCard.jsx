@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { formatMetricValue } from "../../utils/metricFormatting";
 import { formatDateTime } from "../../utils/dateTime";
+import WriteOnly from '../WriteOnly'
 
 function formatAlertDuration(startTimestamp, endTimestamp) {
   const start = Date.parse(startTimestamp);
@@ -356,25 +357,29 @@ export default function AlertCard({
               {formatDateTime(alert.acknowledged_at)}
             </span>
             {!alert.resolved_at && (
-              <button
-                type="button"
-                onClick={() => onUnacknowledge?.(alert.id)}
-                disabled={isUnacknowledging}
-                className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge"}
-              </button>
+              <WriteOnly>
+                <button
+                  type="button"
+                  onClick={() => onUnacknowledge?.(alert.id)}
+                  disabled={isUnacknowledging}
+                  className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge"}
+                </button>
+              </WriteOnly>
             )}
           </div>
         ) : !alert.resolved_at && (
-          <button
-            type="button"
-            onClick={() => onAcknowledge?.(alert.id)}
-            disabled={isAcknowledging}
-            className="px-4 py-2 rounded-lg border border-emerald-700 text-emerald-400 text-sm font-medium hover:bg-emerald-950 disabled:opacity-50 disabled:cursor-not-allowed transition"
-          >
-            {isAcknowledging ? "Acknowledging..." : "Acknowledge"}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => onAcknowledge?.(alert.id)}
+              disabled={isAcknowledging}
+              className="px-4 py-2 rounded-lg border border-emerald-700 text-emerald-400 text-sm font-medium hover:bg-emerald-950 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              {isAcknowledging ? "Acknowledging..." : "Acknowledge"}
+            </button>
+          </WriteOnly>
         )}
       </div>
     </div>

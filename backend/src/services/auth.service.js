@@ -19,6 +19,8 @@ const DEFAULT_ALERT_RULES = [
     { metric_name: 'apm_error_rate', operator: '>', threshold: 5, duration: 3 }
 ];
 
+const UNKNOWN_USER_HASH = bcrypt.hashSync('no-such-user', 10);
+
 const register = async (email, password) => {
     const address = normalizeEmail(email);
 
@@ -88,6 +90,8 @@ const login = async (email, password) => {
         (result.rows.length === 1 ? result.rows[0] : null);
 
     if (!user) {
+        // Takes as long as a wrong password, so timing does not show which emails exist.
+        await bcrypt.compare(password, UNKNOWN_USER_HASH);
         throw new Error('INVALID_CREDENTIALS');
     }
 

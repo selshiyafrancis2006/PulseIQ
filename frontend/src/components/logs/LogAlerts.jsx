@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../../services/api";
+import WriteOnly from '../WriteOnly'
 
 const input =
   "rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-white outline-none focus:border-emerald-500";
@@ -80,17 +81,19 @@ export default function LogAlerts({ params }) {
         Notify your channels about: <span className="text-white">{describe(filters)}</span>
       </p>
 
-      <form onSubmit={create} className="flex flex-wrap items-end gap-3">
-        {field("name", "Name", { maxLength: 100 })}
-        {field("threshold", "More than", { type: "number", min: 0 })}
-        {field("window", "In minutes", { type: "number", min: 1, max: 60 })}
-        <button
-          type="submit"
-          className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm text-white hover:bg-emerald-500"
-        >
-          Create alert
-        </button>
-      </form>
+      <WriteOnly>
+        <form onSubmit={create} className="flex flex-wrap items-end gap-3">
+          {field("name", "Name", { maxLength: 100 })}
+          {field("threshold", "More than", { type: "number", min: 0 })}
+          {field("window", "In minutes", { type: "number", min: 1, max: 60 })}
+          <button
+            type="submit"
+            className="rounded-lg bg-emerald-600 px-4 py-1.5 text-sm text-white hover:bg-emerald-500"
+          >
+            Create alert
+          </button>
+        </form>
+      </WriteOnly>
 
       {error && (
         <p role="alert" className="text-sm text-red-400">
@@ -113,14 +116,16 @@ export default function LogAlerts({ params }) {
             more than {rule.threshold} in {rule.window_minutes} min · {describe(rule.filters)}
             {rule.last_count != null && ` · last count ${rule.last_count}`}
           </span>
-          <button
-            type="button"
-            aria-label={`Delete ${rule.name}`}
-            onClick={() => run(() => api.delete(`/logs/alerts/${rule.id}`))}
-            className="ml-auto text-zinc-400 hover:text-red-400"
-          >
-            Delete
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              aria-label={`Delete ${rule.name}`}
+              onClick={() => run(() => api.delete(`/logs/alerts/${rule.id}`))}
+              className="ml-auto text-zinc-400 hover:text-red-400"
+            >
+              Delete
+            </button>
+          </WriteOnly>
         </div>
       ))}
     </div>

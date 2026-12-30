@@ -1,3 +1,4 @@
+import { signedIn } from '../utils/session'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../utils/apiFetch';
 import StepEditor from '../components/apiTests/StepEditor';
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { API, NEW_STEP, DEFAULT_SCHEDULE, scheduleOf, prettyJson, formatDate, duration, runSummary, readResponse } from '../components/apiTests/apiTestFormat'
 import { FieldLabel, StatusPill, StepResult } from '../components/apiTests/RunResult.jsx'
+import WriteOnly from '../components/WriteOnly'
 
 export default function ApiTests() {
   const [tests, setTests] = useState([]);
@@ -420,14 +422,16 @@ export default function ApiTests() {
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
-          <button
-            type="button"
-            onClick={startNewTest}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400"
-          >
-            <Plus size={16} />
-            New test
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={startNewTest}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400"
+            >
+              <Plus size={16} />
+              New test
+            </button>
+          </WriteOnly>
         </div>
       </div>
 
@@ -500,8 +504,10 @@ export default function ApiTests() {
 
           <form
             onSubmit={saveTest}
-            className="space-y-5 rounded-xl border border-white/10 bg-[#111315] p-5"
+            className="rounded-xl border border-white/10 bg-[#111315] p-5"
           >
+            {/* A viewer can read a test but not change or run it. */}
+            <fieldset disabled={signedIn().role === 'viewer'} className="min-w-0 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">
@@ -562,14 +568,16 @@ export default function ApiTests() {
                     </button>
                   ))}
                   {editorMode === 'json' && (
-                    <button
-                      type="button"
-                      onClick={addStep}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
-                    >
-                      <Plus size={14} />
-                      Add step
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        onClick={addStep}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+                      >
+                        <Plus size={14} />
+                        Add step
+                      </button>
+                    </WriteOnly>
                   )}
                 </div>
               </div>
@@ -713,40 +721,47 @@ export default function ApiTests() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
               <div className="flex gap-2">
                 {!isNew && (
-                  <button
-                    type="button"
-                    onClick={deleteTest}
-                    className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-sm text-red-300 hover:bg-red-500/10"
-                  >
-                    <Trash2 size={15} />
-                    Delete
-                  </button>
+                  <WriteOnly>
+                    <button
+                      type="button"
+                      onClick={deleteTest}
+                      className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-sm text-red-300 hover:bg-red-500/10"
+                    >
+                      <Trash2 size={15} />
+                      Delete
+                    </button>
+                  </WriteOnly>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-50"
-                >
-                  {saving
-                    ? <LoaderCircle size={16} className="animate-spin" />
-                    : <Save size={16} />}
-                  {saving ? 'Saving…' : 'Save test'}
-                </button>
-                <button
-                  type="button"
-                  onClick={runTest}
-                  disabled={running || isNew || !selectedId}
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {running
-                    ? <LoaderCircle size={16} className="animate-spin" />
-                    : <Play size={16} />}
-                  {running ? 'Running…' : 'Run test'}
-                </button>
+                <WriteOnly>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-50"
+                  >
+                    {saving
+                      ? <LoaderCircle size={16} className="animate-spin" />
+                      : <Save size={16} />}
+                    {saving ? 'Saving…' : 'Save test'}
+                  </button>
+                </WriteOnly>
+                <WriteOnly>
+                  <button
+                    type="button"
+                    onClick={runTest}
+                    disabled={running || isNew || !selectedId}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {running
+                      ? <LoaderCircle size={16} className="animate-spin" />
+                      : <Play size={16} />}
+                    {running ? 'Running…' : 'Run test'}
+                  </button>
+                </WriteOnly>
               </div>
             </div>
+            </fieldset>
           </form>
 
           {selectedRun && (

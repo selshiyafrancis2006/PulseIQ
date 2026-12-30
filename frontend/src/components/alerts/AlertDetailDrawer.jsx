@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchAlertDetails } from "../../services/alertHistory.service";
 import AlertMetricChart from "./AlertMetricChart";
 import { formatDateTime } from "../../utils/dateTime";
+import WriteOnly from '../WriteOnly'
 
 const EVENT_LABELS = {
   trigger: "Triggered",
@@ -216,14 +217,16 @@ export default function AlertDetailDrawer({
             </p>
             {!alert.acknowledged_at && !alert.resolved_at && (
               <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => onAcknowledge?.(alert.id)}
-                  disabled={isAcknowledging}
-                  className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 hover:bg-emerald-950 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isAcknowledging ? "Acknowledging..." : "Acknowledge alert"}
-                </button>
+                <WriteOnly>
+                  <button
+                    type="button"
+                    onClick={() => onAcknowledge?.(alert.id)}
+                    disabled={isAcknowledging}
+                    className="rounded-lg border border-emerald-700 px-3 py-2 text-sm text-emerald-400 hover:bg-emerald-950 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isAcknowledging ? "Acknowledging..." : "Acknowledge alert"}
+                  </button>
+                </WriteOnly>
                 {acknowledgementError && (
                   <p role="alert" className="mt-2 text-sm text-red-400">
                     {acknowledgementError}
@@ -234,14 +237,16 @@ export default function AlertDetailDrawer({
 
             {alert.acknowledged_at && !alert.resolved_at && (
               <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => onUnacknowledge?.(alert.id)}
-                  disabled={isUnacknowledging}
-                  className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge alert"}
-                </button>
+                <WriteOnly>
+                  <button
+                    type="button"
+                    onClick={() => onUnacknowledge?.(alert.id)}
+                    disabled={isUnacknowledging}
+                    className="rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isUnacknowledging ? "Unacknowledging..." : "Unacknowledge alert"}
+                  </button>
+                </WriteOnly>
                 {unacknowledgementError && (
                   <p role="alert" className="mt-2 text-sm text-red-400">
                     {unacknowledgementError}

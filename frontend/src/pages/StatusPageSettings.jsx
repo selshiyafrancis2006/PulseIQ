@@ -5,6 +5,7 @@ import StatusPageIncidents from '../components/StatusPageIncidents';
 import StatusPageServices from '../components/StatusPageServices';
 import StatusPageOptions from '../components/StatusPageOptions';
 import { EMPTY_OPTIONS, toOptions } from '../utils/statusPageOptions';
+import WriteOnly from '../components/WriteOnly'
 
 const inputClass =
   'mt-2 w-full rounded-lg border border-[#303030] bg-[#111] px-4 py-3 text-sm text-white outline-none focus:border-emerald-500';
@@ -244,13 +245,15 @@ export default function StatusPageSettings() {
         <StatusPageOptions options={options} onChange={setOptions} subscribers={subscribers} />
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save settings'}
-          </button>
+          <WriteOnly>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Save settings'}
+            </button>
+          </WriteOnly>
 
           {page?.slug && (
             <button

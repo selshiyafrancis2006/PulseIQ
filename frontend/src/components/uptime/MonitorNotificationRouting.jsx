@@ -3,6 +3,7 @@ import api from '../../services/api';
 import useNotificationChannels, {
   getErrorMessage,
 } from '../../hooks/useNotificationChannels';
+import WriteOnly from '../WriteOnly'
 
 const TYPE_LABELS = {
   slack: 'Slack',
@@ -243,14 +244,16 @@ export default function MonitorNotificationRouting({ monitorId }) {
         )}
 
         <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={!routingLoaded || loading || saving || (routingMode === 'SELECTED' && (channelsLoading || Boolean(channelsError)))}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save routing'}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={!routingLoaded || loading || saving || (routingMode === 'SELECTED' && (channelsLoading || Boolean(channelsError)))}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Save routing'}
+            </button>
+          </WriteOnly>
         </div>
       </div>
     </section>
