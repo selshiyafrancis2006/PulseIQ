@@ -1,0 +1,36 @@
+# Weekly update pull requests. Minor and patch releases are grouped; each major
+# release gets its own pull request so it can be reviewed and tested alone.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/backend, /frontend, /agent, /apm-test-app]
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/backend, /frontend, /agent]
+    schedule:
+      interval: weekly
+    # A new Node or Postgres major is a planned upgrade, not a weekly one.
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
