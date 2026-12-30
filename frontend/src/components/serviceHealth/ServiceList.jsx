@@ -12,7 +12,7 @@ export default function ServiceList({ services, range }) {
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       {services.map((service) => (
         <ServiceCard
           key={service.id}

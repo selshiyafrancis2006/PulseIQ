@@ -123,7 +123,7 @@ export default function MetricChartWidget({ hostId, metric, hostName, timeRange 
         ) : metrics.length === 0 ? (
           <p className="text-xs text-gray-600">No data yet</p>
         ) : (
-          <Line data={data} options={options} />
+          <Line aria-label="Metric chart" data={data} options={options} />
         )}
       </div>
     </div>

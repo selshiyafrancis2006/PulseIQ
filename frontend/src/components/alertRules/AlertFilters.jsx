@@ -47,6 +47,7 @@ export default function AlertFilters({
       {/* Status */}
 
       <select
+        aria-label="Filter by status"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
         className="
@@ -74,6 +75,7 @@ export default function AlertFilters({
       {/* Severity */}
 
       <select
+        aria-label="Filter by severity"
         value={severity}
         onChange={(e) => setSeverity(e.target.value)}
         className="
@@ -101,6 +103,7 @@ export default function AlertFilters({
       {/* Sort */}
 
       <select
+        aria-label="Sort rules"
         value={sortBy}
         onChange={(e) => setSortBy(e.target.value)}
         className="

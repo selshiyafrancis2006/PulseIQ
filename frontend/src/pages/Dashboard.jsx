@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../utils/apiFetch'
 import { Line } from 'react-chartjs-2'
 import useHosts from '../hooks/useHosts'
+import GettingStarted from '../components/GettingStarted'
+import LoadError from '../components/LoadError'
 import HostSelector from '../components/shared/hostSelector'
 import { formatMemory, formatUptime } from '../utils/hostStatus'
 import { API_BASE_URL, WS_URL } from '../config/api'
@@ -49,7 +51,10 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now())
   const [timeRange, setTimeRange] = useState('1m')
   const [systemInfo, setSystemInfo] = useState(null)
-  const { hosts, selectedHostId, setSelectedHostId } = useHosts()
+  const {
+    hosts, selectedHostId, setSelectedHostId,
+    loading: hostsLoading, error: hostsError, refetch: refetchHosts
+  } = useHosts()
 
   const navigate = useNavigate()
   const wsRef = useRef(null)
@@ -507,6 +512,14 @@ export default function App() {
         Real-time System Monitor
       </p>
 
+      {hostsError && (
+        <div className="mb-4">
+          <LoadError message={hostsError} onRetry={() => refetchHosts()} />
+        </div>
+      )}
+
+      {hostsLoading === false && !hostsError && hosts.length === 0 && <GettingStarted />}
+
       {/* HEADER */}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -820,6 +833,7 @@ export default function App() {
       <div className="flex justify-end mb-4">
 
         <select
+          aria-label="Time range"
 
           value={timeRange}
 
@@ -903,6 +917,7 @@ export default function App() {
             </h3>
 
             <Line
+              aria-label={`${label} over time`}
               data={chartData(key, color)}
               options={chartOptions}
             />

@@ -4,13 +4,16 @@ import api from "../services/api";
 export default function useDashboards() {
   const [dashboards, setDashboards] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const fetchDashboards = useCallback(async () => {
     try {
       const { data } = await api.get("/dashboards");
       setDashboards(data);
+      setLoadError("");
     } catch (err) {
       console.error("Failed to load dashboards:", err);
+      setLoadError("Could not load your dashboards.");
     } finally {
       setLoading(false);
     }
@@ -40,6 +43,7 @@ export default function useDashboards() {
   return {
     dashboards,
     loading,
+    loadError,
     createDashboard,
     renameDashboard,
     deleteDashboard,

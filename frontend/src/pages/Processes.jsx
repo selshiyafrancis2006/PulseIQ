@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import useHosts from '../hooks/useHosts'
+import LoadError from '../components/LoadError'
 import useHostProcesses from '../hooks/useHostProcesses'
 import HostSelector from '../components/shared/hostSelector'
 import ProcessTable from '../components/processes/ProcessTable'
@@ -71,7 +72,7 @@ function SummaryCard({ title, value, note, loading, testId }) {
 }
 
 export default function Processes() {
-  const { hosts, selectedHostId, setSelectedHostId, loading: hostsLoading } = useHosts()
+  const { hosts, selectedHostId, setSelectedHostId, loading: hostsLoading, error: hostsError, refetch: refetchHosts } = useHosts()
   const [searchParams, setSearchParams] = useSearchParams()
 
   // A deep link (/processes?host=ID) wins over the default host
@@ -239,7 +240,13 @@ export default function Processes() {
         </div>
       )}
 
-      {!hostsLoading && hosts.length === 0 && (
+      {hostsError && hosts.length === 0 && (
+        <div className="mb-6">
+          <LoadError message={hostsError} onRetry={() => refetchHosts()} />
+        </div>
+      )}
+
+      {!hostsLoading && !hostsError && hosts.length === 0 && (
         <div className="mb-6 rounded-lg border border-[#2a2a2a] bg-[#1a1a1a] px-4 py-6 text-center text-gray-400">
           No hosts yet. Register a host and start its agent to see its processes.
         </div>
