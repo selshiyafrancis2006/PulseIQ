@@ -12,6 +12,8 @@ const { getMemoryUsagePercent } = require('./metric-memory');
 const { pickSystemDisk, pickNetworkStats } = require('./metric-selection');
 const { buildSystemCustomMetrics } = require('./custom-metrics');
 const { getMetricsEndpoint } = require('./metric-endpoint');
+const { createSelfMetrics } = require('./self-metrics');
+const { markDelivered } = require('./health-file');
 const { createProcessReporter } = require('./process-snapshot');
 const { createLogTailer, parseLogFiles } = require('./log-tail');
 const { readThreadCounts } = require('./process-threads');
@@ -131,6 +133,8 @@ function loadConfig() {
 
 const config = loadConfig();
 
+const selfMetrics = createSelfMetrics();
+
 let processReporter = null;
 let lastMetadataSentAt = 0;
 let collecting = false;
@@ -174,6 +178,8 @@ const metricQueue = new MetricDeliveryQueue({
 
             throw error;
         }
+
+        markDelivered();
 
         if (payload.metadata) {
             lastMetadataSentAt = Date.now();
@@ -339,6 +345,8 @@ async function collectAndSend() {
                         ? null
                         : os.loadavg()
                 });
+
+                customMetrics.push(...selfMetrics(metricQueue.size));
 
                 if (customMetrics.length > 0) {
                     metricQueue.enqueue({

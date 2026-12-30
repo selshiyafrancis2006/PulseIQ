@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
 const {
     evaluateApmRules,
     detectApmAnomalies
@@ -36,6 +37,10 @@ async function runApmAlertJob() {
 }
 
 // The only APM evaluation schedule: every minute.
-cron.schedule('* * * * *', runApmAlertJob, { noOverlap: true });
+cron.schedule(
+    '* * * * *',
+    () => runExclusive('apm-alerts', runApmAlertJob, { periodMs: 60 * 1000 }),
+    { noOverlap: true }
+);
 
 module.exports = { runApmAlertJob };

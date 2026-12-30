@@ -91,7 +91,7 @@ flowchart LR
 - **Rollups:** raw metrics for 3 days, 5-minute summaries for 8, hourly for 90, rebuilt safely with upserts.
 - **Alert delivery:** an outbox written in the same transaction as the alert, with leased claims and exponential backoff.
 - **Isolation:** every user's data is filtered by owner in the application's queries; agents use hashed per-host keys.
-- **One backend instance:** simple to host; live updates and rate limits are held in memory.
+- **One or more backends:** PostgreSQL carries the shared state, so no extra service is needed ([scaling](docs/scaling.md)).
 
 Reasons and limits: [docs/design-decisions.md](docs/design-decisions.md).
 
@@ -125,6 +125,12 @@ frontend/  src/{pages,components,utils}, e2e/
 shared/    definitions used by both sides
 docs/      feature guides and design notes
 ```
+
+## Running in production
+
+- [Deployment](docs/deployment.md): domain, HTTPS, volumes, health, monitoring and logs
+- [Scaling](docs/scaling.md): two backend instances
+- [Backup and restore](docs/backup.md) and [disaster recovery](docs/disaster-recovery.md)
 
 Settings, SMTP, private monitor targets, Prometheus export and upgrades: [docs/setup.md](docs/setup.md).
 

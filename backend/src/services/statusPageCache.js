@@ -1,6 +1,8 @@
 // A short in-memory cache for the public endpoints, so heavy traffic does not
 // reach the database on every view. Each backend process has its own copy:
-// owner changes clear it here, and other processes catch up when it expires.
+// owner changes clear it here and tell the other instances to do the same.
+const eventBus = require('./eventBus.service');
+
 const DEFAULT_SECONDS = 15;
 const MAX_ENTRIES = 500;
 
@@ -30,7 +32,12 @@ function cached(key, load) {
     return value;
 }
 
-const clearStatusPageCache = () => entries.clear();
+const clearStatusPageCache = () => {
+    entries.clear();
+    eventBus.publish('status-cache');
+};
+
+eventBus.subscribe('status-cache', () => entries.clear());
 
 // Clears before the reply to a change goes out, so the owner sees it at once.
 function clearCacheOnChange(req, res, next) {

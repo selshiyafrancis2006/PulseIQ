@@ -1,4 +1,5 @@
 const rateLimit = require('express-rate-limit');
+const { sharedStore } = require('./rateLimitStore');
 
 const DEFAULT_RUNS_PER_MINUTE = 10;
 
@@ -11,6 +12,7 @@ function configuredLimit() {
 // user, not per IP. The route runs after authentication.
 function createApiTestRunLimiter(limit = configuredLimit()) {
     return rateLimit({
+        ...sharedStore('api-test-run'),
         windowMs: 60 * 1000,
         limit,
         standardHeaders: 'draft-8',

@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
 const { cleanupLogs } = require('../services/logRetention.service');
 
 async function runLogRetentionJob() {
@@ -12,7 +13,11 @@ async function runLogRetentionJob() {
 }
 
 // Hourly, and at startup to catch up after the server was down.
-cron.schedule('17 * * * *', runLogRetentionJob, { noOverlap: true });
-void runLogRetentionJob();
+cron.schedule(
+    '17 * * * *',
+    () => runExclusive('log-retention', runLogRetentionJob, { periodMs: 60 * 60 * 1000 }),
+    { noOverlap: true }
+);
+void runExclusive('log-retention', runLogRetentionJob);
 
 module.exports = { runLogRetentionJob };

@@ -1,7 +1,18 @@
 # docker compose up -d --build     then open http://localhost:8080
+# Two backends:  docker-compose.ha.yml      (docs/scaling.md)
+# HTTPS:         docker-compose.https.yml   (docs/deployment.md)
+
+# Keeps container logs from filling the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:15-alpine
+    logging: *logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulseiq-local}
@@ -21,6 +32,9 @@ services:
 
   backend:
     user: "node"
+    logging: *logging
+    # Time to finish requests and jobs in progress before being killed.
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -61,6 +75,12 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     ports:
       - "${WEB_PORT:-8080}:80"
     environment:
@@ -90,6 +110,7 @@ services:
     user: "node"
     build: ./agent
     profiles: ["agent"]
+    logging: *logging
     env_file:
       - path: ./agent/.env
         required: false

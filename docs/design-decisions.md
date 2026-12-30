@@ -33,7 +33,7 @@ flowchart LR
     API -. live updates .-> UI
 ```
 
-One backend process serves the API, the WebSocket and the scheduled jobs, and PostgreSQL is the only stateful service. That keeps self-hosting simple. The cost: WebSocket notices, rate limits and the status page cache live in memory, so PulseIQ is designed for **one backend instance**.
+Each backend process serves the API, the WebSocket and the scheduled jobs, and PostgreSQL is the only stateful service. That keeps self-hosting simple. One instance is the default; several can share the database, which also carries rate limits, job locks and notices between them ([scaling](scaling.md)).
 
 ## Metric rollups
 

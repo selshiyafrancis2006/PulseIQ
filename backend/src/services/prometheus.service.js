@@ -2,6 +2,7 @@ const { Registry, Gauge } = require('@prometheus-io/client');
 const pool = require('../config/db');
 const { METRIC_NAMES } = require('../config/metrics');
 const { getRollupHealth } = require('./metricRollupHealth.service');
+const { syncSharedHealth } = require('./sharedJobHealth.service');
 const {
     OFFLINE_THRESHOLD_SECONDS,
     statusSql
@@ -41,6 +42,53 @@ const setIfValid = (
     gauge.set(labels, numericValue * multiplier);
 };
 
+const addGauge = (registry, name, help, value) => {
+    new Gauge({ name, help, registers: [registry] }).set(value);
+};
+
+// This backend instance. Scrape every instance to see them all.
+const addProcessMetrics = (registry) => {
+    const memory = process.memoryUsage();
+    const cpu = process.cpuUsage();
+
+    addGauge(registry, 'pulseiq_backend_resident_memory_bytes',
+        'Resident memory of this backend process.', memory.rss);
+    addGauge(registry, 'pulseiq_backend_heap_used_bytes',
+        'JavaScript heap in use.', memory.heapUsed);
+    addGauge(registry, 'pulseiq_backend_cpu_seconds',
+        'CPU time used by this process since it started.',
+        (cpu.user + cpu.system) / 1e6);
+    addGauge(registry, 'pulseiq_backend_uptime_seconds',
+        'Seconds since this process started.', process.uptime());
+};
+
+const addDatabaseMetrics = async (registry) => {
+    addGauge(registry, 'pulseiq_db_pool_connections',
+        'Connections open in this instance\'s pool.', pool.totalCount);
+    addGauge(registry, 'pulseiq_db_pool_idle_connections',
+        'Idle connections in this instance\'s pool.', pool.idleCount);
+    addGauge(registry, 'pulseiq_db_pool_waiting_requests',
+        'Queries waiting for a connection.', pool.waitingCount);
+
+    const { rows: [database] } = await pool.query(
+        `SELECT pg_database_size(current_database()) AS size,
+                (SELECT COUNT(*)::int FROM pg_stat_activity
+                 WHERE datname = current_database()) AS connections,
+                current_setting('max_connections')::int AS max_connections,
+                (SELECT COUNT(*)::int FROM alert_notification_outbox
+                 WHERE status = 'pending') AS pending_notifications`
+    );
+
+    addGauge(registry, 'pulseiq_db_size_bytes',
+        'Size of the PulseIQ database.', Number(database.size));
+    addGauge(registry, 'pulseiq_db_connections',
+        'Connections to the database from all clients.', database.connections);
+    addGauge(registry, 'pulseiq_db_max_connections',
+        'PostgreSQL max_connections.', database.max_connections);
+    addGauge(registry, 'pulseiq_notifications_pending',
+        'Alert notifications not yet delivered.', database.pending_notifications);
+};
+
 const getPrometheusMetrics = async () => {
     const registry = new Registry();
 
@@ -51,6 +99,10 @@ const getPrometheusMetrics = async () => {
         registers: [registry]
     });
 
+    addProcessMetrics(registry);
+    await addDatabaseMetrics(registry);
+
+    await syncSharedHealth();
     const rollupHealth = getRollupHealth();
 
     for (const [jobName, state] of Object.entries(rollupHealth.jobs)) {

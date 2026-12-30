@@ -1,0 +1,15 @@
+# Example. Run Prometheus on the same Docker network as PulseIQ and put the
+# value of PROMETHEUS_METRICS_TOKEN in the file named below.
+global:
+  scrape_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: pulseiq
+    authorization:
+      credentials_file: /etc/prometheus/pulseiq-token
+    static_configs:
+      # One entry per instance; remove backend2 if you run one.
+      - targets: ["backend:5000", "backend2:5000"]

@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
 const { evaluateGroupAlerts } = require('../services/serviceGroupAlert.service');
 
 async function runServiceGroupAlertJob() {
@@ -10,6 +11,10 @@ async function runServiceGroupAlertJob() {
     }
 }
 
-cron.schedule('* * * * *', runServiceGroupAlertJob, { noOverlap: true });
+cron.schedule(
+    '* * * * *',
+    () => runExclusive('service-group-alerts', runServiceGroupAlertJob, { periodMs: 60 * 1000 }),
+    { noOverlap: true }
+);
 
 module.exports = { runServiceGroupAlertJob };

@@ -93,6 +93,20 @@ async function claimDue(limit) {
     return result.rows.sort((a, b) => Number(a.id) - Number(b.id));
 }
 
+// A batch is claimed at once but sent one message at a time, so the claim is
+// renewed just before sending. False means the lease ran out and another
+// instance has taken the message since.
+async function renewClaim(row) {
+    const result = await db.query(
+        `UPDATE alert_notification_outbox
+         SET next_attempt_at = NOW() + make_interval(secs => $3)
+         WHERE id = $1 AND attempts = $2 AND status = 'pending'`,
+        [row.id, row.attempts, LEASE_SECONDS]
+    );
+
+    return result.rowCount > 0;
+}
+
 async function markSent(id) {
     await db.query(
         `UPDATE alert_notification_outbox
@@ -199,6 +213,7 @@ async function processAlertNotificationOutbox() {
             if (rows.length === 0) break;
 
             for (const row of rows) {
+                if (!await renewClaim(row)) continue;
                 summary[await deliver(row)] += 1;
             }
         }

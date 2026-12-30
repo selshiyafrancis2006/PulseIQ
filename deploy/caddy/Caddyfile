@@ -1,0 +1,12 @@
+# Used by docker-compose.https.yml. No access log: WebSocket addresses carry a
+# sign-in token.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy frontend:80
+}

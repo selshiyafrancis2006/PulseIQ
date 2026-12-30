@@ -1,0 +1,8 @@
+# Two backend instances, used by docker-compose.ha.yml. A request that cannot
+# reach one is passed to the other.
+upstream pulseiq_backend {
+    zone pulseiq_backend 64k;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    server backend:5000 resolve max_fails=1 fail_timeout=5s;
+    server backend2:5000 resolve max_fails=1 fail_timeout=5s;
+}

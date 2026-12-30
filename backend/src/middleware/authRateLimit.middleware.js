@@ -1,6 +1,8 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = require('express-rate-limit');
 
+const { sharedStore } = require('./rateLimitStore');
+
 const MINUTE = 60 * 1000;
 
 function fromEnv(name, fallback) {
@@ -13,6 +15,7 @@ const clientIp = (req) => ipKeyGenerator(req.ip || 'unknown');
 
 function limiter({ identifier, windowMs, limit, keyGenerator, error, ...options }) {
     return rateLimit({
+        ...sharedStore(identifier),
         identifier,
         windowMs,
         limit,
