@@ -9,7 +9,7 @@ COPY shared/ /app/shared/
 ENV VITE_API_URL=""
 RUN npm run build
 
-FROM nginx:1.28-alpine
+FROM nginx:1.31-alpine
 # Trusts nobody else unless TRUSTED_PROXY is set.
 ENV TRUSTED_PROXY=127.0.0.1
 COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
