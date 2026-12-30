@@ -1,4 +1,6 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
+const { syncSharedHealth } = require('../services/sharedJobHealth.service');
 const {
     recomputeBaselines
 } = require('../services/baseline.service');
@@ -41,6 +43,7 @@ async function runTrackedBaseline(name, label, errorLabel, resultKey, task, trig
                 throw new Error('Background job health state could not be hydrated');
             }
 
+            await syncSharedHealth();
             const value = await task();
             const result = { [resultKey]: value };
 
@@ -80,13 +83,17 @@ function runApmBaselines(trigger = 'scheduled') {
     );
 }
 
-cron.schedule('*/30 * * * *', runHostBaselines);
-cron.schedule('*/30 * * * *', runApmBaselines);
+const HALF_HOUR = 30 * 60 * 1000;
+
+cron.schedule('*/30 * * * *', () =>
+    runExclusive('baselines', runHostBaselines, { periodMs: HALF_HOUR }));
+cron.schedule('*/30 * * * *', () =>
+    runExclusive('apm-baselines', runApmBaselines, { periodMs: HALF_HOUR }));
 
 // Startup execution is sequential, but a host failure does not block APM.
 void (async () => {
-    await runHostBaselines('startup');
-    await runApmBaselines('startup');
+    await runExclusive('baselines', () => runHostBaselines('startup'));
+    await runExclusive('apm-baselines', () => runApmBaselines('startup'));
 })();
 
 module.exports = {

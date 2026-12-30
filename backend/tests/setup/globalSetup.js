@@ -27,6 +27,12 @@ module.exports = async function globalSetup() {
     try {
         await client.connect();
 
+        // Shared state for several backend instances.
+        await client.query(require('fs').readFileSync(
+            path.resolve(__dirname, '../../migrations/20270105_horizontal_scaling.sql'),
+            'utf8'
+        ));
+
         // Custom metrics table (migrations/20261123_custom_metrics.sql).
         await client.query(require('fs').readFileSync(
             path.resolve(__dirname, '../../migrations/20261123_custom_metrics.sql'),

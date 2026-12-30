@@ -1,0 +1,33 @@
+# Two backend instances behind nginx, sharing one database. Needs Compose 2.24.4
+# or newer. See docs/scaling.md.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.ha.yml up -d --build
+services:
+  backend:
+    image: pulseiq-backend:local
+    environment:
+      INSTANCE_ID: backend-1
+
+  backend2:
+    extends:
+      file: docker-compose.yml
+      service: backend
+    # Runs the image built for "backend".
+    image: pulseiq-backend:local
+    pull_policy: never
+    build: !reset null
+    ports: !reset []
+    environment:
+      INSTANCE_ID: backend-2
+
+  frontend:
+    volumes:
+      - ./deploy/nginx/upstream-ha.conf.template:/etc/nginx/templates/upstream.conf.template:ro
+    depends_on:
+      backend2:
+        condition: service_healthy
+
+  # Through nginx, so that samples still arrive while one instance is down.
+  agent:
+    environment:
+      BACKEND_URL: http://frontend/api/agent/metrics

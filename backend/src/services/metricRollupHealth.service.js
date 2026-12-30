@@ -98,6 +98,31 @@ function hydrateRollupHealth(rows) {
     }
 }
 
+const lastRunMs = (state) => Math.max(
+    Date.parse(state.lastSuccessAt) || 0,
+    Date.parse(state.lastFailureAt) || 0
+);
+
+// Takes over saved state that is newer than this process's own, which is how
+// runs on other backend instances show up here.
+function mergeRollupHealth(rows) {
+    if (!Array.isArray(rows)) return;
+
+    for (const row of rows) {
+        const state = row && jobs[row.jobName];
+
+        if (!state || lastRunMs(row) <= lastRunMs(state)) continue;
+
+        jobs[row.jobName] = {
+            lastSuccessAt: validDateOrNull(row.lastSuccessAt),
+            lastFailureAt: validDateOrNull(row.lastFailureAt),
+            lastError: typeof row.lastError === 'string' ? row.lastError : null,
+            consecutiveFailures: Number(row.consecutiveFailures) || 0,
+            lastResult: row.lastResult ?? null
+        };
+    }
+}
+
 function getJobHealth(jobName, state, now) {
     const staleAfterMs = STALE_AFTER_MS[jobName];
     const lastSuccessMs = state.lastSuccessAt
@@ -143,5 +168,6 @@ module.exports = {
     recordRollupFailure,
     getJobState,
     hydrateRollupHealth,
+    mergeRollupHealth,
     getRollupHealth
 };

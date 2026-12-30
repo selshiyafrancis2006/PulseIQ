@@ -280,6 +280,27 @@ jobs:
 
           curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/public/status/demo
 
+      - name: Check that a backup restores
+        run: |
+          bash scripts/backup.sh /tmp/backups
+          bash scripts/verify-backup.sh /tmp/backups/*.dump
+
+      - name: Run two backends and stop one
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ha.yml up -d --build --wait
+          docker compose -f docker-compose.yml -f docker-compose.ha.yml stop backend
+
+          curl --fail --retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/public/status/demo
+
+          docker compose -f docker-compose.yml -f docker-compose.ha.yml start backend
+
+      - name: Check the HTTPS configuration
+        env:
+          DOMAIN: pulseiq.example.com
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.https.yml config --quiet
+          docker run --rm -e DOMAIN -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
       - name: Show logs on failure
         if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f docker-compose.ha.yml logs

@@ -9,7 +9,31 @@ Keep private copies of:
 
 The environment files may contain `JWT_SECRET` and `NOTIFICATION_ENCRYPTION_KEY`. Preserve the exact values: changing the JWT key invalidates existing sessions, and changing the encryption key can make previously encrypted notification credentials unreadable.
 
-Run these commands from the PulseIQ project folder in PowerShell.
+Run these commands from the PulseIQ project folder.
+
+## Scripts
+
+| Task | Linux, macOS | Windows PowerShell |
+| --- | --- | --- |
+| Back up | `scripts/backup.sh` | `.\scripts\backup.ps1` |
+| Test that a backup restores | `scripts/verify-backup.sh <dump>` | `.\scripts\verify-backup.ps1 -Dump <dump>` |
+| Restore (replaces data) | `scripts/restore.sh --yes <dump> [secrets]` | steps under [Restore](#restore) |
+
+The test restores into a scratch database and drops it, so it is safe on a running installation. Do it after setting up backups and then monthly: an untested backup may not work.
+
+With `docker-compose.ha.yml` or `docker-compose.https.yml`, tell the `.sh` scripts which files you use:
+
+```bash
+export COMPOSE="docker compose -f docker-compose.yml -f docker-compose.ha.yml"
+```
+
+A nightly backup at 02:00 with cron, keeping 14 days (copy the files to another machine too):
+
+```cron
+0 2 * * * cd /opt/PulseIQ && scripts/backup.sh /var/backups/pulseiq && find /var/backups/pulseiq -type f -mtime +14 -delete
+```
+
+The rest of this page is the same work by hand, in PowerShell.
 
 ## Back up
 
@@ -42,6 +66,7 @@ docker compose up -d db
 if ($LASTEXITCODE -ne 0) { throw "Starting the database failed." }
 
 docker compose stop frontend backend
+# With two instances, stop backend2 as well.
 
 docker compose cp .\backups\pulseiq.dump db:/tmp/pulseiq.dump
 if ($LASTEXITCODE -ne 0) { throw "Copying the database dump failed." }

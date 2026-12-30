@@ -35,12 +35,14 @@ const { createLimiter } = require('../middleware/publicRateLimit.middleware');
 // A preview replays up to three days of samples, and the form requests one
 // after every change, so it is limited per user.
 const previewLimiter = createLimiter({
+    name: 'alert-preview',
     limit: 60,
     keyGenerator: (req) => `alert-rule-preview:${req.user.id}`,
     message: 'Too many previews. Please retry later.'
 });
 
 const exportLimiter = createLimiter({
+    name: 'alert-export',
     limit: 10,
     keyGenerator: (req) => `alert-history-export:${req.user.id}`,
     message: 'Too many exports. Please retry later.'

@@ -42,6 +42,9 @@ const prometheusRoutes = require('./routes/prometheus.routes');
 const configurationRoutes = require('./routes/configuration.routes');
 const accountRoutes = require('./routes/account.routes');
 const { findSession } = require('./services/session.service');
+const requestId = require('./middleware/requestId.middleware');
+const { requestContext } = require('./utils/logger');
+const { isDraining } = require('./services/lifecycle.service');
 
 const app = express();
 // Behind a TLS-terminating reverse proxy, set TRUST_PROXY=1 so req.ip and
@@ -66,9 +69,12 @@ const wss = new WebSocketServer({
 setWSS(wss);
 
 // Middleware
+app.use(requestId);
 app.use(helmet());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
+// Body parsing can lose the async context that holds the request ID.
+app.use((req, res, next) => requestContext.run({ requestId: req.id }, next));
 app.use('/api/agent', agentRateLimit, agentRoutes);
 // Agent payloads are cleaned field by field, so they are not refused here.
 app.use(inputGuard);
@@ -103,9 +109,16 @@ app.get('/', (req, res) => {
     res.json({ message: 'PulseIQ backend is running!' });
 });
 
+// Liveness: the process is up, whatever the database is doing.
+app.get('/health/live', (req, res) => {
+    res.json({ status: 'alive' });
+});
+
 // Readiness requires a working database connection.
 // Migrations complete before the server starts in Docker.
 app.get('/ready', async (req, res) => {
+    if (isDraining()) return res.status(503).json({ status: 'draining' });
+
     try {
         await pool.query('SELECT 1');
         res.status(200).json({ status: 'ready' });
@@ -250,6 +263,9 @@ await import('./jobs/tracing.job.js');
 
             await import('./jobs/statusPageEmail.job.js');
             console.log('Status page email job registered');
+
+            await import('./jobs/rateLimitCleanup.job.js');
+            console.log('Rate limit cleanup job registered');
         } catch (err) {
             console.error('Failed to register background jobs:', err);
         }
@@ -270,6 +286,7 @@ app.use((err, req, res, next) => {
 });
 module.exports = {
     app,
-    server
+    server,
+    wss
 };
 

@@ -1,0 +1,22 @@
+# Alerts about PulseIQ itself. Alertmanager is needed to send them anywhere.
+groups:
+  - name: pulseiq
+    rules:
+      - alert: PulseIQInstanceDown
+        expr: up{job="pulseiq"} == 0
+        for: 2m
+      - alert: PulseIQJobStale
+        expr: pulseiq_metric_rollup_healthy == 0
+        for: 30m
+      - alert: PulseIQDatabasePoolExhausted
+        expr: pulseiq_db_pool_waiting_requests > 0
+        for: 5m
+      - alert: PulseIQDatabaseConnectionsHigh
+        expr: pulseiq_db_connections / pulseiq_db_max_connections > 0.8
+        for: 5m
+      - alert: PulseIQNotificationsBacklog
+        expr: pulseiq_notifications_pending > 50
+        for: 10m
+      - alert: PulseIQBackendMemoryHigh
+        expr: pulseiq_backend_resident_memory_bytes > 1e9
+        for: 15m

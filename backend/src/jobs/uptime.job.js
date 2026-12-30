@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
 const db = require('../config/db');
 const { checkMonitor } = require('../services/uptime.service');
 const { checkHostStatus } = require('../services/hostStatus.service');
@@ -30,7 +31,7 @@ cron.schedule('*/10 * * * * *', async () => {
     hostCheckRunning = true;
 
     try {
-        await checkHostStatus();
+        await runExclusive('host-status', checkHostStatus, { periodMs: 10 * 1000 });
     } catch (error) {
         console.error('Host status check error:', error);
     } finally {

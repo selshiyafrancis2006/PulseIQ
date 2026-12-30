@@ -1,4 +1,5 @@
 const rateLimit = require('express-rate-limit');
+const { sharedStore } = require('./rateLimitStore');
 
 const configured = Number(process.env.CHANNEL_TESTS_PER_10_MINUTES);
 
@@ -10,6 +11,7 @@ function createChannelTestLimiter(
     options = {}
 ) {
     return rateLimit({
+        ...sharedStore('channel-test'),
         ...options,
         windowMs: 10 * 60 * 1000,
         limit,

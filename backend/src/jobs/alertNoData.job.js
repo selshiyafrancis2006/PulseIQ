@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { runExclusive } = require('../services/jobLock.service');
 const { checkNoData } = require('../services/alertNoData.service');
 
 // Looks for metrics that stopped arriving while their host stays online.
@@ -20,6 +21,10 @@ async function runAlertNoDataJob() {
     }
 }
 
-cron.schedule('* * * * *', runAlertNoDataJob, { noOverlap: true });
+cron.schedule(
+    '* * * * *',
+    () => runExclusive('alert-no-data', runAlertNoDataJob, { periodMs: 60 * 1000 }),
+    { noOverlap: true }
+);
 
 module.exports = { runAlertNoDataJob };
