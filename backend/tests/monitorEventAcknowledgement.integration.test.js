@@ -150,3 +150,45 @@ test('does not allow acknowledgement of UP events', async () => {
     expect(saved.rows[0].acknowledged_at).toBeNull();
     expect(saved.rows[0].acknowledged_by).toBeNull();
 });
+
+test('records the actual team member as the acknowledger', async () => {
+    const eventId = await createEvent('DOWN');
+
+    const added = await request(app)
+        .post('/api/account/team')
+        .set(authHeader(owner.token))
+        .send({
+            email: 'monitor-editor@test.dev',
+            role: 'editor',
+            password: 'member-pass-1',
+            current_password: 'password123'
+        });
+
+    expect(added.status).toBe(201);
+
+    const login = await request(app)
+        .post('/api/auth/login')
+        .send({
+            email: 'monitor-editor@test.dev',
+            password: 'member-pass-1'
+        });
+
+    expect(login.status).toBe(200);
+
+    const editorId = (
+        await pool.query(
+            'SELECT id FROM users WHERE email = $1',
+            ['monitor-editor@test.dev']
+        )
+    ).rows[0].id;
+
+    const response = await acknowledge(
+        eventId,
+        monitorId,
+        login.body.token
+    );
+
+    expect(response.status).toBe(200);
+    expect(Number(response.body.acknowledged_by)).toBe(Number(editorId));
+    expect(Number(response.body.acknowledged_by)).not.toBe(Number(owner.id));
+});

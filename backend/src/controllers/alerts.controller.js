@@ -270,7 +270,7 @@ function validateRuleFields(body, { creating = false } = {}) {
         if (
             !Array.isArray(ids) ||
             ids.length > 50 ||
-            ids.some(id => !Number.isSafeInteger(id) || id < 1) ||
+            ids.some(id => !Number.isSafeInteger(id) || id < 1 || id > 2147483647) ||
             new Set(ids).size !== ids.length
         ) {
             return 'channel_ids must be a list of up to 50 distinct positive integers';
@@ -288,7 +288,7 @@ function validateRuleFields(body, { creating = false } = {}) {
             hostId !== null &&
             (
                 !Number.isSafeInteger(hostId) ||
-                hostId < 1
+                hostId < 1 || hostId > 2147483647
             )
         ) {
             return 'host_id must be a positive integer or null';
@@ -300,7 +300,7 @@ function validateRuleFields(body, { creating = false } = {}) {
 
 function validRuleId(id) {
     return /^[1-9]\d*$/.test(String(id)) &&
-        Number.isSafeInteger(Number(id));
+        Number.isSafeInteger(Number(id)) && Number(id) <= 2147483647;
 }
 
 const getAlerts = async (req, res) => {
@@ -311,7 +311,7 @@ const getAlerts = async (req, res) => {
             host_id !== undefined &&
             (
                 !/^[1-9]\d*$/.test(String(host_id)) ||
-                !Number.isSafeInteger(Number(host_id))
+                !Number.isSafeInteger(Number(host_id)) || Number(host_id) > 2147483647
             )
         ) {
             return res.status(400).json({ error: 'A valid host_id is required' });
@@ -363,7 +363,7 @@ function parseHistoryFilters(query) {
 
     if (query.host_id !== undefined &&
         (!/^[1-9]\d*$/.test(String(query.host_id)) ||
-         !Number.isSafeInteger(Number(query.host_id)))) {
+         !Number.isSafeInteger(Number(query.host_id)) || Number(query.host_id) > 2147483647)) {
         return { error: 'A valid host_id is required' };
     }
 
@@ -395,7 +395,7 @@ function parseHistoryFilters(query) {
     if (query.rule !== undefined) {
         const match = /^(alert|process):([1-9]\d*)$/.exec(query.rule);
 
-        if (!match || !Number.isSafeInteger(Number(match[2]))) {
+        if (!match || !Number.isSafeInteger(Number(match[2])) || Number(match[2]) > 2147483647) {
             return { error: 'Invalid rule filter' };
         }
 
@@ -743,7 +743,7 @@ const postRulePreview = async (req, res) => {
         if (
             chartHostId !== undefined &&
             chartHostId !== null &&
-            (!Number.isSafeInteger(chartHostId) || chartHostId < 1)
+            (!Number.isSafeInteger(chartHostId) || chartHostId < 1 || chartHostId > 2147483647)
         ) {
             return res.status(400).json({
                 error: 'chart_host_id must be a positive integer'
@@ -805,7 +805,7 @@ const postAcknowledgeAlert = async (req, res) => {
     try {
         const { id } = req.params;
 
-        if (!/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) {
+        if (!/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) > 2147483647) {
             return res.status(400).json({ error: 'A valid alert id is required' });
         }
 
@@ -813,7 +813,7 @@ const postAcknowledgeAlert = async (req, res) => {
 
         if (error) return res.status(400).json({ error });
 
-        const alert = await acknowledgeAlert(Number(id), req.user.id, note);
+        const alert = await acknowledgeAlert(Number(id), req.user.id, req.actor.id, note);
 
         if (!alert) {
             return res.status(404).json({ error: 'Alert not found' });
@@ -846,7 +846,7 @@ const postBulkAcknowledgeAlerts = async (req, res) => {
 
         if (error) return res.status(400).json({ error });
 
-        const acknowledged = await acknowledgeAlerts(ids, req.user.id, note);
+        const acknowledged = await acknowledgeAlerts(ids, req.user.id, req.actor.id, note);
 
         return res.json({
             message: 'Bulk acknowledgement completed',
@@ -900,7 +900,7 @@ const postUndoAcknowledgeAlerts = async (req, res) => {
             return res.status(400).json({ error: ALERT_IDS_ERROR });
         }
 
-        return res.json({ ids: await unacknowledgeAlerts(ids, req.user.id) });
+        return res.json({ ids: await unacknowledgeAlerts(ids, req.user.id, req.actor.id) });
     } catch (err) {
         console.error('Failed to undo acknowledgement:', err);
         return res.status(500).json({ error: 'Failed to undo acknowledgement' });

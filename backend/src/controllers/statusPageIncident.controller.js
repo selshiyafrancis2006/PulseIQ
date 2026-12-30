@@ -67,7 +67,7 @@ async function createIncident(req, res) {
         return res.status(400).json({ message: 'message must be 1-5000 characters' });
     }
     if (!Array.isArray(monitorIds) || monitorIds.length > 100 ||
-        monitorIds.some(id => !Number.isSafeInteger(id) || id <= 0) ||
+        monitorIds.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647) ||
         new Set(monitorIds).size !== monitorIds.length) {
         return res.status(400).json({ message: 'monitor_ids must contain unique positive integer IDs' });
     }
@@ -272,7 +272,7 @@ async function editIncident(req, res) {
         return res.status(400).json({ message: 'impact must be minor, major, or critical' });
     }
     if (monitorIds !== undefined && (!Array.isArray(monitorIds) || monitorIds.length > 100 ||
-        monitorIds.some(id => !Number.isSafeInteger(id) || id <= 0) ||
+        monitorIds.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647) ||
         new Set(monitorIds).size !== monitorIds.length)) {
         return res.status(400).json({ message: 'monitor_ids must contain unique positive integer IDs' });
     }

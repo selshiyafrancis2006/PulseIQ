@@ -21,7 +21,7 @@ const signToken = (user) =>
 // was signed. Tokens from before session versions count as version 0.
 // ownerId is the account whose data the person works on.
 async function findSession(decoded) {
-    if (!Number.isInteger(decoded?.id)) return null;
+    if (!Number.isSafeInteger(decoded?.id) || decoded.id < 1 || decoded.id > 2147483647) return null;
 
     const { rows } = await pool.query(
         'SELECT session_version, account_owner_id, role FROM users WHERE id = $1',

@@ -85,7 +85,7 @@ const updateMonitorLocations = async (req, res) => {
         if (
             !Array.isArray(host_ids) ||
             host_ids.some(hostId =>
-                !Number.isSafeInteger(hostId) || hostId <= 0
+                !Number.isSafeInteger(hostId) || hostId <= 0 || hostId > 2147483647
             ) ||
             new Set(host_ids).size !== host_ids.length
         ) {

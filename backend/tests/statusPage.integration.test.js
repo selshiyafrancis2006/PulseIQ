@@ -105,6 +105,28 @@ test("rejects attempts to publish another user's monitor", async () => {
     expect(saved.status).toBe(400);
 });
 
+test('rejects monitor IDs outside the PostgreSQL INTEGER range', async () => {
+    const flatIds = await request(app)
+        .put('/api/status-pages')
+        .set(authHeader(owner.token))
+        .send({
+            title: 'Invalid integer ID',
+            monitor_ids: [2147483648]
+        });
+
+    expect(flatIds.status).toBe(400);
+
+    const detailedIds = await request(app)
+        .put('/api/status-pages')
+        .set(authHeader(owner.token))
+        .send({
+            title: 'Invalid nested integer ID',
+            monitors: [{ id: 2147483648 }]
+        });
+
+    expect(detailedIds.status).toBe(400);
+});
+
 test('returns 404 for unknown public slugs', async () => {
     const res = await request(app)
         .get('/api/public/status/this-status-page-does-not-exist');
@@ -403,6 +425,34 @@ async function createIncident(body) {
         .send({ impact: 'minor', message: 'Looking into it.', ...body });
 }
 
+test('rejects incident creation with monitor IDs outside the PostgreSQL INTEGER range', async () => {
+    await publishOwnerStatusPage(true);
+
+    const response = await createIncident({
+        title: 'Invalid monitor ID',
+        monitor_ids: [2147483648]
+    });
+
+    expect(response.status).toBe(400);
+});
+
+test('rejects incident edits with monitor IDs outside the PostgreSQL INTEGER range', async () => {
+    await publishOwnerStatusPage(true);
+
+    const created = await createIncident({
+        title: 'Incident edit validation',
+        monitor_ids: [ownedMonitor]
+    });
+
+    expect(created.status).toBe(201);
+
+    const response = await request(app)
+        .patch(`/api/status-pages/incidents/${created.body.incident.id}`)
+        .set(authHeader(owner.token))
+        .send({ monitor_ids: [2147483648] });
+
+    expect(response.status).toBe(400);
+});
 test("limits incidents to the page's own monitors, including existing ones", async () => {
     await pool.query('DELETE FROM status_page_incidents');
     const extra = await request(app)

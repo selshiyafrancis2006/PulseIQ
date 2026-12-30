@@ -241,5 +241,7 @@ describe('recurring windows', () => {
         const created = await post(user, schedulesUrl, weekly());
         const foreign = await del(stranger, `${schedulesUrl}/${created.body.id}`);
         expect(foreign.status).toBe(404);
+        const overflow = await del(user, `${schedulesUrl}/2147483648`);
+        expect(overflow.status).toBe(400);
     });
 });

@@ -37,6 +37,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-pulseiq-local}
       DB_NAME: pulseiq
       WEB_PORT: ${WEB_PORT:-8080}
+      TRUST_PROXY: 172.19.0.10
     ports:
       - "127.0.0.1:5000:5000"
     volumes:
@@ -68,6 +69,10 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+    networks:
+      default:
+        ipv4_address: 172.19.0.10
 
   # Needs a host API key, so it is opt-in:
   #   docker compose --profile agent up -d --build
@@ -109,3 +114,9 @@ volumes:
 networks:
   default:
     enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.19.0.0/16
+          gateway: 172.19.0.1
+        - subnet: fda5:a47b:8ca4:1::/64
+          gateway: fda5:a47b:8ca4:1::1

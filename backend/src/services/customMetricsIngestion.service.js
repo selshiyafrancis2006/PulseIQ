@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 
 async function saveCustomMetrics(hostId, sample) {
-    if (!Number.isSafeInteger(hostId) || hostId < 1) {
+    if (!Number.isSafeInteger(hostId) || hostId < 1 || hostId > 2147483647) {
         throw new TypeError('Invalid host ID');
     }
 

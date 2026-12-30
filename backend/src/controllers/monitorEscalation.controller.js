@@ -1,8 +1,8 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 
 function parseMonitorId(value) {
     const id = Number(value);
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    return Number.isSafeInteger(id) && id > 0 && id <= 2147483647 ? id : null;
 }
 
 function validateStages(stages) {
@@ -48,7 +48,7 @@ function validateStages(stages) {
 
         if (
             stage.channel_ids.length > 10 ||
-            stage.channel_ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+            stage.channel_ids.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647)
         ) {
             return `Stage ${index + 1} channel_ids must contain at most 10 positive integer IDs`;
         }

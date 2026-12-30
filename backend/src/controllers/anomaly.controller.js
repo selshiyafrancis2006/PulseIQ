@@ -147,6 +147,7 @@ const updateAnomalyStatus = async (req, res) => {
         const anomaly = await anomalyService.updateAnomalyStatus(
             Number(id),
             req.user.id,
+            req.actor.id,
             status
         );
 

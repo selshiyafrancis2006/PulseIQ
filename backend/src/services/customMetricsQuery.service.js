@@ -74,7 +74,7 @@ async function fetchCustomMetricQuery({
 
     if (
         !Number.isSafeInteger(hostId) ||
-        hostId < 1 ||
+        hostId < 1 || hostId > 2147483647 ||
         typeof metricName !== 'string' ||
         !/^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$/.test(metricName) ||
         !Number.isSafeInteger(limit) ||
@@ -200,7 +200,7 @@ async function fetchCustomMetricQuery({
 }
 
 async function fetchCustomMetricNames(hostId) {
-    if (!Number.isSafeInteger(hostId) || hostId < 1) {
+    if (!Number.isSafeInteger(hostId) || hostId < 1 || hostId > 2147483647) {
         throw new TypeError('Invalid custom metric host ID');
     }
 

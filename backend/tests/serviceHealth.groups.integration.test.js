@@ -1,4 +1,4 @@
-﻿const {
+const {
     app,
     pool,
     resetDb,
@@ -221,6 +221,32 @@ test('does not expose another user group', async () => {
     expect(response.status).toBe(404);
 });
 
+test('rejects monitor, host and APM member IDs outside the PostgreSQL INTEGER range', async () => {
+    const user = await createUser();
+
+    const monitor = await createGroup(user, {
+        name: 'Invalid monitor ID',
+        members: [{ type: 'monitor', monitor_id: 2147483648 }]
+    });
+
+    const host = await createGroup(user, {
+        name: 'Invalid host ID',
+        members: [{ type: 'host', host_id: 2147483648 }]
+    });
+
+    const apm = await createGroup(user, {
+        name: 'Invalid APM host ID',
+        members: [{
+            type: 'apm',
+            host_id: 2147483648,
+            service_name: 'api'
+        }]
+    });
+
+    expect(monitor.status).toBe(400);
+    expect(host.status).toBe(400);
+    expect(apm.status).toBe(400);
+});
 test('rejects malformed group input and unauthenticated requests', async () => {
     const user = await createUser();
 

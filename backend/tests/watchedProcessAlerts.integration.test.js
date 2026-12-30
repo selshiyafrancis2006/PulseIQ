@@ -132,6 +132,11 @@ describe('watched process alert rules', () => {
             host_id: ''
         });
         expect(invalidHostId.status).toBe(400);
+        const overflowHostId = await createRule(user, {
+            ...validRule,
+            host_id: 2147483648
+        });
+        expect(overflowHostId.status).toBe(400);
 
         const foreignHost = await createRule(user, {
             host_id: otherHostId,
@@ -144,6 +149,16 @@ describe('watched process alert rules', () => {
         expect(foreignHost.status).toBe(404);
     });
 
+    test('rejects process rule IDs outside the PostgreSQL INTEGER range', async () => {
+        const user = await createUser();
+
+        const response = await request(app)
+            .put('/api/process-rules/2147483648')
+            .set(authHeader(user.token))
+            .send({ threshold: 90 });
+
+        expect(response.status).toBe(400);
+    });
     test('rejects empty and unsupported updates and clears stale evaluation state', async () => {
         const user = await createUser();
         const hostId = await registerHost(user);

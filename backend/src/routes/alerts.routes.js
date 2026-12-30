@@ -78,7 +78,7 @@ router.post('/process-rules', async (req, res) => {
 router.put('/process-rules/:id', async (req, res) => {
     try {
         if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
-            !Number.isSafeInteger(Number(req.params.id))) {
+            !Number.isSafeInteger(Number(req.params.id)) || Number(req.params.id) > 2147483647) {
             return res.status(400).json({ error: 'Invalid process rule id' });
         }
 
@@ -104,7 +104,7 @@ router.put('/process-rules/:id', async (req, res) => {
 router.delete('/process-rules/:id', async (req, res) => {
     try {
         if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
-            !Number.isSafeInteger(Number(req.params.id))) {
+            !Number.isSafeInteger(Number(req.params.id)) || Number(req.params.id) > 2147483647) {
             return res.status(400).json({ error: 'Invalid process rule id' });
         }
 
@@ -151,7 +151,7 @@ router.post('/alert-rules', (req, res, next) => {
 router.put('/alert-rules/:id', async (req, res, next) => {
     try {
         if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
-            !Number.isSafeInteger(Number(req.params.id))) {
+            !Number.isSafeInteger(Number(req.params.id)) || Number(req.params.id) > 2147483647) {
             return putRule(req, res, next);
         }
 
@@ -184,7 +184,7 @@ router.put('/alert-rules/:id', async (req, res, next) => {
 router.delete('/alert-rules/:id', async (req, res, next) => {
     try {
         if (!/^[1-9]\d*$/.test(String(req.params.id)) ||
-            !Number.isSafeInteger(Number(req.params.id))) {
+            !Number.isSafeInteger(Number(req.params.id)) || Number(req.params.id) > 2147483647) {
             return deleteRuleController(req, res, next);
         }
 

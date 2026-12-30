@@ -139,18 +139,18 @@ const fetchDetectionState = async (hostId) => {
 };
 
 
-async function updateAnomalyStatus(anomalyId, userId, status) {
+async function updateAnomalyStatus(anomalyId, ownerId, actorId, status) {
     const result = await pool.query(
         `UPDATE anomalies a
-         SET status = $3,
+         SET status = $4,
              status_updated_at = NOW(),
-             status_updated_by = $2
+             status_updated_by = $3
          FROM hosts h
          WHERE a.id = $1
            AND a.host_id = h.id
            AND h.user_id = $2
          RETURNING a.id, a.status, a.status_updated_at, a.status_updated_by`,
-        [anomalyId, userId, status]
+        [anomalyId, ownerId, actorId, status]
     );
 
     return result.rows[0] || null;

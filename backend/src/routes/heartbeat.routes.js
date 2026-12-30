@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const crypto = require('crypto');
 const db = require('../config/db');
 const { heartbeatLimiters } = require('../middleware/publicRateLimit.middleware');
@@ -11,7 +11,7 @@ router.post('/:monitorId', heartbeatLimiters, async (req, res) => {
 
     if (!/^\d+$/.test(monitorId) ||
         !Number.isSafeInteger(Number(monitorId)) ||
-        Number(monitorId) <= 0) {
+        Number(monitorId) <= 0 || Number(monitorId) > 2147483647) {
         return res.status(400).json({ message: 'Invalid monitor ID' });
     }
 

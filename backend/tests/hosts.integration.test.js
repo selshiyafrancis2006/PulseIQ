@@ -210,7 +210,7 @@ expect(hostStatus.rows[0].last_seen_at).not.toBeNull();
 
 });
 
-test.each(['abc', '0', '-1', '1.5'])(
+test.each(['abc', '0', '-1', '1.5', '2147483648'])(
     'GET host rejects invalid ID %s',
     async (id) => {
         const response = await request(app)
@@ -222,7 +222,7 @@ test.each(['abc', '0', '-1', '1.5'])(
     }
 );
 
-test.each(['abc', '0', '-1', '1.5'])(
+test.each(['abc', '0', '-1', '1.5', '2147483648'])(
     'DELETE host rejects invalid ID %s',
     async (id) => {
         const response = await request(app)
@@ -325,7 +325,7 @@ test('agent accepts a valid trace and optional fields', async () => {
     expect(response.body.host_id).toBe(registration.body.id);
 });
 
-test.each(['abc', '0', '-1', '1.5'])(
+test.each(['abc', '0', '-1', '1.5', '2147483648'])(
     'PATCH host rejects invalid ID %s',
     async (id) => {
         const response = await request(app)
@@ -338,7 +338,7 @@ test.each(['abc', '0', '-1', '1.5'])(
     }
 );
 
-test.each(['abc', '0', '-1', '1.5'])(
+test.each(['abc', '0', '-1', '1.5', '2147483648'])(
     'key regeneration rejects invalid host ID %s',
     async (id) => {
         const response = await request(app)

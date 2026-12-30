@@ -156,6 +156,14 @@ test('rejects duplicate host IDs', async () => {
     expect(response.status).toBe(400);
 });
 
+test('rejects host IDs outside the PostgreSQL INTEGER range', async () => {
+    const response = await request(app)
+        .put(`/api/monitors/${monitorId}/locations`)
+        .set(authHeader(token))
+        .send({ host_ids: [2147483648], quorum: 1 });
+
+    expect(response.status).toBe(400);
+});
 test('returns assigned locations and latest result', async () => {
     await request(app)
         .put(`/api/monitors/${monitorId}/locations`)

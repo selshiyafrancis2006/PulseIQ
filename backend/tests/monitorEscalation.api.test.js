@@ -1,4 +1,4 @@
-﻿const {
+const {
     app,
     pool,
     request,
@@ -249,6 +249,21 @@ test('rejects SELECTED routing without a channel', async () => {
     expect(response.status).toBe(400);
 });
 
+test('rejects escalation channel IDs outside the PostgreSQL INTEGER range', async () => {
+    const response = await request(app)
+        .put(`/api/monitors/${monitorId}/escalation`)
+        .set(authHeader(token))
+        .send({
+            stages: [{
+                stage_number: 1,
+                delay_minutes: 5,
+                routing_mode: 'SELECTED',
+                channel_ids: [2147483648]
+            }]
+        });
+
+    expect(response.status).toBe(400);
+});
 test('rejects duplicate channel IDs', async () => {
     const response = await request(app)
         .put(`/api/monitors/${monitorId}/escalation`)

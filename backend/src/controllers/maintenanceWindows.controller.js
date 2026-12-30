@@ -31,7 +31,7 @@ const STATE_ORDERS = {
 
 function validateId(value) {
     return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) &&
-        Number(value) > 0;
+        Number(value) > 0 && Number(value) <= 2147483647;
 }
 
 function parseDate(value) {

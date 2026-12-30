@@ -320,6 +320,10 @@ describe('trace ingestion and detail', () => {
     test('validates host_id, ids and unknown traces', async () => {
         expect((await getDetail(TRACE_A, null)).status).toBe(400);
         expect((await getDetail(TRACE_A, 'abc')).status).toBe(400);
+        expect((await getDetail(TRACE_A, '0')).status).toBe(400);
+        expect((await getDetail(TRACE_A, '01')).status).toBe(400);
+        expect((await getDetail(TRACE_A, '2147483648')).status).toBe(400);
+        expect((await getDetail(TRACE_A, '2147483647')).status).toBe(404);
         expect((await getDetail('f'.repeat(32))).status).toBe(404);
         expect((await getDetail('99999999')).status).toBe(404);
     });

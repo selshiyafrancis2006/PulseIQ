@@ -1,4 +1,4 @@
-﻿const pool = require('../config/db');
+const pool = require('../config/db');
 const { notifyUser } = require('./notification.service');
 const { isUserMuted } = require('./metricAlertNotification.service');
 const { buildProcessAlertEvent } = require('./processAlertEvents');
@@ -59,7 +59,7 @@ function validateProcessRule(input) {
         if (
             (typeof input.host_id === 'string' && !input.host_id.trim()) ||
             !Number.isSafeInteger(Number(input.host_id)) ||
-            Number(input.host_id) < 1
+            Number(input.host_id) < 1 || Number(input.host_id) > 2147483647
         ) {
             return 'Host id must be a positive integer or null';
         }
@@ -177,7 +177,7 @@ async function createProcessRule(userId, input) {
 async function updateProcessRule(id, userId, input) {
     const ruleId = Number(id);
 
-    if (!Number.isSafeInteger(ruleId) || ruleId < 1) {
+    if (!Number.isSafeInteger(ruleId) || ruleId < 1 || ruleId > 2147483647) {
         const error = new Error('Invalid process rule id');
         error.status = 400;
         throw error;

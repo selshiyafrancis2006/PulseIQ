@@ -13,6 +13,8 @@ COPY backend/ ./
 # Metric and alert filter lists shared with the frontend
 COPY shared/ /shared/
 
+RUN mkdir -p /data && chown node:node /data
+
 USER node
 
 EXPOSE 5000

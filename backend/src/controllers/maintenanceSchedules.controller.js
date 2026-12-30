@@ -180,7 +180,7 @@ const listSchedules = async (req, res) => {
 const cancelSchedule = async (req, res) => {
     const id = Number(req.params.id);
 
-    if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id <= 0) {
+    if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
         return res.status(400).json({ message: 'Invalid recurring window ID' });
     }
 

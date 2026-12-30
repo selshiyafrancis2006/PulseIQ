@@ -681,6 +681,7 @@ describe('GET /api/alerts/history', () => {
     test.each([
         ['host_id=abc'],
         ['host_id=0'],
+        ['host_id=2147483648'],
         ['host_id=1&host_id=2'],
         ['status=open'],
         ['severity=info,critical'],
@@ -694,6 +695,8 @@ describe('GET /api/alerts/history', () => {
         ['acknowledgement=pending'],
         ['rule=bogus:1'],
         ['rule=alert:0'],
+        ['rule=alert:2147483648'],
+        ['rule=process:2147483648'],
         ['rule=process:9007199254740992']
     ])('rejects invalid query %s', async (query) => {
         const user = await createUser();

@@ -129,7 +129,7 @@ router.get('/:id/processes/sparklines', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isSafeInteger(id) || id <= 0) {
+        if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -159,7 +159,7 @@ router.get('/:id/processes/events', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isSafeInteger(id) || id <= 0) {
+        if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -196,7 +196,7 @@ router.get('/:id/processes/history', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isSafeInteger(id) || id <= 0) {
+        if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -264,7 +264,7 @@ router.get('/:id/processes', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isInteger(id) || id <= 0) {
+        if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -285,7 +285,7 @@ router.get('/:id', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isInteger(id) || id <= 0) {
+        if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -405,7 +405,7 @@ router.patch('/:id', async (req, res) => {
 
         const hostId = Number(req.params.id);
 
-        if (!Number.isInteger(hostId) || hostId <= 0) {
+        if (!Number.isInteger(hostId) || hostId <= 0 || hostId > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -493,7 +493,7 @@ router.post('/:id/regenerate-key', async (req, res) => {
 
         const hostId = Number(req.params.id);
 
-        if (!Number.isInteger(hostId) || hostId <= 0) {
+        if (!Number.isInteger(hostId) || hostId <= 0 || hostId > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 
@@ -534,7 +534,7 @@ router.delete('/:id', async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isInteger(id) || id <= 0) {
+        if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
             return res.status(404).json({ error: 'Host not found' });
         }
 

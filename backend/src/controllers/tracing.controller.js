@@ -10,7 +10,7 @@ async function resolveOwnedHost(req, res) {
         return null;
     }
 
-    if (!/^\d{1,10}$/.test(String(raw)) || Number(raw) > 2147483647) {
+    if (!/^[1-9]\d{0,9}$/.test(String(raw)) || Number(raw) > 2147483647) {
         res.status(400).json({ error: 'Invalid host_id' });
         return null;
     }

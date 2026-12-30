@@ -20,7 +20,7 @@ function parseHostId(value) {
 
     const id = Number(value);
 
-    return Number.isSafeInteger(id) ? id : null;
+    return Number.isSafeInteger(id) && id >= 1 && id <= 2147483647 ? id : null;
 }
 
 function parseIsoTimestamp(value) {

@@ -87,7 +87,7 @@ const isOptionalName = (value, max) =>
 
 const areValidIds = ids =>
     ids.length <= 100 &&
-    ids.every(id => Number.isSafeInteger(id) && id > 0) &&
+    ids.every(id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647) &&
     new Set(ids).size === ids.length;
 
 // The services in display order. `monitors` carries public names and groups;

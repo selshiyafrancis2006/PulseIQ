@@ -240,7 +240,7 @@ const MAX_RESPONSE_TIME_ERROR =
 
 function validateMonitorId(value) {
     return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) &&
-        Number(value) > 0;
+        Number(value) > 0 && Number(value) <= 2147483647;
 }
 
 module.exports = {

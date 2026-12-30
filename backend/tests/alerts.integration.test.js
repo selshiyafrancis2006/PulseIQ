@@ -507,6 +507,7 @@ describe('alert rule CRUD API', () => {
         ['percentage threshold above 100', { metric_name: 'cpu_usage', threshold: 101 }],
         ['invalid duration', { duration: 0 }],
         ['invalid host ID', { host_id: -1 }],
+        ['host ID above PostgreSQL INTEGER range', { host_id: 2147483648 }],
         ['unsupported field', { user_id: 999 }]
     ])('rejects creation with %s', async (_description, overrides) => {
         const user = await createUser();
@@ -534,9 +535,20 @@ describe('alert rule CRUD API', () => {
             .delete('/api/alert-rules/0')
             .set(authHeader(user.token));
 
+        const overflowUpdate = await request(app)
+            .put('/api/alert-rules/2147483648')
+            .set(authHeader(user.token))
+            .send({ threshold: 90 });
+
+        const overflowDelete = await request(app)
+            .delete('/api/alert-rules/2147483648')
+            .set(authHeader(user.token));
+
         expect(emptyUpdate.status).toBe(400);
         expect(invalidUpdate.status).toBe(400);
         expect(invalidDelete.status).toBe(400);
+        expect(overflowUpdate.status).toBe(400);
+        expect(overflowDelete.status).toBe(400);
     });
 
     test('prevents users from modifying or deleting another user rules', async () => {

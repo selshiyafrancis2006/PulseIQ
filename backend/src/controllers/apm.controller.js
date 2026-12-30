@@ -5,7 +5,7 @@ const { parseTraceQuery, parseServiceParam } = require('../utils/apmTraceQuery')
 // Shared request checks. Returns { hostId, range, service } or null once it
 // has already sent the error response. `service` is the optional filter.
 // A repeated query parameter arrives as an array, so the type matters too.
-const isHostId = (value) => typeof value === 'string' && /^\d{1,10}$/.test(value);
+const isHostId = (value) => typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647;
 
 const parseRequest = async (req, res, { needsRange }) => {
 

@@ -107,6 +107,49 @@ describe('acknowledgement notes and undo', () => {
         expect(response.body.ids).toEqual([]);
     });
 
+    test('a team member cannot undo the owner acknowledgement', async () => {
+        const { user, hostId } = await setup();
+        const ownerAuth = authHeader(user.token);
+        const id = await addAlert(hostId);
+
+        await request(app).post('/api/account/team').set(ownerAuth)
+            .send({
+                email: 'alert-team-member@test.dev',
+                role: 'editor',
+                password: 'member-pass-1',
+                current_password: 'password123'
+            });
+
+        const login = await request(app).post('/api/auth/login')
+            .send({
+                email: 'alert-team-member@test.dev',
+                password: 'member-pass-1'
+            });
+
+        expect(login.status).toBe(200);
+
+        const memberAuth = authHeader(login.body.token);
+
+        const acknowledged = await request(app)
+            .post(`/api/alerts/${id}/acknowledge`)
+            .set(ownerAuth);
+
+        expect(acknowledged.status).toBe(200);
+
+        const memberUndo = await request(app)
+            .post('/api/alerts/acknowledge/undo')
+            .set(memberAuth)
+            .send({ ids: [id] });
+
+        expect(memberUndo.body.ids).toEqual([]);
+
+        const ownerUndo = await request(app)
+            .post('/api/alerts/acknowledge/undo')
+            .set(ownerAuth)
+            .send({ ids: [id] });
+
+        expect(ownerUndo.body.ids).toEqual([id]);
+    });
     test('an escalation clears the note without recording an undo', async () => {
         const { user, hostId } = await setup();
         const id = await addAlert(hostId);

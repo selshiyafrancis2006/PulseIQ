@@ -77,7 +77,7 @@ const acknowledgeMonitorEvent = async (req, res) => {
       `
       UPDATE monitor_events me
       SET acknowledged_at = COALESCE(me.acknowledged_at, NOW()),
-          acknowledged_by = COALESCE(me.acknowledged_by, $3)
+          acknowledged_by = COALESCE(me.acknowledged_by, $4)
       FROM monitors m
       WHERE me.id = $1
         AND me.monitor_id = $2
@@ -90,7 +90,7 @@ const acknowledgeMonitorEvent = async (req, res) => {
         me.acknowledged_at,
         me.acknowledged_by
       `,
-      [eventId, id, req.user.id]
+      [eventId, id, req.user.id, req.actor.id]
     );
 
     if (result.rows.length === 0) {

@@ -23,7 +23,7 @@ const parseHostIds = (value) => {
 
         const id = Number(trimmed);
 
-        return Number.isSafeInteger(id) ? id : null;
+        return Number.isSafeInteger(id) && id >= 1 && id <= 2147483647 ? id : null;
     });
 
     if (ids.some((id) => id === null)) {

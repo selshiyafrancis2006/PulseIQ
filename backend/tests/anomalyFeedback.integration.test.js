@@ -111,6 +111,52 @@ describe('host metrics', () => {
         return rows[0];
     }
 
+    test('records the actual team member as the status updater', async () => {
+        const incident = await firstIncident();
+
+        const added = await request(app)
+            .post('/api/account/team')
+            .set(authHeader(user.token))
+            .send({
+                email: 'anomaly-editor@test.dev',
+                role: 'editor',
+                password: 'member-pass-1',
+                current_password: 'password123'
+            });
+
+        expect(added.status).toBe(201);
+
+        const login = await request(app)
+            .post('/api/auth/login')
+            .send({
+                email: 'anomaly-editor@test.dev',
+                password: 'member-pass-1'
+            });
+
+        expect(login.status).toBe(200);
+
+        const editorResult = await pool.query(
+            'SELECT id FROM users WHERE email = $1',
+            ['anomaly-editor@test.dev']
+        );
+        const editorId = editorResult.rows[0].id;
+
+        const response = await request(app)
+            .patch(`/api/anomalies/${incident.id}/status`)
+            .set(authHeader(login.body.token))
+            .send({ status: 'expected' });
+
+        expect(response.status).toBe(200);
+        expect(Number(response.body.status_updated_by)).toBe(Number(editorId));
+        expect(Number(response.body.status_updated_by)).not.toBe(Number(user.id));
+
+        const stored = await pool.query(
+            'SELECT status_updated_by FROM anomalies WHERE id = $1',
+            [incident.id]
+        );
+
+        expect(Number(stored.rows[0].status_updated_by)).toBe(Number(editorId));
+    });
     test.each(['expected', 'not_anomaly'])(
         'a later spike no worse than one marked %s is held back',
         async (status) => {

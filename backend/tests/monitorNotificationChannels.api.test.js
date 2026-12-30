@@ -1,4 +1,4 @@
-﻿const {
+const {
     app,
     pool,
     request,
@@ -167,6 +167,17 @@ test('returns 404 when another user accesses the monitor routing', async () => {
     expect(response.status).toBe(404);
 });
 
+test('rejects notification channel IDs outside the PostgreSQL INTEGER range', async () => {
+    const response = await request(app)
+        .put(`/api/monitors/${monitorId}/notification-channels`)
+        .set(authHeader(token))
+        .send({
+            routing_mode: 'SELECTED',
+            channel_ids: [2147483648]
+        });
+
+    expect(response.status).toBe(400);
+});
 test('rejects duplicate channel IDs', async () => {
     const response = await request(app)
         .put(`/api/monitors/${monitorId}/notification-channels`)

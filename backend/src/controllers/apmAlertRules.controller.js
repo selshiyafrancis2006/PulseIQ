@@ -81,7 +81,7 @@ function validateApmRule(body) {
     if (input.host_id !== undefined && input.host_id !== null && input.host_id !== '') {
         hostId = Number(input.host_id);
 
-        if (!Number.isSafeInteger(hostId) || hostId < 1) {
+        if (!Number.isSafeInteger(hostId) || hostId < 1 || hostId > 2147483647) {
             errors.push('host_id must be a positive whole number');
         }
     }
@@ -222,7 +222,7 @@ const putApmRule = async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isSafeInteger(id) || id < 1) {
+        if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
             return res.status(400).json({ error: 'A valid rule id is required' });
         }
 
@@ -378,7 +378,7 @@ const putApmRule = async (req, res) => {
     try {
         const id = Number(req.params.id);
 
-        if (!Number.isSafeInteger(id) || id < 1) {
+        if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
             return res.status(400).json({ error: 'A valid rule id is required' });
         }
 

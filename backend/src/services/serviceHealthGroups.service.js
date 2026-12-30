@@ -56,6 +56,7 @@ function validateGroupInput(body, partial = false) {
                 if (
                     !Number.isSafeInteger(member.monitor_id) ||
                     member.monitor_id <= 0 ||
+                    member.monitor_id > 2147483647 ||
                     Object.keys(member).some(key =>
                         !['type', 'monitor_id'].includes(key)
                     )
@@ -68,6 +69,7 @@ function validateGroupInput(body, partial = false) {
                 if (
                     !Number.isSafeInteger(member.host_id) ||
                     member.host_id <= 0 ||
+                    member.host_id > 2147483647 ||
                     Object.keys(member).some(key =>
                         !['type', 'host_id'].includes(key)
                     )
@@ -80,6 +82,7 @@ function validateGroupInput(body, partial = false) {
                 if (
                     !Number.isSafeInteger(member.host_id) ||
                     member.host_id <= 0 ||
+                    member.host_id > 2147483647 ||
                     typeof member.service_name !== 'string' ||
                     !member.service_name.trim() ||
                     member.service_name.trim().length > 100 ||

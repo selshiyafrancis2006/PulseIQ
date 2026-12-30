@@ -1,4 +1,4 @@
-﻿const { Client } = require('pg');
+const { Client } = require('pg');
 
 module.exports = async function globalSetup() {
     const dotenv = require('dotenv');
@@ -26,6 +26,12 @@ module.exports = async function globalSetup() {
 
     try {
         await client.connect();
+
+        // Custom metrics table (migrations/20261123_custom_metrics.sql).
+        await client.query(require('fs').readFileSync(
+            path.resolve(__dirname, '../../migrations/20261123_custom_metrics.sql'),
+            'utf8'
+        ));
 
         // Preferences, webhook signing and change history.
         await client.query(require('fs').readFileSync(

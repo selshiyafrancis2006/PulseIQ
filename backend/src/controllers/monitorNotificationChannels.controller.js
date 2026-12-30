@@ -1,8 +1,8 @@
-﻿const db = require('../config/db');
+const db = require('../config/db');
 
 function parseMonitorId(value) {
     const id = Number(value);
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    return Number.isSafeInteger(id) && id > 0 && id <= 2147483647 ? id : null;
 }
 
 const getMonitorNotificationChannels = async (req, res) => {
@@ -95,7 +95,7 @@ const updateMonitorNotificationChannels = async (req, res) => {
 
     if (
         channelIds.length > 10 ||
-        channelIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+        channelIds.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647)
     ) {
         return res.status(400).json({
             message: 'channel_ids must contain at most 10 positive integer IDs'

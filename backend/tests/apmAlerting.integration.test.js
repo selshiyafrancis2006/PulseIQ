@@ -154,7 +154,8 @@ describe('APM alert rule API', () => {
         [{ window_minutes: 0 }],
         [{ duration: 1.5 }],
         [{ min_requests: 0 }],
-        [{ metric_name: 'apm_error_rate', threshold: 150 }]
+        [{ metric_name: 'apm_error_rate', threshold: 150 }],
+        [{ host_id: 2147483648 }]
     ])('rejects invalid rule %j', async (overrides) => {
         const user = await createUserWithHost();
 
@@ -168,6 +169,22 @@ describe('APM alert rule API', () => {
             });
 
         expect(response.status).toBe(400);
+    });
+
+    test('rejects APM rule IDs outside the PostgreSQL INTEGER range', async () => {
+        const user = await createUserWithHost();
+
+        const updated = await request(app)
+            .put('/api/alert-rules/2147483648')
+            .set(authHeader(user.token))
+            .send({ threshold: 900 });
+
+        const removed = await request(app)
+            .delete('/api/alert-rules/2147483648')
+            .set(authHeader(user.token));
+
+        expect(updated.status).toBe(400);
+        expect(removed.status).toBe(400);
     });
 
     test('a throughput drop rule always uses >=', async () => {

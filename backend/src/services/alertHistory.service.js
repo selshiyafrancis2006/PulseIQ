@@ -540,16 +540,12 @@ async function fetchAlertEvents(alertId, userId) {
     }));
 }
 
-async function acknowledgeAlert(alertId, userId, note = null) {
-    // Only an open alert can be acknowledged, the same rule the bulk
-    // endpoint applies. An alert that is already acknowledged keeps its
-    // original acknowledgement and note.
+async function acknowledgeAlert(alertId, ownerId, actorId, note = null) {
     const result = await pool.query(`
         UPDATE alerts a
         SET acknowledged_at = COALESCE(a.acknowledged_at, NOW()),
-            acknowledged_by = COALESCE(a.acknowledged_by, $2),
-            -- An existing acknowledgement keeps its own note.
-            ack_note = CASE WHEN a.acknowledged_at IS NULL THEN $3 ELSE a.ack_note END
+            acknowledged_by = COALESCE(a.acknowledged_by, $3),
+            ack_note = CASE WHEN a.acknowledged_at IS NULL THEN $4 ELSE a.ack_note END
         FROM hosts h
         WHERE a.id = $1
           AND a.host_id = h.id
@@ -562,18 +558,16 @@ async function acknowledgeAlert(alertId, userId, note = null) {
             a.ack_note,
             (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
                 AS acknowledged_by_email
-    `, [alertId, userId, note]);
+    `, [alertId, ownerId, actorId, note]);
 
     if (result.rows[0]) return result.rows[0];
 
-    // Nothing was updated: either the alert is not the user's (null, which
-    // the controller reports as 404) or it is already resolved.
     const existing = await pool.query(`
         SELECT a.resolved_at
         FROM alerts a
         JOIN hosts h ON h.id = a.host_id
         WHERE a.id = $1 AND h.user_id = $2
-    `, [alertId, userId]);
+    `, [alertId, ownerId]);
 
     if (existing.rows[0]?.resolved_at) {
         const error = new Error('Alert is already resolved');
@@ -584,7 +578,7 @@ async function acknowledgeAlert(alertId, userId, note = null) {
     return null;
 }
 
-async function acknowledgeAlerts(alertIds, userId, note = null) {
+async function acknowledgeAlerts(alertIds, ownerId, actorId, note = null) {
     const client = await pool.connect();
 
     try {
@@ -593,8 +587,8 @@ async function acknowledgeAlerts(alertIds, userId, note = null) {
         const result = await client.query(`
             UPDATE alerts a
             SET acknowledged_at = NOW(),
-                acknowledged_by = $2,
-                ack_note = $3
+                acknowledged_by = $3,
+                ack_note = $4
             FROM hosts h
             WHERE a.id = ANY($1::integer[])
               AND a.host_id = h.id
@@ -608,7 +602,7 @@ async function acknowledgeAlerts(alertIds, userId, note = null) {
                 a.ack_note,
                 (SELECT u.email FROM users u WHERE u.id = a.acknowledged_by)
                     AS acknowledged_by_email
-        `, [alertIds, userId, note]);
+        `, [alertIds, ownerId, actorId, note]);
 
         await client.query('COMMIT');
         return result.rows;
@@ -621,7 +615,7 @@ async function acknowledgeAlerts(alertIds, userId, note = null) {
 }
 // Undo. Only the person who acknowledged can take it back; reminders for an
 // open alert start again.
-async function unacknowledgeAlerts(alertIds, userId) {
+async function unacknowledgeAlerts(alertIds, ownerId, actorId) {
     const result = await pool.query(`
         UPDATE alerts a
         SET acknowledged_at = NULL,
@@ -630,10 +624,10 @@ async function unacknowledgeAlerts(alertIds, userId) {
         WHERE a.id = ANY($1::integer[])
           AND a.host_id = h.id
           AND h.user_id = $2
-          AND a.acknowledged_by = $2
+          AND a.acknowledged_by = $3
           AND a.acknowledged_at IS NOT NULL
         RETURNING a.id
-    `, [alertIds, userId]);
+    `, [alertIds, ownerId, actorId]);
 
     return result.rows.map(row => row.id);
 }

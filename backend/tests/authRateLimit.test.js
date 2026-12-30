@@ -10,7 +10,7 @@ const {
 function createApp(middlewares, handler) {
     const app = express();
 
-    app.set('trust proxy', 1);
+    app.set('trust proxy', '172.19.0.10');
     app.use(express.json());
 
     for (const middleware of middlewares) {
@@ -91,6 +91,29 @@ describe('Authentication rate limits', () => {
         const blocked = await request(app)
             .post('/test')
             .send({ email: 'three@example.test', password: 'wrong-password' });
+
+        expect(blocked.status).toBe(429);
+    });
+
+    test('untrusted forwarded headers cannot bypass the IP-wide login limit', async () => {
+        const app = createApp(
+            createLoginLimiters({ perAccount: 10, perIp: 2 }),
+            loginHandler
+        );
+
+        for (const spoofedIp of ['198.51.100.10', '203.0.113.20']) {
+            const response = await request(app)
+                .post('/test')
+                .set('X-Forwarded-For', spoofedIp)
+                .send({ email: 'student@example.test', password: 'wrong-password' });
+
+            expect(response.status).toBe(401);
+        }
+
+        const blocked = await request(app)
+            .post('/test')
+            .set('X-Forwarded-For', '192.0.2.30')
+            .send({ email: 'student@example.test', password: 'wrong-password' });
 
         expect(blocked.status).toBe(429);
     });
