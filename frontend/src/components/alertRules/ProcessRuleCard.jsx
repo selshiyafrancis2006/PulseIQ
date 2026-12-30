@@ -3,6 +3,7 @@ import {
   updateProcessRule,
   deleteProcessRule
 } from "../../services/alert.service";
+import WriteOnly from '../WriteOnly'
 
 export default function ProcessRuleCard({
   rule,
@@ -97,32 +98,38 @@ export default function ProcessRuleCard({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={onEdit}
-            disabled={busy}
-            className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
-          >
-            Edit
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={onEdit}
+              disabled={busy}
+              className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
+            >
+              Edit
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={toggleRule}
-            disabled={busy}
-            className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 bg-emerald-900 text-emerald-300 hover:bg-emerald-800"
-          >
-            {busy ? "Please wait..." : rule.is_active ? "Disable" : "Enable"}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={toggleRule}
+              disabled={busy}
+              className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 bg-emerald-900 text-emerald-300 hover:bg-emerald-800"
+            >
+              {busy ? "Please wait..." : rule.is_active ? "Disable" : "Enable"}
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={() => setConfirmDelete((current) => !current)}
-            disabled={busy}
-            className="px-4 py-2 rounded-lg text-sm border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-          >
-            Delete
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete((current) => !current)}
+              disabled={busy}
+              className="px-4 py-2 rounded-lg text-sm border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+            >
+              Delete
+            </button>
+          </WriteOnly>
         </div>
       </div>
 

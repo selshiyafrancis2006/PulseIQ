@@ -1,3 +1,4 @@
+import WriteOnly from '../WriteOnly'
 function MonitorToolbar({
   search,
   setSearch,
@@ -36,13 +37,15 @@ function MonitorToolbar({
         <option value="DOWN">DOWN</option>
       </select>
 
-      <button
-        type="button"
-        onClick={onAddMonitor}
-        className="shrink-0 rounded-lg bg-emerald-600 px-5 py-3 font-medium text-white transition hover:bg-emerald-500"
-      >
-        + Add Monitor
-      </button>
+      <WriteOnly>
+        <button
+          type="button"
+          onClick={onAddMonitor}
+          className="shrink-0 rounded-lg bg-emerald-600 px-5 py-3 font-medium text-white transition hover:bg-emerald-500"
+        >
+          + Add Monitor
+        </button>
+      </WriteOnly>
     </div>
   );
 }

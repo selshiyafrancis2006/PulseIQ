@@ -4,6 +4,7 @@ import { severityConfig } from "../../config/alertSeverity";
 import { METRICS } from "../../config/metricNames";
 import { OPERATORS } from "../../config/operators";
 import ThresholdPreview from "./ThresholdPreview";
+import WriteOnly from '../WriteOnly'
 
 function formatSeconds(seconds) {
   if (seconds % 3600 === 0) return `${seconds / 3600} h`;
@@ -140,36 +141,42 @@ export default function AlertRuleCard({
           )}
 
           <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={onEdit}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
-            >
-              Edit
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                onClick={onEdit}
+                disabled={busy}
+                className="px-4 py-2 rounded-lg text-sm bg-[#292929] hover:bg-[#383838] text-gray-200 disabled:opacity-50"
+              >
+                Edit
+              </button>
+            </WriteOnly>
 
-            <button
-              type="button"
-              onClick={toggleRule}
-              disabled={busy}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all disabled:opacity-50 ${
-                rule.is_active
-                  ? "bg-emerald-900 text-emerald-300 hover:bg-emerald-800"
-                  : "bg-[#2a2a2a] text-gray-300 hover:bg-[#3a3a3a]"
-              }`}
-            >
-              {busy ? "Please wait..." : rule.is_active ? "Disable" : "Enable"}
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                onClick={toggleRule}
+                disabled={busy}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all disabled:opacity-50 ${
+                  rule.is_active
+                    ? "bg-emerald-900 text-emerald-300 hover:bg-emerald-800"
+                    : "bg-[#2a2a2a] text-gray-300 hover:bg-[#3a3a3a]"
+                }`}
+              >
+                {busy ? "Please wait..." : rule.is_active ? "Disable" : "Enable"}
+              </button>
+            </WriteOnly>
 
-            <button
-              type="button"
-              onClick={() => setConfirmDelete((current) => !current)}
-              disabled={busy}
-              className="px-4 py-2 rounded-lg text-sm border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-            >
-              Delete
-            </button>
+            <WriteOnly>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete((current) => !current)}
+                disabled={busy}
+                className="px-4 py-2 rounded-lg text-sm border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+              >
+                Delete
+              </button>
+            </WriteOnly>
           </div>
 
           <button

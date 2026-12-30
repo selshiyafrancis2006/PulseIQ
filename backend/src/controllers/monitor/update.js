@@ -3,6 +3,7 @@ const {
     blockedMonitorUrlReason,
     validateMonitorTcpTarget
 } = require('../../services/urlSecurity.service');
+const { presentMonitor, restoreHeaders } = require('../../utils/monitorSecrets');
 const { validateDnsTarget } = require('../../services/dnsCheck.service');
 const { DNS_EXPECTED_VALUES_ERROR, EXPECTED_KEYWORD_ERROR, EXPECTED_STATUS_CODES_ERROR, FAILURE_THRESHOLD_ERROR, HEARTBEAT_GRACE_ERROR, HTTP_SETTINGS_ERROR, MAX_RESPONSE_TIME_ERROR, RENOTIFY_ERROR, SLO_TARGET_ERROR, SLO_WINDOW_ERROR, normalizeTags, validateDnsExpectedValues, validateExpectedKeyword, validateExpectedStatusCodes, validateFailureThreshold, validateHeartbeatGraceSeconds, validateHttpBody, validateHttpHeaders, validateHttpMethod, validateInterval, validateMaxResponseTime, validateMonitorId, validateName, validateRenotify, validateSloTargetPercent, validateSloWindowDays, validateTcpTimeout, validateTimeout, validateUrl } = require('./validation');
 
@@ -147,7 +148,7 @@ if (!['HTTP', 'TCP'].includes(type) && Object.hasOwn(body, 'timeout_ms')) {
 
         const method = Object.hasOwn(body, 'method')
     ? body.method : (monitor.method || 'GET');
-const headers = Object.hasOwn(body, 'headers')
+let headers = Object.hasOwn(body, 'headers')
     ? body.headers : (monitor.headers || {});
 const requestBody = Object.hasOwn(body, 'body')
     ? body.body : (monitor.body ?? null);
@@ -297,6 +298,12 @@ if (type === 'HTTP') {
             }
         }
 
+        if (type === 'HTTP') {
+            const restored = restoreHeaders(headers, monitor.headers, monitor.url, url);
+            if (restored.error) return res.status(400).json({ message: restored.error });
+            headers = restored.headers;
+        }
+
         let tags = monitor.tags || [];
         if (Object.hasOwn(body, 'tags')) {
             try {
@@ -352,7 +359,7 @@ if (type === 'HTTP') {
         );
 
 
-        return res.json(result.rows[0]);
+        return res.json(presentMonitor(result.rows[0], req.actor?.role));
     } catch (error) {
         console.error('Update monitor failed:', error);
         return res.status(500).json({
@@ -389,7 +396,7 @@ const setMonitorActive = async (req, res, isActive) => {
             [isActive, Number(id), req.user.id]
         );
         if (!result.rows.length) return res.status(404).json({ message: 'Monitor not found' });
-        return res.json(result.rows[0]);
+        return res.json(presentMonitor(result.rows[0], req.actor?.role));
     } catch (error) {
         console.error('Change monitor state failed:', error);
         return res.status(500).json({ message: 'Failed to change monitor state' });

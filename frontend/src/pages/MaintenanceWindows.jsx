@@ -21,6 +21,7 @@ import {
 } from '../utils/maintenance';
 import RecurringSchedules from '../components/maintenance/RecurringSchedules';
 import ScopeOptions from '../components/maintenance/ScopeOptions';
+import WriteOnly from '../components/WriteOnly'
 
 const WINDOWS_URL = `${API_BASE_URL}/api/maintenance-windows`;
 const REFRESH_MS = 30000;
@@ -356,202 +357,204 @@ export default function MaintenanceWindows() {
         </div>
       )}
 
-      <form
-        onSubmit={handleCreate}
-        className="space-y-5 rounded-xl border border-[#292929] bg-[#141414] p-6"
-      >
-        <h2 className="text-lg font-medium text-white">Schedule a window</h2>
-
-        <div>
-          <label className="block text-sm text-gray-300">
-            Applies to
-            <select
-              className={inputClass}
-              value={form.monitorId}
-              aria-describedby="maintenance-scope"
-              onChange={(event) => updateForm({ monitorId: event.target.value })}
-            >
-              <ScopeOptions monitors={monitors} hosts={hosts} />
-            </select>
-            {monitors.length === 0 && (
-              <span className="mt-1 block text-xs text-gray-500">
-                You have no monitors yet. Create one in{' '}
-                <Link to="/uptime" className="text-emerald-400 hover:underline">
-                  Uptime Monitoring
-                </Link>
-                .
-              </span>
-            )}
-          </label>
-          <p id="maintenance-scope" className="mt-2 text-xs text-gray-400">
-            {form.monitorId === ''
-              ? EVERYTHING_MUTES
-              : form.monitorId.startsWith('host:')
-                ? ONE_HOST_MUTES
-                : ONE_MONITOR_MUTES}
-          </p>
-        </div>
-
-        <label className="block text-sm text-gray-300">
-          Reason (optional)
-          <input
-            className={inputClass}
-            value={form.reason}
-            maxLength={MAX_REASON_LENGTH}
-            placeholder="Database upgrade"
-            onChange={(event) => updateForm({ reason: event.target.value })}
-          />
-        </label>
-
-        <fieldset className="space-y-3">
-          <legend className="text-sm text-gray-300">Starts</legend>
-          <div className="flex flex-wrap gap-5 text-sm text-white">
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="startMode"
-                className="accent-emerald-500"
-                checked={form.startMode === 'now'}
-                onChange={() => updateForm({ startMode: 'now' })}
-              />
-              Right now
-            </label>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="startMode"
-                className="accent-emerald-500"
-                checked={form.startMode === 'later'}
-                onChange={() => updateForm({ startMode: 'later' })}
-              />
-              Schedule for later
-            </label>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="startMode"
-                className="accent-emerald-500"
-                checked={form.startMode === 'weekly'}
-                onChange={() => updateForm({ startMode: 'weekly' })}
-              />
-              Repeats weekly
-            </label>
-          </div>
-
-          {form.startMode === 'weekly' && (
-            <div className="space-y-3">
-              <div
-                role="group"
-                aria-label="Days of the week"
-                className="flex flex-wrap gap-4 text-sm text-white"
+      <WriteOnly>
+        <form
+          onSubmit={handleCreate}
+          className="space-y-5 rounded-xl border border-[#292929] bg-[#141414] p-6"
+        >
+          <h2 className="text-lg font-medium text-white">Schedule a window</h2>
+  
+          <div>
+            <label className="block text-sm text-gray-300">
+              Applies to
+              <select
+                className={inputClass}
+                value={form.monitorId}
+                aria-describedby="maintenance-scope"
+                onChange={(event) => updateForm({ monitorId: event.target.value })}
               >
-                {WEEKDAYS.map((name, day) => (
-                  <label key={name} className="flex cursor-pointer items-center gap-2">
+                <ScopeOptions monitors={monitors} hosts={hosts} />
+              </select>
+              {monitors.length === 0 && (
+                <span className="mt-1 block text-xs text-gray-500">
+                  You have no monitors yet. Create one in{' '}
+                  <Link to="/uptime" className="text-emerald-400 hover:underline">
+                    Uptime Monitoring
+                  </Link>
+                  .
+                </span>
+              )}
+            </label>
+            <p id="maintenance-scope" className="mt-2 text-xs text-gray-400">
+              {form.monitorId === ''
+                ? EVERYTHING_MUTES
+                : form.monitorId.startsWith('host:')
+                  ? ONE_HOST_MUTES
+                  : ONE_MONITOR_MUTES}
+            </p>
+          </div>
+  
+          <label className="block text-sm text-gray-300">
+            Reason (optional)
+            <input
+              className={inputClass}
+              value={form.reason}
+              maxLength={MAX_REASON_LENGTH}
+              placeholder="Database upgrade"
+              onChange={(event) => updateForm({ reason: event.target.value })}
+            />
+          </label>
+  
+          <fieldset className="space-y-3">
+            <legend className="text-sm text-gray-300">Starts</legend>
+            <div className="flex flex-wrap gap-5 text-sm text-white">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="startMode"
+                  className="accent-emerald-500"
+                  checked={form.startMode === 'now'}
+                  onChange={() => updateForm({ startMode: 'now' })}
+                />
+                Right now
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="startMode"
+                  className="accent-emerald-500"
+                  checked={form.startMode === 'later'}
+                  onChange={() => updateForm({ startMode: 'later' })}
+                />
+                Schedule for later
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="startMode"
+                  className="accent-emerald-500"
+                  checked={form.startMode === 'weekly'}
+                  onChange={() => updateForm({ startMode: 'weekly' })}
+                />
+                Repeats weekly
+              </label>
+            </div>
+  
+            {form.startMode === 'weekly' && (
+              <div className="space-y-3">
+                <div
+                  role="group"
+                  aria-label="Days of the week"
+                  className="flex flex-wrap gap-4 text-sm text-white"
+                >
+                  {WEEKDAYS.map((name, day) => (
+                    <label key={name} className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="accent-emerald-500"
+                        checked={form.weekdays.includes(day)}
+                        onChange={(event) =>
+                          updateForm({
+                            weekdays: event.target.checked
+                              ? [...form.weekdays, day]
+                              : form.weekdays.filter((value) => value !== day),
+                          })
+                        }
+                      />
+                      {name}
+                    </label>
+                  ))}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block text-sm text-gray-300">
+                    Start time
                     <input
-                      type="checkbox"
-                      className="accent-emerald-500"
-                      checked={form.weekdays.includes(day)}
+                      type="time"
+                      className={inputClass}
+                      value={form.startTime}
                       onChange={(event) =>
-                        updateForm({
-                          weekdays: event.target.checked
-                            ? [...form.weekdays, day]
-                            : form.weekdays.filter((value) => value !== day),
-                        })
+                        updateForm({ startTime: event.target.value })
                       }
                     />
-                    {name}
                   </label>
-                ))}
+                  <label className="block text-sm text-gray-300">
+                    Time zone
+                    <select
+                      className={inputClass}
+                      value={form.timezone}
+                      onChange={(event) =>
+                        updateForm({ timezone: event.target.value })
+                      }
+                    >
+                      {TIME_ZONES.map((zone) => (
+                        <option key={zone} value={zone}>
+                          {zone}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-sm text-gray-300">
-                  Start time
-                  <input
-                    type="time"
-                    className={inputClass}
-                    value={form.startTime}
-                    onChange={(event) =>
-                      updateForm({ startTime: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="block text-sm text-gray-300">
-                  Time zone
-                  <select
-                    className={inputClass}
-                    value={form.timezone}
-                    onChange={(event) =>
-                      updateForm({ timezone: event.target.value })
-                    }
-                  >
-                    {TIME_ZONES.map((zone) => (
-                      <option key={zone} value={zone}>
-                        {zone}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {form.startMode === 'later' && (
+            )}
+  
+            {form.startMode === 'later' && (
+              <label className="block text-sm text-gray-300">
+                Start date and time
+                <input
+                  type="datetime-local"
+                  className={inputClass}
+                  value={form.startsAt}
+                  onChange={(event) => updateForm({ startsAt: event.target.value })}
+                />
+              </label>
+            )}
+          </fieldset>
+  
+          <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm text-gray-300">
-              Start date and time
-              <input
-                type="datetime-local"
+              Duration
+              <select
                 className={inputClass}
-                value={form.startsAt}
-                onChange={(event) => updateForm({ startsAt: event.target.value })}
-              />
-            </label>
-          )}
-        </fieldset>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm text-gray-300">
-            Duration
-            <select
-              className={inputClass}
-              value={form.durationChoice}
-              onChange={(event) =>
-                updateForm({ durationChoice: event.target.value })
-              }
-            >
-              {DURATION_PRESETS.map((preset) => (
-                <option key={preset.value} value={String(preset.value)}>
-                  {preset.label}
-                </option>
-              ))}
-              <option value="custom">Custom...</option>
-            </select>
-          </label>
-
-          {form.durationChoice === 'custom' && (
-            <label className="block text-sm text-gray-300">
-              Custom duration (minutes)
-              <input
-                type="number"
-                min="1"
-                max={MAX_DURATION_MINUTES}
-                className={inputClass}
-                value={form.customMinutes}
+                value={form.durationChoice}
                 onChange={(event) =>
-                  updateForm({ customMinutes: event.target.value })
+                  updateForm({ durationChoice: event.target.value })
                 }
-              />
+              >
+                {DURATION_PRESETS.map((preset) => (
+                  <option key={preset.value} value={String(preset.value)}>
+                    {preset.label}
+                  </option>
+                ))}
+                <option value="custom">Custom...</option>
+              </select>
             </label>
-          )}
-        </div>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {submitting ? 'Creating...' : 'Create window'}
-        </button>
-      </form>
+  
+            {form.durationChoice === 'custom' && (
+              <label className="block text-sm text-gray-300">
+                Custom duration (minutes)
+                <input
+                  type="number"
+                  min="1"
+                  max={MAX_DURATION_MINUTES}
+                  className={inputClass}
+                  value={form.customMinutes}
+                  onChange={(event) =>
+                    updateForm({ customMinutes: event.target.value })
+                  }
+                />
+              </label>
+            )}
+          </div>
+  
+          <button
+            type="submit"
+            disabled={submitting}
+            className="rounded-lg bg-emerald-500 px-5 py-3 text-sm font-semibold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting ? 'Creating...' : 'Create window'}
+          </button>
+        </form>
+      </WriteOnly>
 
       <RecurringSchedules
         url={`${WINDOWS_URL}/schedules`}
@@ -624,46 +627,54 @@ export default function MaintenanceWindows() {
 
                 <div className="flex gap-2">
                   {item.state === 'active' && (
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => handleEnd(item.id)}
-                      className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
-                    >
-                      End now
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => handleEnd(item.id)}
+                        className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                      >
+                        End now
+                      </button>
+                    </WriteOnly>
                   )}
                   {item.state === 'active' && (
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => handleExtend(item)}
-                      className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
-                    >
-                      Extend {EXTEND_MINUTES} min
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => handleExtend(item)}
+                        className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                      >
+                        Extend {EXTEND_MINUTES} min
+                      </button>
+                    </WriteOnly>
                   )}
                   {item.state !== 'ended' && (
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() =>
-                        setEditing({ item, form: buildEditForm(item) })
-                      }
-                      className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
-                    >
-                      Edit
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() =>
+                          setEditing({ item, form: buildEditForm(item) })
+                        }
+                        className="rounded-lg border border-[#383838] px-4 py-2 text-sm text-white hover:bg-[#202020] disabled:opacity-50"
+                      >
+                        Edit
+                      </button>
+                    </WriteOnly>
                   )}
                   {item.state === 'upcoming' && (
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => handleDelete(item)}
-                      className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-                    >
-                      Delete
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => handleDelete(item)}
+                        className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </WriteOnly>
                   )}
                 </div>
 

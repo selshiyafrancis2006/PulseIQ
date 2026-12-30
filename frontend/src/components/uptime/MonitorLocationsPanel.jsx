@@ -3,6 +3,7 @@ import useHosts from '../../hooks/useHosts';
 import { apiFetch } from '../../utils/apiFetch';
 import { API_BASE_URL } from '../../config/api';
 import { formatDateTime } from "../../utils/dateTime";
+import WriteOnly from '../WriteOnly'
 
 function formatDate(value) {
   if (!value) return 'Never';
@@ -293,14 +294,16 @@ export default function MonitorLocationsPanel({ monitorId }) {
             )}
 
             <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? 'Saving...' : 'Save locations'}
-              </button>
+              <WriteOnly>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save locations'}
+                </button>
+              </WriteOnly>
             </div>
           </>
         )}

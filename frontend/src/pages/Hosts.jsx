@@ -4,6 +4,7 @@ import useHosts from '../hooks/useHosts'
 import { getHostStatus, STATUS_META, timeAgo } from '../utils/hostStatus'
 import InstallInstructions from '../components/hosts/InstallInstructions'
 import { formatDate } from "../utils/dateTime";
+import WriteOnly from '../components/WriteOnly'
 
 function parseTagsInput(input) {
   return input
@@ -307,20 +308,22 @@ const closeModal = () => {
             </p>
           </div>
 
-          <button
-            onClick={openModal}
-            className="
-              px-4 py-2
-              rounded-lg
-              bg-emerald-600
-              hover:bg-emerald-500
-              text-sm
-              font-semibold
-              transition-colors
-            "
-          >
-            + Add Host
-          </button>
+          <WriteOnly>
+            <button
+              onClick={openModal}
+              className="
+                px-4 py-2
+                rounded-lg
+                bg-emerald-600
+                hover:bg-emerald-500
+                text-sm
+                font-semibold
+                transition-colors
+              "
+            >
+              + Add Host
+            </button>
+          </WriteOnly>
         </div>
 
                 {/* HOST SUMMARY */}
@@ -571,30 +574,36 @@ const closeModal = () => {
 
                 <td className="px-5 py-4">
                   <div className="flex items-center gap-4 whitespace-nowrap text-sm">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(host)}
-                      className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
-                    >
-                      Edit
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(host)}
+                        className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
+                      >
+                        Edit
+                      </button>
+                    </WriteOnly>
 
-                    <button
-                      type="button"
-                      onClick={() => openRotate(host)}
-                      title="Regenerate API key"
-                      className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
-                    >
-                      New key
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        onClick={() => openRotate(host)}
+                        title="Regenerate API key"
+                        className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
+                      >
+                        New key
+                      </button>
+                    </WriteOnly>
 
-                    <button
-                      type="button"
-                      onClick={() => openDelete(host)}
-                      className="font-medium text-red-400 transition-colors hover:text-red-300"
-                    >
-                      Delete
-                    </button>
+                    <WriteOnly>
+                      <button
+                        type="button"
+                        onClick={() => openDelete(host)}
+                        className="font-medium text-red-400 transition-colors hover:text-red-300"
+                      >
+                        Delete
+                      </button>
+                    </WriteOnly>
                   </div>
                 </td>
               </tr>

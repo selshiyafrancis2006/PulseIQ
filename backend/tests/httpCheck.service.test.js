@@ -4,11 +4,14 @@ jest.mock('axios', () => ({
 }));
 
 const axios = require('axios');
+const dns = require('node:dns').promises;
 const { checkHttp } = require('../src/services/httpCheck.service');
 
 describe('checkHttp', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        // No test here may depend on real DNS or a network.
+        jest.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.215.14', family: 4 }]);
     });
 
     test('uses bounded request settings', async () => {

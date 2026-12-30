@@ -1,5 +1,6 @@
 const db = require('../../config/db');
 const { validateMonitorId } = require('./validation');
+const { presentMonitor } = require('../../utils/monitorSecrets');
 
 const getMonitors = async (req, res) => {
     try {
@@ -9,7 +10,7 @@ const getMonitors = async (req, res) => {
             [req.user.id]
         );
 
-        res.json(result.rows);
+        res.json(result.rows.map((row) => presentMonitor(row, req.actor?.role)));
 
     } catch (error) {
 
@@ -39,7 +40,7 @@ const getMonitorById = async (req, res) => {
             return res.status(404).json({ message: 'Monitor not found' });
         }
 
-        return res.json(result.rows[0]);
+        return res.json(presentMonitor(result.rows[0], req.actor?.role));
     } catch (error) {
         console.error('Fetch monitor failed:', error);
         return res.status(500).json({ message: 'Failed to fetch monitor' });

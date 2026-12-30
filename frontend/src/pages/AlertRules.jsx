@@ -23,6 +23,7 @@ import {
   createProcessRule,
   updateProcessRule
 } from '../services/alert.service';
+import WriteOnly from '../components/WriteOnly'
 
 export default function AlertRules() {
   const [searchParams] = useSearchParams();
@@ -229,47 +230,53 @@ export default function AlertRules() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingRuleId(null);
-              setShowApmCreateForm(false);
-              setShowProcessCreateForm(false);
-              setShowCreateForm((current) => !current);
-              setPageError("");
-            }}
-            className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
-          >
-            {showCreateForm ? "Close Form" : "+ Create Rule"}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRuleId(null);
+                setShowApmCreateForm(false);
+                setShowProcessCreateForm(false);
+                setShowCreateForm((current) => !current);
+                setPageError("");
+              }}
+              className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
+            >
+              {showCreateForm ? "Close Form" : "+ Create Rule"}
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditingRuleId(null);
-              setShowCreateForm(false);
-              setShowProcessCreateForm(false);
-              setShowApmCreateForm((current) => !current);
-              setPageError("");
-            }}
-            className="px-5 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-950 font-semibold"
-          >
-            {showApmCreateForm ? "Close APM Form" : "+ Create APM Rule"}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRuleId(null);
+                setShowCreateForm(false);
+                setShowProcessCreateForm(false);
+                setShowApmCreateForm((current) => !current);
+                setPageError("");
+              }}
+              className="px-5 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-950 font-semibold"
+            >
+              {showApmCreateForm ? "Close APM Form" : "+ Create APM Rule"}
+            </button>
+          </WriteOnly>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditingProcessRuleId(null);
-              setShowCreateForm(false);
-              setShowApmCreateForm(false);
-              setShowProcessCreateForm((current) => !current);
-              setProcessError("");
-            }}
-            className="px-5 py-2.5 rounded-lg border border-cyan-700 text-cyan-300 hover:bg-cyan-950 font-semibold"
-          >
-            {showProcessCreateForm ? "Close Process Form" : "+ Watch Process"}
-          </button>
+          <WriteOnly>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingProcessRuleId(null);
+                setShowCreateForm(false);
+                setShowApmCreateForm(false);
+                setShowProcessCreateForm((current) => !current);
+                setProcessError("");
+              }}
+              className="px-5 py-2.5 rounded-lg border border-cyan-700 text-cyan-300 hover:bg-cyan-950 font-semibold"
+            >
+              {showProcessCreateForm ? "Close Process Form" : "+ Watch Process"}
+            </button>
+          </WriteOnly>
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import useDashboards from '../hooks/useDashboards'
 import { useNavigate } from 'react-router-dom'
 import { formatDate, formatDateTime } from "../utils/dateTime";
+import WriteOnly from '../components/WriteOnly'
 
 export default function Dashboards() {
 
@@ -100,20 +101,22 @@ export default function Dashboards() {
           </p>
         </div>
 
-        <button
-          onClick={openCreateModal}
-          className="
-            px-4 py-2
-            rounded-lg
-            bg-emerald-600
-            hover:bg-emerald-500
-            text-sm
-            font-semibold
-            transition-colors
-          "
-        >
-          + New Dashboard
-        </button>
+        <WriteOnly>
+          <button
+            onClick={openCreateModal}
+            className="
+              px-4 py-2
+              rounded-lg
+              bg-emerald-600
+              hover:bg-emerald-500
+              text-sm
+              font-semibold
+              transition-colors
+            "
+          >
+            + New Dashboard
+          </button>
+        </WriteOnly>
       </div>
 
       {/* DASHBOARDS LIST */}
@@ -209,34 +212,38 @@ export default function Dashboards() {
                       </>
                     ) : (
                       <>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); startRename(dashboard) }}
-                          className="
-                            px-3 py-1.5
-                            rounded-md
-                            text-xs font-semibold
-                            bg-[#2a2a2a]
-                            text-gray-300
-                            hover:bg-[#333] hover:text-white
-                            transition-colors
-                          "
-                        >
-                          Rename
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); openDeleteModal(dashboard) }}
-                          className="
-                            px-3 py-1.5
-                            rounded-md
-                            text-xs font-semibold
-                            bg-red-600/20
-                            text-red-400
-                            hover:bg-red-600/30
-                            transition-colors
-                          "
-                        >
-                          Delete
-                        </button>
+                        <WriteOnly>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); startRename(dashboard) }}
+                            className="
+                              px-3 py-1.5
+                              rounded-md
+                              text-xs font-semibold
+                              bg-[#2a2a2a]
+                              text-gray-300
+                              hover:bg-[#333] hover:text-white
+                              transition-colors
+                            "
+                          >
+                            Rename
+                          </button>
+                        </WriteOnly>
+                        <WriteOnly>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openDeleteModal(dashboard) }}
+                            className="
+                              px-3 py-1.5
+                              rounded-md
+                              text-xs font-semibold
+                              bg-red-600/20
+                              text-red-400
+                              hover:bg-red-600/30
+                              transition-colors
+                            "
+                          >
+                            Delete
+                          </button>
+                        </WriteOnly>
                       </>
                     )}
                   </td>
