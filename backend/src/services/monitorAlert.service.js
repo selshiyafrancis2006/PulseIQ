@@ -142,65 +142,65 @@ async function processCheckOutcome(monitor, result, transition) {
 
     if (decision.notify) {
 
-    const event = {
-        type: decision.notify,
-        responseTimeMs: result.responseTime,
-        statusCode: result.statusCode
-    };
+        const event = {
+            type: decision.notify,
+            responseTimeMs: result.responseTime,
+            statusCode: result.statusCode
+        };
 
-    if (decision.notify === 'DOWN' || decision.notify === 'STILL_DOWN') {
-        event.message = decision.notify === 'DOWN'
-            ? 'Service is down'
-            : 'Service is still down';
-        event.errorType = result.errorType;
-        event.errorMessage = result.errorMessage;
-    }
-
-    if (decision.notify === 'UP') {
-        event.message = 'Service recovered';
-    }
-
-    if (decision.notify === 'FLAPPING') {
-        event.message =
-            'Monitor is flapping; alerts are paused until it is stable';
-        event.transitions = recentTransitions;
-        event.windowMinutes = FLAP_WINDOW_MINUTES;
-    }
-
-    if (decision.notify === 'STABLE') {
-        event.message = 'Monitor stabilized; alerts resumed';
-        event.currentStatus = result.status;
-
-        if (result.status === 'DOWN') {
+        if (decision.notify === 'DOWN' || decision.notify === 'STILL_DOWN') {
+            event.message = decision.notify === 'DOWN'
+                ? 'Service is down'
+                : 'Service is still down';
             event.errorType = result.errorType;
             event.errorMessage = result.errorMessage;
         }
-    }
 
-    // Outage length, computed in SQL so it never depends on time zones.
-    const needsDuration =
+        if (decision.notify === 'UP') {
+            event.message = 'Service recovered';
+        }
+
+        if (decision.notify === 'FLAPPING') {
+            event.message =
+            'Monitor is flapping; alerts are paused until it is stable';
+            event.transitions = recentTransitions;
+            event.windowMinutes = FLAP_WINDOW_MINUTES;
+        }
+
+        if (decision.notify === 'STABLE') {
+            event.message = 'Monitor stabilized; alerts resumed';
+            event.currentStatus = result.status;
+
+            if (result.status === 'DOWN') {
+                event.errorType = result.errorType;
+                event.errorMessage = result.errorMessage;
+            }
+        }
+
+        // Outage length, computed in SQL so it never depends on time zones.
+        const needsDuration =
         decision.notify === 'UP' ||
         decision.notify === 'STILL_DOWN' ||
         (decision.notify === 'STABLE' && result.status === 'DOWN');
 
-    if (needsDuration) {
-        const down = await db.query(
-            `SELECT EXTRACT(EPOCH FROM (NOW() - created_at))::int AS seconds
+        if (needsDuration) {
+            const down = await db.query(
+                `SELECT EXTRACT(EPOCH FROM (NOW() - created_at))::int AS seconds
              FROM monitor_events
              WHERE monitor_id = $1 AND type = 'DOWN'
              ORDER BY created_at DESC
              LIMIT 1`,
-            [monitor.id]
-        );
+                [monitor.id]
+            );
 
-        event.downForSeconds = down.rows[0]?.seconds ?? null;
-    }
+            event.downForSeconds = down.rows[0]?.seconds ?? null;
+        }
 
-    // The new state and its message are saved together, so an alert is
-    // neither lost nor queued twice.
-    await inTransaction(async (client) => {
-        await client.query(
-            `UPDATE monitor_alert_state
+        // The new state and its message are saved together, so an alert is
+        // neither lost nor queued twice.
+        await inTransaction(async (client) => {
+            await client.query(
+                `UPDATE monitor_alert_state
              SET notified_status = $2,
                  is_flapping = $3::boolean,
                  flapping_since = CASE
@@ -211,25 +211,25 @@ async function processCheckOutcome(monitor, result, transition) {
                  last_notified_at = NOW(),
                  updated_at = NOW()
              WHERE monitor_id = $1`,
-            [
-                monitor.id,
-                decision.next.notifiedStatus,
-                decision.next.isFlapping
-            ]
-        );
+                [
+                    monitor.id,
+                    decision.next.notifiedStatus,
+                    decision.next.isFlapping
+                ]
+            );
 
-        await queueMonitorNotification(client, monitor, {
-            ...event,
-            monitor: {
-                id: monitor.id,
-                name: monitor.name,
-                url: monitor.url
-            },
-            occurredAt: new Date().toISOString()
-        }, { stream: 'status' });
-    });
+            await queueMonitorNotification(client, monitor, {
+                ...event,
+                monitor: {
+                    id: monitor.id,
+                    name: monitor.name,
+                    url: monitor.url
+                },
+                occurredAt: new Date().toISOString()
+            }, { stream: 'status' });
+        });
 
-    deliverNow();
+        deliverNow();
     }
 
     // Escalation timing is independent of ordinary notifications.

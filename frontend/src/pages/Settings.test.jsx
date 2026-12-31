@@ -1,3 +1,4 @@
+import { startSession } from '../utils/session';
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -19,7 +20,7 @@ const renderPage = () =>
   );
 
 beforeEach(() => {
-  localStorage.setItem("token", token);
+  startSession({ token: token });
   api.get.mockImplementation((url) =>
     Promise.resolve({
       data:
@@ -53,6 +54,6 @@ test("signs out", () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-  expect(localStorage.getItem("token")).toBeNull();
+  expect(localStorage.getItem("pulseiq_session")).toBeNull();
   expect(screen.getByText("Login page")).toBeTruthy();
 });

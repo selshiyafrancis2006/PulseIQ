@@ -26,7 +26,7 @@ describe('validateDnsTarget', () => {
         expect(() => validateDnsTarget(hostname, 'A')).toThrow();
     });
 
-            test('allows private hostnames when private monitor targets are enabled', () => {
+    test('allows private hostnames when private monitor targets are enabled', () => {
         expect(validateDnsTarget('server.local', 'A', true)).toEqual({
             hostname: 'server.local',
             recordType: 'A'

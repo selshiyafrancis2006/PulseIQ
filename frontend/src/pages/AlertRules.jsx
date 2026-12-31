@@ -80,7 +80,7 @@ export default function AlertRules() {
       }
 
       setLoading(false);
-      }
+    }
 
     fetchRules();
 

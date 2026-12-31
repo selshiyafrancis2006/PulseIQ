@@ -758,7 +758,7 @@ describe('metric rollup scheduler - remaining job paths', () => {
 
         const cleanup = cron.schedule.mock.calls.find((call) => call[0] === '0 3 * * *')[1];
 
-            await cleanup();
+        await cleanup();
 
         expect(cleanupRawMetrics).toHaveBeenCalled();
         expect(cleanupMonitorResults).toHaveBeenCalled();
@@ -780,7 +780,7 @@ describe('metric rollup scheduler - remaining job paths', () => {
 
         const cleanup = cron.schedule.mock.calls.find((call) => call[0] === '0 3 * * *')[1];
 
-            await cleanup();
+        await cleanup();
 
         expect(saveJobRun).toHaveBeenCalledWith(
             'cleanup',
@@ -804,7 +804,7 @@ describe('metric rollup scheduler - remaining job paths', () => {
 
         const cleanup = cron.schedule.mock.calls.find((call) => call[0] === '0 3 * * *')[1];
 
-            await cleanup();
+        await cleanup();
 
         expect(saveJobRun).toHaveBeenCalledWith(
             'cleanup',

@@ -41,8 +41,8 @@ function validateHostName(name) {
 
 function normalizeTags(rawTags) {
     if (rawTags === undefined || rawTags === null || rawTags === '') {
-    return { tags: [] };
-}
+        return { tags: [] };
+    }
 
     const list = Array.isArray(rawTags)
         ? rawTags
@@ -68,9 +68,9 @@ function normalizeTags(rawTags) {
         return { error: `A host can have at most ${MAX_TAGS_PER_HOST} tags` };
     }
 
-if (uniqueTags.some(tag => tag.length > MAX_TAG_LENGTH)) {
-    return { error: `Each tag must be ${MAX_TAG_LENGTH} characters or fewer` };
-}
+    if (uniqueTags.some(tag => tag.length > MAX_TAG_LENGTH)) {
+        return { error: `Each tag must be ${MAX_TAG_LENGTH} characters or fewer` };
+    }
 
     if (uniqueTags.some(tag => /[\u0000-\u001F\u007F]/.test(tag))) {
         return { error: 'Tags cannot contain control characters' };
@@ -337,21 +337,21 @@ router.post('/register', async (req, res) => {
     try {
 
         
-const { name, tags } = req.body || {};
+        const { name, tags } = req.body || {};
 
-const nameError = validateHostName(name);
-if (nameError) {
-    return res.status(400).json({ error: nameError });
-}
+        const nameError = validateHostName(name);
+        if (nameError) {
+            return res.status(400).json({ error: nameError });
+        }
 
-const trimmedName = name.trim();
-const tagResult = normalizeTags(tags);
+        const trimmedName = name.trim();
+        const tagResult = normalizeTags(tags);
 
-if (tagResult.error) {
-    return res.status(400).json({ error: tagResult.error });
-}
+        if (tagResult.error) {
+            return res.status(400).json({ error: tagResult.error });
+        }
 
-const normalizedTags = tagResult.tags;
+        const normalizedTags = tagResult.tags;
 
 
         const existing = await pool.query(
@@ -409,50 +409,50 @@ router.patch('/:id', async (req, res) => {
             return res.status(404).json({ error: 'Host not found' });
         }
 
-const { name, tags } = req.body || {};
+        const { name, tags } = req.body || {};
 
-if (name === undefined && tags === undefined) {
-    return res.status(400).json({
-        error: 'At least one of name or tags must be provided'
-    });
-}
+        if (name === undefined && tags === undefined) {
+            return res.status(400).json({
+                error: 'At least one of name or tags must be provided'
+            });
+        }
 
-let trimmedName = null;
+        let trimmedName = null;
 
-if (name !== undefined) {
-    const nameError = validateHostName(name);
+        if (name !== undefined) {
+            const nameError = validateHostName(name);
 
-    if (nameError) {
-        return res.status(400).json({ error: nameError });
-    }
+            if (nameError) {
+                return res.status(400).json({ error: nameError });
+            }
 
-    trimmedName = name.trim();
-}
+            trimmedName = name.trim();
+        }
 
-let normalizedTags = null;
+        let normalizedTags = null;
 
-if (tags !== undefined) {
-    const tagResult = normalizeTags(tags);
+        if (tags !== undefined) {
+            const tagResult = normalizeTags(tags);
 
-    if (tagResult.error) {
-        return res.status(400).json({ error: tagResult.error });
-    }
+            if (tagResult.error) {
+                return res.status(400).json({ error: tagResult.error });
+            }
 
-    normalizedTags = tagResult.tags;
-}
+            normalizedTags = tagResult.tags;
+        }
 
         if (trimmedName !== null) {
-    const duplicate = await pool.query(
-        'SELECT id FROM hosts WHERE user_id = $1 AND name = $2 AND id <> $3',
-        [req.user.id, trimmedName, hostId]
-    );
+            const duplicate = await pool.query(
+                'SELECT id FROM hosts WHERE user_id = $1 AND name = $2 AND id <> $3',
+                [req.user.id, trimmedName, hostId]
+            );
 
-    if (duplicate.rows.length > 0) {
-        return res.status(409).json({
-            error: 'A host with this name already exists'
-        });
-    }
-}
+            if (duplicate.rows.length > 0) {
+                return res.status(409).json({
+                    error: 'A host with this name already exists'
+                });
+            }
+        }
 
         const result = await pool.query(
             `UPDATE hosts
@@ -461,7 +461,7 @@ if (tags !== undefined) {
  WHERE id = $3
    AND user_id = $4
  RETURNING id, name, tags`,
-[trimmedName, normalizedTags, hostId, req.user.id]
+            [trimmedName, normalizedTags, hostId, req.user.id]
         );
 
         if (result.rows.length === 0) {
@@ -473,10 +473,10 @@ if (tags !== undefined) {
     } catch (err) {
 
         if (err.code === '23505') {
-    return res.status(409).json({
-        error: 'A host with this name already exists'
-    });
-}
+            return res.status(409).json({
+                error: 'A host with this name already exists'
+            });
+        }
 
         console.error('Failed to update host:', err);
 

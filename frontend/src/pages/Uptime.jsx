@@ -187,11 +187,11 @@ function Uptime() {
       });
       setHeartbeatCopied(false);
       setNotice('');
-setHeartbeatRotationPopup({
-  id: monitor.id,
-  name: monitor.name,
-  token: data.heartbeat_token,
-});
+      setHeartbeatRotationPopup({
+        id: monitor.id,
+        name: monitor.name,
+        token: data.heartbeat_token,
+      });
     } catch (error) {
       setPageError(error.message || 'Failed to rotate heartbeat token.');
     } finally {
@@ -370,86 +370,86 @@ setHeartbeatRotationPopup({
       {showForm && (
         <div ref={formRef}>
           <MonitorForm
-          key={editingMonitor ? editingMonitor.id : 'new'}
-          monitor={editingMonitor}
-          saving={saving}
-          onSubmit={handleSave}
-          onCancel={() => {
-            if (!saving) {
-              setShowForm(false);
-              setEditingMonitor(null);
-            }
-          }}
+            key={editingMonitor ? editingMonitor.id : 'new'}
+            monitor={editingMonitor}
+            saving={saving}
+            onSubmit={handleSave}
+            onCancel={() => {
+              if (!saving) {
+                setShowForm(false);
+                setEditingMonitor(null);
+              }
+            }}
           />
         </div>
       )}
 
       {deleteTarget && (
-  <div
-    role="alertdialog"
-    aria-labelledby="delete-monitor-title"
-    className="mb-4 rounded-lg border border-[#3a3a3a] bg-[#151515] p-4"
-  >
-    <h4 id="delete-monitor-title" className="font-semibold text-white">
+        <div
+          role="alertdialog"
+          aria-labelledby="delete-monitor-title"
+          className="mb-4 rounded-lg border border-[#3a3a3a] bg-[#151515] p-4"
+        >
+          <h4 id="delete-monitor-title" className="font-semibold text-white">
       Delete "{deleteTarget.name}"?
-    </h4>
-    <p className="mt-2 text-sm text-gray-300">
+          </h4>
+          <p className="mt-2 text-sm text-gray-300">
       This will permanently delete this monitor. This action cannot be undone.
-    </p>
-    <div className="mt-4 flex flex-wrap gap-3">
-      <button
-        type="button"
-        onClick={() => handleDelete(deleteTarget)}
-        disabled={busyMonitorId === deleteTarget.id}
-        className="rounded-md border border-red-700 bg-red-950/30 px-4 py-2 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-50"
-      >
-        {busyMonitorId === deleteTarget.id ? 'Deleting...' : 'Confirm delete'}
-      </button>
-      <button
-        type="button"
-        onClick={() => setDeleteTarget(null)}
-        disabled={busyMonitorId === deleteTarget.id}
-        className="rounded-md border border-[#3a3a3a] px-4 py-2 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
-      >
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => handleDelete(deleteTarget)}
+              disabled={busyMonitorId === deleteTarget.id}
+              className="rounded-md border border-red-700 bg-red-950/30 px-4 py-2 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-50"
+            >
+              {busyMonitorId === deleteTarget.id ? 'Deleting...' : 'Confirm delete'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              disabled={busyMonitorId === deleteTarget.id}
+              className="rounded-md border border-[#3a3a3a] px-4 py-2 text-sm text-gray-200 hover:bg-[#252525] disabled:opacity-50"
+            >
         Cancel
-      </button>
-    </div>
-  </div>
-)}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-  <UptimeSummary monitors={filteredMonitors} />
+        <UptimeSummary monitors={filteredMonitors} />
 
-  <div className="flex items-center gap-2">
-    <label
-      htmlFor="uptime-range"
-      className="text-sm text-gray-400"
-    >
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="uptime-range"
+            className="text-sm text-gray-400"
+          >
       Time range
-    </label>
+          </label>
 
-    <select
-      id="uptime-range"
-      value={timeRange}
-      onChange={(event) => setTimeRange(event.target.value)}
-      className="rounded-md border border-[#3a3a3a] bg-[#111] px-3 py-2 text-sm text-gray-200"
-    >
-      <option value="24h">Last 24 hours</option>
-      <option value="7d">Last 7 days</option>
-      <option value="30d">Last 30 days</option>
-    </select>
-  </div>
-</div>
+          <select
+            id="uptime-range"
+            value={timeRange}
+            onChange={(event) => setTimeRange(event.target.value)}
+            className="rounded-md border border-[#3a3a3a] bg-[#111] px-3 py-2 text-sm text-gray-200"
+          >
+            <option value="24h">Last 24 hours</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+          </select>
+        </div>
+      </div>
 
-<MonitorList
-  monitors={filteredMonitors}
-  loading={loading}
-  timeRange={timeRange}
+      <MonitorList
+        monitors={filteredMonitors}
+        loading={loading}
+        timeRange={timeRange}
         onEdit={handleEdit}
         onTogglePause={handleTogglePause}
         onRotateHeartbeatToken={handleRotateHeartbeatToken}
         heartbeatRotationPopup={heartbeatRotationPopup}
-onDismissHeartbeatRotationPopup={() => setHeartbeatRotationPopup(null)}
+        onDismissHeartbeatRotationPopup={() => setHeartbeatRotationPopup(null)}
         onDelete={(monitor) => {
           requestAnimationFrame(() => document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' }));
           setPageError('');

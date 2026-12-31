@@ -26,7 +26,6 @@ describe('uptime scheduler', () => {
     let cron;
     let checkMonitor;
     let scheduleDueMonitors;
-    let MAX_CONCURRENT_MONITORS;
 
     function mockClaimResults(...batches) {
         const pendingBatches = [...batches];
@@ -53,7 +52,6 @@ describe('uptime scheduler', () => {
 
         ({
             scheduleDueMonitors,
-            MAX_CONCURRENT_MONITORS
         } = require('../src/jobs/uptime.job'));
 
         db.query.mockImplementation(async (sql) => {

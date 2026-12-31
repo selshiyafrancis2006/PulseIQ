@@ -1,3 +1,4 @@
+import { isSignedIn } from '../utils/session';
 import { useEffect, useState } from "react";
 import api from "../services/api";
 import { getTimeZone, setTimeZone } from "../utils/dateTime";
@@ -8,7 +9,7 @@ export default function useTimeZone() {
   const [zone, setZone] = useState(getTimeZone);
 
   useEffect(() => {
-    if (!localStorage.getItem("token")) return undefined;
+    if (!isSignedIn()) return undefined;
 
     let cancelled = false;
 

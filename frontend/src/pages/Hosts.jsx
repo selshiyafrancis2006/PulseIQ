@@ -19,20 +19,20 @@ function parseTagsInput(input) {
 // One-time API key display, used after registering and after regenerating
 function KeyReveal({ heading, apiKey, onDone }) {
   const [copied, setCopied] = useState(false)
-const [copyError, setCopyError] = useState('')
+  const [copyError, setCopyError] = useState('')
 
-const handleCopy = async () => {
-  setCopyError('')
+  const handleCopy = async () => {
+    setCopyError('')
 
-  try {
-    await navigator.clipboard.writeText(apiKey)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  } catch (err) {
-    console.error('Clipboard copy failed:', err)
-    setCopyError('Could not copy automatically. Please select and copy the key manually.')
+    try {
+      await navigator.clipboard.writeText(apiKey)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (err) {
+      console.error('Clipboard copy failed:', err)
+      setCopyError('Could not copy automatically. Please select and copy the key manually.')
+    }
   }
-}
 
   return (
     <>
@@ -116,19 +116,19 @@ const inputClass = `
 export default function Hosts() {
 
 
-const {
-  hosts,
-  loading,
-  refreshing,
-  error: loadError,
-  refetch,
-  registerHost,
-  updateHost,
-  regenerateKey,
-  deleteHost,
-  tagFilter,
-  setTagFilter
-} = useHosts()
+  const {
+    hosts,
+    loading,
+    refreshing,
+    error: loadError,
+    refetch,
+    registerHost,
+    updateHost,
+    regenerateKey,
+    deleteHost,
+    tagFilter,
+    setTagFilter
+  } = useHosts()
 
 
   // Add host
@@ -171,13 +171,13 @@ const {
   }
 
   
-const closeModal = () => {
-  setShowAddModal(false)
-  setName('')
-  setTagsInput('')
-  setError('')
-  setNewHost(null)
-}
+  const closeModal = () => {
+    setShowAddModal(false)
+    setName('')
+    setTagsInput('')
+    setError('')
+    setNewHost(null)
+  }
 
 
   const handleSubmit = async (e) => {
@@ -331,7 +331,7 @@ const closeModal = () => {
           </WriteOnly>
         </div>
 
-                {/* HOST SUMMARY */}
+        {/* HOST SUMMARY */}
         <div className="grid grid-cols-2 gap-4 mt-6 sm:grid-cols-4">
           <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-4">
             <p className="text-xs uppercase tracking-widest text-gray-500">
@@ -369,17 +369,17 @@ const closeModal = () => {
             </p>
           </div>
         </div>
-        </div>
+      </div>
 
       {/* HOST NAME SEARCH */}
-<div className="mb-4">
-  <input
-    type="text"
-    value={searchInput}
-    onChange={(e) => { setSearchInput(e.target.value); setPage(1) }}
-    placeholder="Search hosts by name..."
-    aria-label="Search hosts by name"
-    className="
+      <div className="mb-4">
+        <input
+          type="text"
+          value={searchInput}
+          onChange={(e) => { setSearchInput(e.target.value); setPage(1) }}
+          placeholder="Search hosts by name..."
+          aria-label="Search hosts by name"
+          className="
       w-full sm:w-80
       bg-[#1a1a1a]
       border border-[#2a2a2a]
@@ -389,8 +389,8 @@ const closeModal = () => {
       outline-none
       focus:border-emerald-500
     "
-  />
-</div>
+        />
+      </div>
 
       {/* TAG FILTER */}
       <form onSubmit={applyFilter} className="flex items-center gap-3">
@@ -436,194 +436,194 @@ const closeModal = () => {
       </form>
 
       
-{/* HOSTS LIST */}
-<div className="w-full min-w-0 rounded-xl border border-[#2a2a2a] bg-[#1a1a1a]">
+      {/* HOSTS LIST */}
+      <div className="w-full min-w-0 rounded-xl border border-[#2a2a2a] bg-[#1a1a1a]">
 
-  {loadError && (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2a2a] bg-red-950/20 px-5 py-4">
-      <p className="text-sm text-red-300">{loadError}</p>
-      <button
-        type="button"
-        onClick={() => refetch(tagFilter)}
-        disabled={loading || refreshing}
-        className="text-sm font-medium text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
-      >
-        {loading || refreshing ? "Retrying..." : "Retry"}
-      </button>
-    </div>
-  )}
+        {loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a2a2a] bg-red-950/20 px-5 py-4">
+            <p className="text-sm text-red-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => refetch(tagFilter)}
+              disabled={loading || refreshing}
+              className="text-sm font-medium text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
+            >
+              {loading || refreshing ? "Retrying..." : "Retry"}
+            </button>
+          </div>
+        )}
 
-  {refreshing && !loading && !loadError && (
-    <div className="border-b border-[#2a2a2a] px-5 py-2 text-xs text-gray-500">
+        {refreshing && !loading && !loadError && (
+          <div className="border-b border-[#2a2a2a] px-5 py-2 text-xs text-gray-500">
       Refreshing host data...
-    </div>
-  )}
+          </div>
+        )}
 
-  {loading ? (
-    <p className="p-5 text-sm text-gray-500">Loading hosts...</p>
-    ) : loadError && hosts.length === 0 ? (
-    <div className="p-5 text-sm text-gray-400">
+        {loading ? (
+          <p className="p-5 text-sm text-gray-500">Loading hosts...</p>
+        ) : loadError && hosts.length === 0 ? (
+          <div className="p-5 text-sm text-gray-400">
       Unable to display hosts until the connection is restored.
-    </div>
-  ) : hosts.length === 0 ? (
-    <p className="p-5 text-sm text-gray-500">
-      {tagFilter
-        ? `No hosts match tag "${tagFilter}".`
-        : 'No hosts registered yet. Click "Add Host" to register your first one.'}
-    </p>
-  ) : (
-    <div className="w-full min-w-0 overflow-x-auto">
-      <table className="w-full min-w-[1100px] table-fixed text-sm">
-        <thead>
-          <tr className="border-b border-[#2a2a2a] text-left text-xs uppercase tracking-widest text-gray-500">
-            <th className="w-[180px] px-5 py-3">Name</th>
-            <th className="w-[120px] px-5 py-3">Status</th>
-            <th className="w-[90px] px-5 py-3">CPU</th>
-            <th className="w-[100px] px-5 py-3">Memory</th>
-            <th className="w-[90px] px-5 py-3">Disk</th>
-            <th className="w-[200px] px-5 py-3">Tags</th>
-            <th className="w-[130px] px-5 py-3">Last Seen</th>
-            <th className="w-[130px] px-5 py-3">Registered</th>
-            <th className="w-[220px] px-5 py-3">Actions</th>
-          </tr>
-        </thead>
+          </div>
+        ) : hosts.length === 0 ? (
+          <p className="p-5 text-sm text-gray-500">
+            {tagFilter
+              ? `No hosts match tag "${tagFilter}".`
+              : 'No hosts registered yet. Click "Add Host" to register your first one.'}
+          </p>
+        ) : (
+          <div className="w-full min-w-0 overflow-x-auto">
+            <table className="w-full min-w-[1100px] table-fixed text-sm">
+              <thead>
+                <tr className="border-b border-[#2a2a2a] text-left text-xs uppercase tracking-widest text-gray-500">
+                  <th className="w-[180px] px-5 py-3">Name</th>
+                  <th className="w-[120px] px-5 py-3">Status</th>
+                  <th className="w-[90px] px-5 py-3">CPU</th>
+                  <th className="w-[100px] px-5 py-3">Memory</th>
+                  <th className="w-[90px] px-5 py-3">Disk</th>
+                  <th className="w-[200px] px-5 py-3">Tags</th>
+                  <th className="w-[130px] px-5 py-3">Last Seen</th>
+                  <th className="w-[130px] px-5 py-3">Registered</th>
+                  <th className="w-[220px] px-5 py-3">Actions</th>
+                </tr>
+              </thead>
 
-       <tbody>
-  {matchingHosts.length === 0 ? (
-    <tr>
-      <td colSpan={9} className="px-5 py-8 text-center text-sm text-gray-500">
+              <tbody>
+                {matchingHosts.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-5 py-8 text-center text-sm text-gray-500">
         No hosts match your search.
-      </td>
-    </tr>
-  ) : (
-    pageHosts.map((host) => {
-                const meta = STATUS_META[getHostStatus(host)];
+                    </td>
+                  </tr>
+                ) : (
+                  pageHosts.map((host) => {
+                    const meta = STATUS_META[getHostStatus(host)];
 
-            return (
-              <tr
-                key={host.id}
-                className="border-b border-[#2a2a2a] last:border-0 hover:bg-white/[0.02]"
-              >
-                <td className="overflow-hidden px-5 py-4 font-medium">
-                  <Link
-                    to={`/hosts/${host.id}`}
-                    title={host.name}
-                    className="block truncate text-white transition-colors hover:text-emerald-400"
-                  >
-                    {host.name}
-                  </Link>
-                </td>
-
-                <td className="px-5 py-4">
-                  <span
-                    className={`inline-flex items-center gap-2 whitespace-nowrap text-xs font-semibold uppercase ${meta.text}`}
-                  >
-                    <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
-                    {meta.label}
-                  </span>
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-gray-300">
-                  {host.cpu_usage != null
-                    ? `${Number(host.cpu_usage).toFixed(1)}%`
-                    : "—"}
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-gray-300">
-                  {host.memory_usage != null
-                    ? `${Number(host.memory_usage).toFixed(1)}%`
-                    : "—"}
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-gray-300">
-                  {host.disk_usage != null
-                    ? `${Number(host.disk_usage).toFixed(1)}%`
-                    : "—"}
-                </td>
-
-                <td className="overflow-hidden px-5 py-4">
-                  {host.tags && host.tags.length > 0 ? (
-                    <div className="flex max-w-full flex-wrap gap-1.5 overflow-hidden">
-                      {host.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          title={tag}
-                          className="inline-block max-w-full truncate overflow-hidden whitespace-nowrap rounded-full border border-[#2a2a2a] bg-[#0f0f0f] px-2 py-0.5 text-xs text-gray-300"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="text-xs text-gray-600">—</span>
-                  )}
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-gray-400">
-                  {timeAgo(host.last_seen_at)}
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-gray-400">
-                  {formatDate(host.created_at)}
-                </td>
-
-                <td className="px-5 py-4">
-                  <div className="flex items-center gap-4 whitespace-nowrap text-sm">
-                    <WriteOnly>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(host)}
-                        className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
+                    return (
+                      <tr
+                        key={host.id}
+                        className="border-b border-[#2a2a2a] last:border-0 hover:bg-white/[0.02]"
                       >
+                        <td className="overflow-hidden px-5 py-4 font-medium">
+                          <Link
+                            to={`/hosts/${host.id}`}
+                            title={host.name}
+                            className="block truncate text-white transition-colors hover:text-emerald-400"
+                          >
+                            {host.name}
+                          </Link>
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-flex items-center gap-2 whitespace-nowrap text-xs font-semibold uppercase ${meta.text}`}
+                          >
+                            <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+                            {meta.label}
+                          </span>
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4 text-gray-300">
+                          {host.cpu_usage != null
+                            ? `${Number(host.cpu_usage).toFixed(1)}%`
+                            : "—"}
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4 text-gray-300">
+                          {host.memory_usage != null
+                            ? `${Number(host.memory_usage).toFixed(1)}%`
+                            : "—"}
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4 text-gray-300">
+                          {host.disk_usage != null
+                            ? `${Number(host.disk_usage).toFixed(1)}%`
+                            : "—"}
+                        </td>
+
+                        <td className="overflow-hidden px-5 py-4">
+                          {host.tags && host.tags.length > 0 ? (
+                            <div className="flex max-w-full flex-wrap gap-1.5 overflow-hidden">
+                              {host.tags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  title={tag}
+                                  className="inline-block max-w-full truncate overflow-hidden whitespace-nowrap rounded-full border border-[#2a2a2a] bg-[#0f0f0f] px-2 py-0.5 text-xs text-gray-300"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-600">—</span>
+                          )}
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4 text-gray-400">
+                          {timeAgo(host.last_seen_at)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4 text-gray-400">
+                          {formatDate(host.created_at)}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-4 whitespace-nowrap text-sm">
+                            <WriteOnly>
+                              <button
+                                type="button"
+                                onClick={() => openEdit(host)}
+                                className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
+                              >
                         Edit
-                      </button>
-                    </WriteOnly>
+                              </button>
+                            </WriteOnly>
 
-                    <WriteOnly>
-                      <button
-                        type="button"
-                        onClick={() => openRotate(host)}
-                        title="Regenerate API key"
-                        className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
-                      >
+                            <WriteOnly>
+                              <button
+                                type="button"
+                                onClick={() => openRotate(host)}
+                                title="Regenerate API key"
+                                className="font-medium text-gray-300 transition-colors hover:text-emerald-400"
+                              >
                         New key
-                      </button>
-                    </WriteOnly>
+                              </button>
+                            </WriteOnly>
 
-                    <WriteOnly>
-                      <button
-                        type="button"
-                        onClick={() => openDelete(host)}
-                        className="font-medium text-red-400 transition-colors hover:text-red-300"
-                      >
+                            <WriteOnly>
+                              <button
+                                type="button"
+                                onClick={() => openDelete(host)}
+                                className="font-medium text-red-400 transition-colors hover:text-red-300"
+                              >
                         Delete
-                      </button>
-                    </WriteOnly>
-                  </div>
-                </td>
-              </tr>
-            );
-                   })
-      )}
-        </tbody>
-      </table>
+                              </button>
+                            </WriteOnly>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
 
-    {pageCount > 1 && (
-      <nav aria-label="Host pages" className="flex items-center justify-between gap-3 border-t border-[#2a2a2a] px-5 py-3 text-sm">
-        <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}
-          className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
+            {pageCount > 1 && (
+              <nav aria-label="Host pages" className="flex items-center justify-between gap-3 border-t border-[#2a2a2a] px-5 py-3 text-sm">
+                <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}
+                  className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
           Previous
-        </button>
-        <span role="status" className="text-gray-400">Page {currentPage} of {pageCount}</span>
-        <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}
-          className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
+                </button>
+                <span role="status" className="text-gray-400">Page {currentPage} of {pageCount}</span>
+                <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}
+                  className="rounded-md border border-[#2a2a2a] px-3 py-1.5 disabled:opacity-40">
           Next
-        </button>
-      </nav>
-    )}
-    </div>
-  )}
-</div>
+                </button>
+              </nav>
+            )}
+          </div>
+        )}
+      </div>
 
 
       {/* EDIT HOST */}

@@ -321,8 +321,8 @@ const listWindows = async (req, res) => {
         const countResult = await db.query(
             `SELECT
                 ${STATES.map((name) =>
-                    `COUNT(*) FILTER (WHERE ${STATE_FILTERS[name]})::int AS ${name}`
-                ).join(', ')}
+        `COUNT(*) FILTER (WHERE ${STATE_FILTERS[name]})::int AS ${name}`
+    ).join(', ')}
              FROM maintenance_windows w
              WHERE w.user_id = $1`,
             [req.user.id]

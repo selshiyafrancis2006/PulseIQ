@@ -314,7 +314,7 @@ describe('rollup1Hour', () => {
         const h = await hourStart(2);
 
         await insertFiveMinute(hostA, offset(h, 0), { cpuAvg: 15, cpuMin: 15, cpuMax: 15, count: 2 });
-                await insertFiveMinute(hostB, offset(h, 0), { cpuAvg: 85, cpuMin: 85, cpuMax: 85, count: 2 });
+        await insertFiveMinute(hostB, offset(h, 0), { cpuAvg: 85, cpuMin: 85, cpuMax: 85, count: 2 });
 
         await rollup1Hour();
 

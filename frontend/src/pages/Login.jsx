@@ -1,3 +1,4 @@
+import { startSession } from '../utils/session';
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
@@ -10,6 +11,8 @@ export default function Login() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [canRegister, setCanRegister] = useState(true)
+  const [needsCode, setNeedsCode] = useState(false)
+  const [code, setCode] = useState('')
 
   // Only hides the Sign Up tab. The server enforces the setting itself.
   useEffect(() => {
@@ -33,21 +36,23 @@ export default function Login() {
       const res = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        credentials: 'include',
+        body: JSON.stringify({ email, password, ...(needsCode && { code }) })
       })
 
       const data = await res.json()
 
       if (!res.ok) {
+        if (data.two_factor_required) setNeedsCode(true)
         setError(data.error || 'Something went wrong')
         setLoading(false)
         return
       }
 
-      localStorage.setItem('token', data.token)
+      startSession(data)
       navigate('/dashboard')
 
-        } catch {
+    } catch {
       setError('Cannot connect to server')
       setLoading(false)
     }
@@ -116,6 +121,23 @@ export default function Login() {
             className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-emerald-400 transition-colors"
           />
         </div>
+
+        {needsCode && (
+          <div className="mb-4">
+            <label htmlFor="two-factor-code" className="text-sm text-gray-400 mb-2 block">
+              Authentication or recovery code
+            </label>
+            <input
+              id="two-factor-code"
+              value={code}
+              onChange={e => setCode(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+              autoComplete="one-time-code"
+              autoFocus
+              className="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        )}
 
         {/* Password */}
         <div className="mb-8">

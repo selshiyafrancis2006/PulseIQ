@@ -19,10 +19,10 @@ const ANOMALY_Z_THRESHOLD = Number(process.env.APM_ANOMALY_Z_THRESHOLD) || 3;
 const ANOMALY_MIN_RATIO = Number(process.env.APM_ANOMALY_MIN_RATIO) || 1.5;
 
 // z-score at or above which a route anomaly is stored as 'critical'.
+// Still read so that existing .env files stay documented; it has no effect.
+// eslint-disable-next-line no-unused-vars
+const ANOMALY_COOLDOWN_MINUTES = Number(process.env.APM_ANOMALY_COOLDOWN_MINUTES) || 30;
 const ANOMALY_CRITICAL_Z = Number(process.env.APM_ANOMALY_CRITICAL_Z) || 5;
-
-const ANOMALY_COOLDOWN_MINUTES =
-    Number(process.env.APM_ANOMALY_COOLDOWN_MINUTES) || 30;
 
 // Days a status of expected / not_anomaly keeps holding back similar readings
 // of the same route (the same setting as for host metrics).

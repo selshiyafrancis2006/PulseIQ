@@ -19,6 +19,9 @@ if "${compose[@]}" config --services | grep -qx backend2; then services+=(backen
 
 "${compose[@]}" exec -T db dropdb -U postgres --if-exists --force pulseiq
 "${compose[@]}" exec -T db createdb -U postgres pulseiq
+# Roles are not part of a dump, and the backup grants rights to this one.
+"${compose[@]}" exec -T db psql -U postgres -d pulseiq -v ON_ERROR_STOP=1 -q -c \
+    "DO \$\$ BEGIN CREATE ROLE pulseiq_tenant NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$"
 "${compose[@]}" exec -T db pg_restore -U postgres -d pulseiq --exit-on-error < "$dump"
 
 if [ -n "$secrets" ]; then

@@ -98,7 +98,7 @@ export default function DashboardBuilder() {
     scheduleSave(updatedWidgets)
   }
 
-      const handleAddWidget = ({ type, config, title }) => {
+  const handleAddWidget = ({ type, config, title }) => {
 
     const columnWidth = 4
     const rowHeight = 3 // every widget currently uses h: 3
@@ -264,9 +264,9 @@ export default function DashboardBuilder() {
                 font-semibold
                 transition-colors
                 ${editMode
-                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                  : 'bg-[#2a2a2a] hover:bg-[#333] text-gray-300'
-                }
+      ? 'bg-emerald-600 hover:bg-emerald-500'
+      : 'bg-[#2a2a2a] hover:bg-[#333] text-gray-300'
+    }
               `}
             >
               {editMode ? 'Done Editing' : 'Edit Dashboard'}
@@ -305,7 +305,7 @@ export default function DashboardBuilder() {
           {dashboard.layout.map((widget) => (
             <div
               key={widget.id}
-                            className={`
+              className={`
                 bg-[#1a1a1a] border rounded-xl overflow-hidden flex flex-col
                 transition-colors duration-150
                 ${editMode ? 'border-[#2a2a2a] hover:border-emerald-500/50' : 'border-[#2a2a2a]'}
@@ -331,7 +331,7 @@ export default function DashboardBuilder() {
                     "
                   />
                 ) : (
-                                    <span className="text-sm text-white uppercase tracking-widest truncate">
+                  <span className="text-sm text-white uppercase tracking-widest truncate">
                     {widget.title || widget.type.replace('_', ' ')}
                   </span>
                 )}

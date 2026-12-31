@@ -1,14 +1,22 @@
 import { useNavigate } from "react-router-dom";
 import SettingsBlock from "./SettingsBlock";
 import { ChangePasswordForm, DeleteAccountForm } from "./PasswordForms";
-import { signedIn } from "../../utils/session";
+import TwoFactorSection from "./TwoFactorSection";
+import api from "../../services/api";
+import { signedIn, endSession } from "../../utils/session";
 
 export default function AccountSection() {
   const navigate = useNavigate();
   const { email, role } = signedIn();
 
-  const signOut = () => {
-    localStorage.removeItem("token");
+  const signOut = async () => {
+    // Only the server can remove the cookie.
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // Still sign out here.
+    }
+    endSession();
     navigate("/login");
   };
 
@@ -30,6 +38,7 @@ export default function AccountSection() {
 
       <div className="mt-6 space-y-6 border-t border-[#2a2a2a] pt-6">
         <ChangePasswordForm />
+        <TwoFactorSection />
         <DeleteAccountForm member={role !== "owner"} />
       </div>
     </SettingsBlock>

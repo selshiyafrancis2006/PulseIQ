@@ -29,14 +29,14 @@ export default function MonitorLocationsPanel({ monitorId }) {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-  if (!message) return;
+    if (!message) return;
 
-  const timeoutId = setTimeout(() => {
-    setMessage('');
-  }, 3000);
+    const timeoutId = setTimeout(() => {
+      setMessage('');
+    }, 3000);
 
-  return () => clearTimeout(timeoutId);
-}, [message]);
+    return () => clearTimeout(timeoutId);
+  }, [message]);
 
   const locationsUrl = `${API_BASE_URL}/api/monitors/${monitorId}/locations`;
 

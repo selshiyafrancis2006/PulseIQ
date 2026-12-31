@@ -15,11 +15,11 @@ const authenticateAgent = async (req, res, next) => {
 
         // Find the host by the key's hash and mark it active in one query
         const result = await pool.query(
-    `SELECT id, name
+            `SELECT id, name
      FROM hosts
      WHERE api_key_hash = $1`,
-    [hashApiKey(apiKey)]
-);
+            [hashApiKey(apiKey)]
+        );
 
         if (result.rows.length === 0) {
             return res.status(401).json({

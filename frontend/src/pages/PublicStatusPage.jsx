@@ -274,33 +274,33 @@ export default function PublicStatusPage({ preview = false }) {
                       {group && <h3 className="mb-2 text-sm font-semibold text-gray-300">{group}</h3>}
                       <div className="overflow-hidden rounded-xl border border-[#292929] bg-[#141414]">
                         {services.map((monitor) => (
-                    <article
-                      key={monitor.id}
-                      className="border-b border-[#292929] p-5 last:border-b-0"
-                    >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <h3 className="break-words font-medium text-white">{monitor.name}</h3>
-                        <p className="mt-1 text-xs text-gray-400">
+                          <article
+                            key={monitor.id}
+                            className="border-b border-[#292929] p-5 last:border-b-0"
+                          >
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="min-w-0">
+                                <h3 className="break-words font-medium text-white">{monitor.name}</h3>
+                                <p className="mt-1 text-xs text-gray-400">
                           Last checked: {formatDate(monitor.checked_at)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-4">
-                        {monitor.response_time_ms != null && (
-                          <span className="text-sm text-gray-400">
-                            {monitor.response_time_ms} ms
-                          </span>
-                        )}
-                        <span className={`rounded-full border px-3 py-1 text-xs font-medium ${statusStyle(monitor.status)}`}>
-                          {statusLabel(monitor.status)}
-                        </span>
-                      </div>
-                      </div>
-                      {monitor.uptime && <UptimeBars name={monitor.name} uptime={monitor.uptime} />}
-                      {monitor.response_times && (
-                        <ResponseTimeChart name={monitor.name} points={monitor.response_times} />
-                      )}
-                    </article>
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-4">
+                                {monitor.response_time_ms != null && (
+                                  <span className="text-sm text-gray-400">
+                                    {monitor.response_time_ms} ms
+                                  </span>
+                                )}
+                                <span className={`rounded-full border px-3 py-1 text-xs font-medium ${statusStyle(monitor.status)}`}>
+                                  {statusLabel(monitor.status)}
+                                </span>
+                              </div>
+                            </div>
+                            {monitor.uptime && <UptimeBars name={monitor.name} uptime={monitor.uptime} />}
+                            {monitor.response_times && (
+                              <ResponseTimeChart name={monitor.name} points={monitor.response_times} />
+                            )}
+                          </article>
                         ))}
                       </div>
                     </div>

@@ -319,9 +319,9 @@ export default function StatusPageIncidents({ monitors = [] }) {
                 </p>
               </div>
               <div className="flex items-center gap-3">
-              <span className="rounded-md border border-[#383838] px-2 py-1 text-xs capitalize text-gray-300">
-                {incident.status.replaceAll('_', ' ')}
-              </span>
+                <span className="rounded-md border border-[#383838] px-2 py-1 text-xs capitalize text-gray-300">
+                  {incident.status.replaceAll('_', ' ')}
+                </span>
                 <WriteOnly>
                   <button type="button" className={linkClass} disabled={saving}
                     aria-label={`Edit incident ${incident.title}`} onClick={() => startEdit(incident)}>

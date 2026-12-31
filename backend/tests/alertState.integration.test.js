@@ -21,19 +21,19 @@ async function createTestHostAndRule(duration = 2) {
     expect(response.status).toBe(201);
 
 
-const hostId = response.body.id;
+    const hostId = response.body.id;
 
-// Disable default rules so this test exercises only its own rule.
-await pool.query(
-    `UPDATE alert_rules
+    // Disable default rules so this test exercises only its own rule.
+    await pool.query(
+        `UPDATE alert_rules
      SET is_active = false
      WHERE user_id = (
          SELECT user_id FROM hosts WHERE id = $1
      )`,
-    [hostId]
-);
+        [hostId]
+    );
 
-const ruleResult = await pool.query(
+    const ruleResult = await pool.query(
 
         `INSERT INTO alert_rules
             (metric_name, operator, threshold, duration, is_active, user_id)

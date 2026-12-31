@@ -13,30 +13,30 @@ const createMonitor = async (req, res) => {
     try {
         const body = req.body || {};
 
-const {
-    name,
-    url,
-    monitor_type = 'HTTP',
-    tcp_host,
-    tcp_port,
-    dns_hostname,
-    dns_record_type = 'A',
-    dns_expected_values = [],
-    tags,
-    interval_seconds = 30,
-    renotify_minutes = 60,
-    failure_threshold = 3,
-    method = 'GET',
-    headers = {},
-    body: requestBody = null,
-    timeout_ms = 10000,
-    expected_status_codes = null,
-    expected_keyword = null,
-    max_response_time_ms = null,
-    heartbeat_grace_seconds = 60,
-    slo_target_percent = 99.9,
-    slo_window_days = 30
-} = body;
+        const {
+            name,
+            url,
+            monitor_type = 'HTTP',
+            tcp_host,
+            tcp_port,
+            dns_hostname,
+            dns_record_type = 'A',
+            dns_expected_values = [],
+            tags,
+            interval_seconds = 30,
+            renotify_minutes = 60,
+            failure_threshold = 3,
+            method = 'GET',
+            headers = {},
+            body: requestBody = null,
+            timeout_ms = 10000,
+            expected_status_codes = null,
+            expected_keyword = null,
+            max_response_time_ms = null,
+            heartbeat_grace_seconds = 60,
+            slo_target_percent = 99.9,
+            slo_window_days = 30
+        } = body;
 
 
         const nameError = validateName(name);
@@ -86,70 +86,70 @@ const {
             });
         }
 
-if (monitor_type !== 'DNS' && Object.hasOwn(body, 'dns_expected_values')) {
-    return res.status(400).json({
-        message: 'dns_expected_values is only supported for DNS monitors'
-    });
-}
+        if (monitor_type !== 'DNS' && Object.hasOwn(body, 'dns_expected_values')) {
+            return res.status(400).json({
+                message: 'dns_expected_values is only supported for DNS monitors'
+            });
+        }
 
-const hasHttpOnlySettings = [
-    'method', 'headers', 'body',
-    'expected_status_codes', 'expected_keyword', 'max_response_time_ms'
-].some(key => Object.hasOwn(body, key));
+        const hasHttpOnlySettings = [
+            'method', 'headers', 'body',
+            'expected_status_codes', 'expected_keyword', 'max_response_time_ms'
+        ].some(key => Object.hasOwn(body, key));
 
-if (monitor_type !== 'HTTP' && hasHttpOnlySettings) {
-    return res.status(400).json({
-        message: HTTP_SETTINGS_ERROR
-    });
-}
+        if (monitor_type !== 'HTTP' && hasHttpOnlySettings) {
+            return res.status(400).json({
+                message: HTTP_SETTINGS_ERROR
+            });
+        }
 
-if (!['HTTP', 'TCP'].includes(monitor_type) && Object.hasOwn(body, 'timeout_ms')) {
-    return res.status(400).json({
-        message: HTTP_SETTINGS_ERROR
-    });
-}
+        if (!['HTTP', 'TCP'].includes(monitor_type) && Object.hasOwn(body, 'timeout_ms')) {
+            return res.status(400).json({
+                message: HTTP_SETTINGS_ERROR
+            });
+        }
 
-if (monitor_type === 'TCP' && !validateTcpTimeout(timeout_ms)) {
-    return res.status(400).json({
-        message: 'timeout_ms must be an integer between 1000 and 30000 for TCP monitors'
-    });
-}
+        if (monitor_type === 'TCP' && !validateTcpTimeout(timeout_ms)) {
+            return res.status(400).json({
+                message: 'timeout_ms must be an integer between 1000 and 30000 for TCP monitors'
+            });
+        }
 
-if (monitor_type === 'HTTP') {
-    if (!validateHttpMethod(method)) {
-        return res.status(400).json({
-            message: 'method must be a supported HTTP method'
-        });
-    }
+        if (monitor_type === 'HTTP') {
+            if (!validateHttpMethod(method)) {
+                return res.status(400).json({
+                    message: 'method must be a supported HTTP method'
+                });
+            }
 
-    if (!validateHttpHeaders(headers)) {
-        return res.status(400).json({
-            message: 'headers must be an object with valid string header names and values'
-        });
-    }
+            if (!validateHttpHeaders(headers)) {
+                return res.status(400).json({
+                    message: 'headers must be an object with valid string header names and values'
+                });
+            }
 
-    if (!validateHttpBody(requestBody)) {
-        return res.status(400).json({
-            message: 'body must be a string or null and cannot exceed 1 MB'
-        });
-    }
+            if (!validateHttpBody(requestBody)) {
+                return res.status(400).json({
+                    message: 'body must be a string or null and cannot exceed 1 MB'
+                });
+            }
 
-    if (!validateTimeout(timeout_ms)) {
-        return res.status(400).json({
-            message: 'timeout_ms must be an integer between 1 and 30000'
-        });
-    }
+            if (!validateTimeout(timeout_ms)) {
+                return res.status(400).json({
+                    message: 'timeout_ms must be an integer between 1 and 30000'
+                });
+            }
 
-    if (!validateExpectedStatusCodes(expected_status_codes)) {
-        return res.status(400).json({ message: EXPECTED_STATUS_CODES_ERROR });
-    }
-    if (!validateExpectedKeyword(expected_keyword)) {
-        return res.status(400).json({ message: EXPECTED_KEYWORD_ERROR });
-    }
-    if (!validateMaxResponseTime(max_response_time_ms)) {
-        return res.status(400).json({ message: MAX_RESPONSE_TIME_ERROR });
-    }
-}
+            if (!validateExpectedStatusCodes(expected_status_codes)) {
+                return res.status(400).json({ message: EXPECTED_STATUS_CODES_ERROR });
+            }
+            if (!validateExpectedKeyword(expected_keyword)) {
+                return res.status(400).json({ message: EXPECTED_KEYWORD_ERROR });
+            }
+            if (!validateMaxResponseTime(max_response_time_ms)) {
+                return res.status(400).json({ message: MAX_RESPONSE_TIME_ERROR });
+            }
+        }
 
 
         let storedUrl;
@@ -252,7 +252,7 @@ if (monitor_type === 'HTTP') {
             }
 
             const result = await client.query(
-`INSERT INTO monitors
+                `INSERT INTO monitors
     (name, url, user_id, tags, interval_seconds,
      renotify_minutes, failure_threshold, monitor_type,
      tcp_host, tcp_port, dns_hostname, dns_record_type,
@@ -264,33 +264,33 @@ if (monitor_type === 'HTTP') {
          $9, $10, $11, $12, $13, $14, $15, $16,
          $17::jsonb, $18, $19, $20, $21, $22, $23)
  RETURNING *`,
-[
-    name.trim(),
-    storedUrl,
-    req.user.id,
-    normalizedTags,
-    interval_seconds,
-    renotify_minutes,
-    failure_threshold,
-    monitor_type,
-    storedTcpHost,
-    storedTcpPort,
-    storedDnsHost,
-    storedDnsRecordType,
-    monitor_type === 'HTTP' ? method.trim().toUpperCase() : 'GET',
-    monitor_type === 'HTTP' ? headers : {},
-    monitor_type === 'HTTP' ? requestBody : null,
-    ['HTTP', 'TCP'].includes(monitor_type) ? timeout_ms : 10000,
-    monitor_type === 'HTTP' && expected_status_codes !== null
-        ? JSON.stringify(expected_status_codes) : null,
-    monitor_type === 'HTTP' && expected_keyword !== null
-        ? expected_keyword.trim() : null,
-    monitor_type === 'HTTP' ? max_response_time_ms : null,
-    monitor_type === 'HEARTBEAT' ? heartbeat_grace_seconds : 60,
-    monitor_type === 'DNS' ? dns_expected_values.map(value => value.trim()) : [],
-                slo_target_percent,
-                slo_window_days
-]
+                [
+                    name.trim(),
+                    storedUrl,
+                    req.user.id,
+                    normalizedTags,
+                    interval_seconds,
+                    renotify_minutes,
+                    failure_threshold,
+                    monitor_type,
+                    storedTcpHost,
+                    storedTcpPort,
+                    storedDnsHost,
+                    storedDnsRecordType,
+                    monitor_type === 'HTTP' ? method.trim().toUpperCase() : 'GET',
+                    monitor_type === 'HTTP' ? headers : {},
+                    monitor_type === 'HTTP' ? requestBody : null,
+                    ['HTTP', 'TCP'].includes(monitor_type) ? timeout_ms : 10000,
+                    monitor_type === 'HTTP' && expected_status_codes !== null
+                        ? JSON.stringify(expected_status_codes) : null,
+                    monitor_type === 'HTTP' && expected_keyword !== null
+                        ? expected_keyword.trim() : null,
+                    monitor_type === 'HTTP' ? max_response_time_ms : null,
+                    monitor_type === 'HEARTBEAT' ? heartbeat_grace_seconds : 60,
+                    monitor_type === 'DNS' ? dns_expected_values.map(value => value.trim()) : [],
+                    slo_target_percent,
+                    slo_window_days
+                ]
             );
 
             if (heartbeatTokenHash) {

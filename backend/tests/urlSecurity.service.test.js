@@ -24,8 +24,8 @@ describe('urlSecurity.service', () => {
             ['::ffff:10.0.0.1', false],
 
             ['64:ff9b::d7e:8ac9', true],
-['64:ff9b::a00:1', false],
-['64:ff9b::7f00:1', false],
+            ['64:ff9b::a00:1', false],
+            ['64:ff9b::7f00:1', false],
 
             ['100.64.0.1', false],
             ['198.18.0.1', false],
@@ -206,7 +206,7 @@ describe('urlSecurity.service', () => {
             );
         });
     });
-        describe('private target opt-in', () => {
+    describe('private target opt-in', () => {
         const dns = require('node:dns').promises;
         let originalPrivateTargets;
 
@@ -334,7 +334,7 @@ describe('urlSecurity.service', () => {
                 { address: '192.168.1.5', family: 4 }
             ]);
         });
-                test.each([undefined, 'false'])(
+        test.each([undefined, 'false'])(
             'rejects private HTTP and TCP targets when setting is %s',
             async setting => {
                 if (setting === undefined) {

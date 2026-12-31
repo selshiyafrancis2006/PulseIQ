@@ -29,8 +29,8 @@ beforeAll(async () => {
         .send({ name: 'ownership-test-host' });
 
     expect(response.status).toBe(201);
-hostId = response.body.id;
-originalApiKey = response.body.api_key;
+    hostId = response.body.id;
+    originalApiKey = response.body.api_key;
 });
 
 afterAll(async () => {
@@ -202,11 +202,11 @@ test('regenerating a host API key invalidates the old key', async () => {
     expect(newKeyResponse.status).toBe(201);
 
     const hostStatus = await pool.query(
-    'SELECT last_seen_at FROM hosts WHERE id = $1',
-    [hostId]
-);
+        'SELECT last_seen_at FROM hosts WHERE id = $1',
+        [hostId]
+    );
 
-expect(hostStatus.rows[0].last_seen_at).not.toBeNull();
+    expect(hostStatus.rows[0].last_seen_at).not.toBeNull();
 
 });
 

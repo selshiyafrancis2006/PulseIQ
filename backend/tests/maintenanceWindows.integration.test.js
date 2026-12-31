@@ -273,10 +273,10 @@ test('a window for all monitors covers every monitor the user owns', async () =>
 test('state changes are recorded again once the window has ended', async () => {
     const user = await createUser();
     const monitor = await createMonitor(
-    user.token,
-    'maintenance-test-monitor',
-    1
-);
+        user.token,
+        'maintenance-test-monitor',
+        1
+    );
 
     const created = await createWindow(user.token, {
         monitor_id: monitor.id,

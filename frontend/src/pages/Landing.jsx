@@ -203,8 +203,8 @@ export default function Landing() {
               {/* Visual side */}
               <div className={`${i % 2 === 1 ? 'md:order-1' : ''} flex items-center justify-center`}>
                 <div className={`w-full aspect-video max-w-sm rounded-3xl border ${f.border} ${f.bg} flex items-center justify-center`}>
-  <p className="text-gray-600 text-sm italic">Video coming soon</p>
-</div>
+                  <p className="text-gray-600 text-sm italic">Video coming soon</p>
+                </div>
               </div>
 
             </div>

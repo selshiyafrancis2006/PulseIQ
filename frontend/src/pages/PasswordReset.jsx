@@ -1,3 +1,4 @@
+import { endSession } from '../utils/session';
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
@@ -32,7 +33,7 @@ export default function PasswordReset({ mode }) {
         ? await post('reset-password', { token, password: value })
         : await post('forgot-password', { email: value }))
       // Any session in this browser ended with the old password.
-      if (resetting) localStorage.removeItem('token')
+      if (resetting) endSession()
     } catch (err) {
       setError(err instanceof TypeError ? 'Cannot connect to server' : err.message)
     }

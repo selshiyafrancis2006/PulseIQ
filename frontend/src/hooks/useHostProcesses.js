@@ -1,3 +1,4 @@
+import { isSignedIn } from '../utils/session';
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../utils/apiFetch'
 import { API_BASE_URL, WS_URL } from '../config/api'
@@ -37,11 +38,11 @@ export default function useHostProcesses(hostId) {
     }
   )
 
-  const token = hostId ? localStorage.getItem('token') : null
+  const canListen = Boolean(hostId) && isSignedIn()
 
   const liveStatus = useLiveSocket({
-    url: token
-      ? `${WS_URL}?token=${encodeURIComponent(token)}&host_id=${encodeURIComponent(hostId)}&channel=processes`
+    url: canListen
+      ? `${WS_URL}?host_id=${encodeURIComponent(hostId)}&channel=processes`
       : null,
     paused: !visible,
     onMessage: (event) => {

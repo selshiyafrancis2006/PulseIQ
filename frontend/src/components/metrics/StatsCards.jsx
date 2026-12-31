@@ -96,30 +96,30 @@ export default function StatsCards({
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
 
-      {stats.map((stat) => (
+        {stats.map((stat) => (
 
-        <div
-          key={stat.label}
-          className="
+          <div
+            key={stat.label}
+            className="
             bg-[#1a1a1a]
             border
             border-[#2a2a2a]
             rounded-xl
             p-5
           "
-        >
+          >
 
-          <p className="text-xs uppercase tracking-widest text-gray-500 mb-2">
-            {stat.label}
-          </p>
+            <p className="text-xs uppercase tracking-widest text-gray-500 mb-2">
+              {stat.label}
+            </p>
 
-          <h2 className="text-3xl font-bold text-emerald-400">
-            {formatMetricValue(selectedMetric, stat.value)}
-          </h2>
+            <h2 className="text-3xl font-bold text-emerald-400">
+              {formatMetricValue(selectedMetric, stat.value)}
+            </h2>
 
-        </div>
+          </div>
 
-      ))}
+        ))}
 
       </div>
 

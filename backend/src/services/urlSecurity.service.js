@@ -147,9 +147,9 @@ async function validateHttpUrl(input, allowPrivateTargets = false) {
         !hostname ||
         hostname === 'localhost' ||
         BLOCKED_HOST_SUFFIXES.some(suffix =>
-    hostname.endsWith(suffix) &&
+            hostname.endsWith(suffix) &&
     !(allowPrivateTargets && ['.local', '.internal'].includes(suffix))
-) ||
+        ) ||
         hostname.includes('%')
     ) {
         throw new Error('Monitor hostname is not allowed');
@@ -178,8 +178,8 @@ async function validateHttpUrl(input, allowPrivateTargets = false) {
     if (
         addresses.length === 0 ||
       addresses.some(({ address }) =>
-    !isAllowedMonitorIp(address, allowPrivateTargets)
-)
+          !isAllowedMonitorIp(address, allowPrivateTargets)
+      )
     ) {
         throw new Error(
             'Monitor URL resolves to a non-public IP address'
@@ -263,12 +263,12 @@ async function validateTcpTarget(
         hostname.includes('%') ||
         hostname === 'localhost' ||
         BLOCKED_HOST_SUFFIXES.some(suffix =>
-    hostname.endsWith(suffix) &&
+            hostname.endsWith(suffix) &&
     !(
         allowPrivateTargets &&
         (suffix === '.local' || suffix === '.internal')
     )
-)
+        )
     ) {
         throw new Error('TCP monitor hostname is not allowed');
     }

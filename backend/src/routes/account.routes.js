@@ -4,6 +4,8 @@ const accountService = require('../services/account.service');
 const { closeUserSockets } = require('../services/websocket.service');
 const { createPasswordCheckLimiter } = require('../middleware/authRateLimit.middleware');
 const { passwordError, normalizeEmail, isValidEmail } = require('../utils/accountRules');
+const twoFactor = require('../services/twoFactor.service');
+const { setSessionCookie, clearSessionCookie } = require('../utils/sessionCookie');
 const teamService = require('../services/team.service');
 const { idParam } = require('../middleware/inputGuard.middleware');
 const { getPreferences, updatePreferences } = require('../services/preferences.service');
@@ -114,6 +116,7 @@ router.post('/password', passwordLimiter, async (req, res) => {
         closeUserSockets(req.actor.id);
         // The history belongs to the account owner.
         if (req.actor.role === 'owner') await recordChange(req.user.id, 'Password changed');
+        setSessionCookie(req, res, token);
         return res.json({ token });
     } catch (error) {
         console.error('Change password failed:', error.message);
@@ -146,10 +149,82 @@ router.delete('/', passwordLimiter, async (req, res) => {
         }
         // The request log must not point at the account that is now gone.
         req.user = undefined;
+        clearSessionCookie(req, res);
         return res.json({ message: 'Account deleted' });
     } catch (error) {
         console.error('Delete account failed:', error.message);
         return res.status(500).json({ error: 'Failed to delete account' });
+    }
+});
+
+// Two-factor sign-in belongs to the person signed in, not to the account.
+router.get('/2fa', async (req, res) => {
+    try {
+        return res.json(await twoFactor.status(req.actor.id));
+    } catch (error) {
+        console.error('Two-factor status failed:', error.message);
+        return res.status(500).json({ error: 'Failed to load two-factor settings' });
+    }
+});
+
+router.post('/2fa/setup', passwordLimiter, async (req, res) => {
+    const { password } = req.body || {};
+
+    if (typeof password !== 'string' || !password) {
+        return res.status(400).json({ error: 'Enter your password' });
+    }
+    if (isDemoViewer(req.actor)) {
+        return res.status(403).json({ error: 'The demo login cannot be changed' });
+    }
+
+    try {
+        if (!(await accountService.checkPassword(req.actor.id, password))) {
+            return res.status(400).json({ error: 'Password is incorrect' });
+        }
+
+        const result = await twoFactor.setup(req.actor.id, req.actor.email);
+        if (!result) return res.status(409).json({ error: 'Two-factor sign-in is already on' });
+        return res.json(result);
+    } catch (error) {
+        console.error('Two-factor setup failed:', error.message);
+        return res.status(500).json({ error: 'Failed to start two-factor setup' });
+    }
+});
+
+router.post('/2fa/enable', passwordLimiter, async (req, res) => {
+    try {
+        const result = await twoFactor.enable(req.actor.id, req.body?.code);
+        if (!result) return res.status(400).json({ error: 'That code is not valid' });
+
+        setSessionCookie(req, res, result.token);
+        closeUserSockets(req.actor.id);
+        if (req.actor.role === 'owner') await recordChange(req.user.id, 'Two-factor sign-in turned on');
+        return res.json(result);
+    } catch (error) {
+        console.error('Two-factor enable failed:', error.message);
+        return res.status(500).json({ error: 'Failed to turn on two-factor sign-in' });
+    }
+});
+
+router.post('/2fa/disable', passwordLimiter, async (req, res) => {
+    const { password, code } = req.body || {};
+
+    if (typeof password !== 'string' || !password || typeof code !== 'string' || !code) {
+        return res.status(400).json({ error: 'Enter your password and a code' });
+    }
+
+    try {
+        if (!(await accountService.checkPassword(req.actor.id, password)) ||
+            !(await twoFactor.useCode(req.actor.id, code))) {
+            return res.status(400).json({ error: 'Password or code is incorrect' });
+        }
+
+        await twoFactor.disable(req.actor.id);
+        if (req.actor.role === 'owner') await recordChange(req.user.id, 'Two-factor sign-in turned off');
+        return res.json({ enabled: false });
+    } catch (error) {
+        console.error('Two-factor disable failed:', error.message);
+        return res.status(500).json({ error: 'Failed to turn off two-factor sign-in' });
     }
 });
 

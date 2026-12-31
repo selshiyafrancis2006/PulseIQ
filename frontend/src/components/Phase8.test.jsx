@@ -1,3 +1,4 @@
+import { startSession } from '../utils/session';
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -36,12 +37,12 @@ test('a dialog traps focus, closes on Escape and restores focus', () => {
 })
 
 test('onboarding shows steps to an owner and none to a viewer', () => {
-  localStorage.setItem('token', token('owner'))
+  startSession({ token: token('owner') })
   const owner = render(<MemoryRouter><GettingStarted /></MemoryRouter>)
   expect(screen.getAllByRole('link')).toHaveLength(4)
   owner.unmount()
 
-  localStorage.setItem('token', token('viewer'))
+  startSession({ token: token('viewer') })
   render(<MemoryRouter><GettingStarted /></MemoryRouter>)
   expect(screen.queryByRole('link')).toBeNull()
 })

@@ -59,12 +59,12 @@ export default function NotificationChannels() {
   const [testResults, setTestResults] = useState({});
   const resultTimeouts = useRef({});
 
-useEffect(() => {
-  const timeouts = resultTimeouts.current;
-  return () => {
-    Object.values(timeouts).forEach(clearTimeout);
-  };
-}, []);
+  useEffect(() => {
+    const timeouts = resultTimeouts.current;
+    return () => {
+      Object.values(timeouts).forEach(clearTimeout);
+    };
+  }, []);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState("");
@@ -121,41 +121,41 @@ useEffect(() => {
   };
 
 
-const handleTest = async (id) => {
-  if (resultTimeouts.current[id]) {
-    clearTimeout(resultTimeouts.current[id]);
-    delete resultTimeouts.current[id];
-  }
-
-  setTestingId(id);
-  setTestResults((prev) => {
-    const next = { ...prev };
-    delete next[id];
-    return next;
-  });
-
-  try {
-    const result = await testChannel(id);
-
-    setTestResults((prev) => ({ ...prev, [id]: result }));
-
-    // Clear successful messages after 5 seconds.
-    // Keep errors visible so they can be read.
-    if (result?.ok) {
-      resultTimeouts.current[id] = setTimeout(() => {
-        setTestResults((prev) => {
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
-
-        delete resultTimeouts.current[id];
-      }, 5000);
+  const handleTest = async (id) => {
+    if (resultTimeouts.current[id]) {
+      clearTimeout(resultTimeouts.current[id]);
+      delete resultTimeouts.current[id];
     }
-  } finally {
-    setTestingId(null);
-  }
-};
+
+    setTestingId(id);
+    setTestResults((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+
+    try {
+      const result = await testChannel(id);
+
+      setTestResults((prev) => ({ ...prev, [id]: result }));
+
+      // Clear successful messages after 5 seconds.
+      // Keep errors visible so they can be read.
+      if (result?.ok) {
+        resultTimeouts.current[id] = setTimeout(() => {
+          setTestResults((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+
+          delete resultTimeouts.current[id];
+        }, 5000);
+      }
+    } finally {
+      setTestingId(null);
+    }
+  };
 
   const handleToggle = async (channel) => {
     setBusyId(channel.id);

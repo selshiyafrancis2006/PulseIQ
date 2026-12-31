@@ -1,3 +1,4 @@
+import { isSignedIn } from '../utils/session';
 import { useCallback, useEffect, useRef, useState } from 'react'
 import useLiveSocket from '../hooks/useLiveSocket'
 import usePageVisible from '../hooks/usePageVisible'
@@ -60,12 +61,12 @@ export default function Metrics() {
 
   const queryHostIds = selectedHostId
     ? [
-        selectedHostId,
-        ...selectedComparisonHostIds.filter(id =>
-          String(id) !== String(selectedHostId) &&
+      selectedHostId,
+      ...selectedComparisonHostIds.filter(id =>
+        String(id) !== String(selectedHostId) &&
           hosts.some(host => String(host.id) === String(id))
-        )
-      ]
+      )
+    ]
     : []
 
   const hostIdsKey = queryHostIds.map(String).join(',')
@@ -144,9 +145,9 @@ export default function Metrics() {
 
 
   const pageVisible = usePageVisible()
-  const liveToken = shouldUseLiveUpdates ? localStorage.getItem('token') : null
-  const liveUrl = liveToken
-    ? `${WS_URL}?token=${encodeURIComponent(liveToken)}&host_id=${encodeURIComponent(selectedHostId)}`
+  const liveSession = shouldUseLiveUpdates && isSignedIn()
+  const liveUrl = liveSession
+    ? `${WS_URL}?host_id=${encodeURIComponent(selectedHostId)}`
     : null
 
   const handleSocketMessage = useCallback((event) => {
@@ -477,16 +478,16 @@ export default function Metrics() {
             {metricMode === 'system' ? 'Explore historical system metrics.' : 'Explore discovered custom metrics.'}
           </p>
           {shouldUseLiveUpdates && LIVE_STATUS_LABELS[liveStatus] && (
-  <p
-    data-testid="live-status"
-    data-status={liveStatus}
-    className={`mt-1 text-xs ${
-      liveStatus === 'live' ? 'text-emerald-400' : 'text-amber-400'
-    }`}
-  >
-    {LIVE_STATUS_LABELS[liveStatus]}
-  </p>
-)}
+            <p
+              data-testid="live-status"
+              data-status={liveStatus}
+              className={`mt-1 text-xs ${
+                liveStatus === 'live' ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {LIVE_STATUS_LABELS[liveStatus]}
+            </p>
+          )}
 
         </div>
 
@@ -518,19 +519,19 @@ export default function Metrics() {
           />
 
           {metricMode === 'system' && (
-          <HostComparisonSelector
-            hosts={hosts}
-            primaryHostId={selectedHostId}
-            selectedHostIds={selectedComparisonHostIds}
-            onChange={setSelectedComparisonHostIds}
-          />
+            <HostComparisonSelector
+              hosts={hosts}
+              primaryHostId={selectedHostId}
+              selectedHostIds={selectedComparisonHostIds}
+              onChange={setSelectedComparisonHostIds}
+            />
           )}
 
           {metricMode === 'system' && (
-          <button
-            onClick={exportCSV}
-            disabled={!metrics.length}
-            className="
+            <button
+              onClick={exportCSV}
+              disabled={!metrics.length}
+              className="
               w-full sm:w-auto bg-emerald-600
               hover:bg-emerald-700
               disabled:opacity-50
@@ -540,9 +541,9 @@ export default function Metrics() {
               rounded-lg
               font-medium
             "
-          >
+            >
             Export CSV
-          </button>
+            </button>
           )}
 
         </div>
@@ -556,28 +557,28 @@ export default function Metrics() {
         />
       ) : (
         <>
-      <MetricSelector
-        selectedMetrics={selectedMetrics}
-        setSelectedMetrics={setSelectedMetrics}
-        timeRange={timeRange}
-        setTimeRange={setTimeRange}
-        step={effectiveStep}
-        setStep={setStep}
-        aggregation={effectiveAggregation}
-        setAggregation={setAggregation}
-        compatibleSteps={compatibleSteps}
-        p95Available={p95Available}
-        customFrom={customFrom}
-        setCustomFrom={setCustomFrom}
-        customTo={customTo}
-        setCustomTo={setCustomTo}
-        customRangeError={customRangeError}
-      />
+          <MetricSelector
+            selectedMetrics={selectedMetrics}
+            setSelectedMetrics={setSelectedMetrics}
+            timeRange={timeRange}
+            setTimeRange={setTimeRange}
+            step={effectiveStep}
+            setStep={setStep}
+            aggregation={effectiveAggregation}
+            setAggregation={setAggregation}
+            compatibleSteps={compatibleSteps}
+            p95Available={p95Available}
+            customFrom={customFrom}
+            setCustomFrom={setCustomFrom}
+            customTo={customTo}
+            setCustomTo={setCustomTo}
+            customRangeError={customRangeError}
+          />
 
-      {error && (
-        <div
-          role="alert"
-          className="
+          {error && (
+            <div
+              role="alert"
+              className="
             mb-6
             px-4
             py-3
@@ -588,51 +589,51 @@ export default function Metrics() {
             text-red-300
             text-sm
           "
-        >
-          {error}
-        </div>
-      )}
+            >
+              {error}
+            </div>
+          )}
 
-      {isLoading ? (
-        <MetricsSkeleton />
-      ) : isEmpty ? (
-        <MetricsEmptyState
-          hostName={hosts.find(host => String(host.id) === String(selectedHostId))?.name}
-        />
-      ) : (
-        <>
-          {selectedMetrics.map(metricName => (
-            <StatsCards
-              key={metricName}
-              metrics={primaryMetrics}
-              selectedMetric={metricName}
-              title={
-                selectedMetrics.length > 1
-                  ? (METRICS[metricName]?.name ?? metricName)
-                  : undefined
-              }
+          {isLoading ? (
+            <MetricsSkeleton />
+          ) : isEmpty ? (
+            <MetricsEmptyState
+              hostName={hosts.find(host => String(host.id) === String(selectedHostId))?.name}
             />
-          ))}
+          ) : (
+            <>
+              {selectedMetrics.map(metricName => (
+                <StatsCards
+                  key={metricName}
+                  metrics={primaryMetrics}
+                  selectedMetric={metricName}
+                  title={
+                    selectedMetrics.length > 1
+                      ? (METRICS[metricName]?.name ?? metricName)
+                      : undefined
+                  }
+                />
+              ))}
 
-          <MetricsChart
-            metrics={metrics}
-            selectedMetrics={selectedMetrics}
-            timeRange={timeRange}
-            primaryHostId={selectedHostId}
-            hosts={hosts}
-            comparisonHostIds={queryHostIds.slice(1)}
-            alerts={chartAlerts}
-            anomalies={chartAnomalies}
-          />
+              <MetricsChart
+                metrics={metrics}
+                selectedMetrics={selectedMetrics}
+                timeRange={timeRange}
+                primaryHostId={selectedHostId}
+                hosts={hosts}
+                comparisonHostIds={queryHostIds.slice(1)}
+                alerts={chartAlerts}
+                anomalies={chartAnomalies}
+              />
 
-          <MetricsTable
-            metrics={metrics}
-            selectedMetrics={selectedMetrics}
-            hosts={hosts}
-            showHost={queryHostIds.length > 1}
-          />
-        </>
-      )}
+              <MetricsTable
+                metrics={metrics}
+                selectedMetrics={selectedMetrics}
+                hosts={hosts}
+                showHost={queryHostIds.length > 1}
+              />
+            </>
+          )}
         </>
       )}
 

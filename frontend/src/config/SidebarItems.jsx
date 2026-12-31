@@ -1,17 +1,17 @@
 ﻿export const sidebarItems = [
-{
-  title: 'OVERVIEW',
-  items: [
-    {
-      label: 'Overview',
-      path: '/dashboard',
-    },
-    {
-      label: 'Dashboards',
-      path: '/dashboards',
-    },
-  ],
-},
+  {
+    title: 'OVERVIEW',
+    items: [
+      {
+        label: 'Overview',
+        path: '/dashboard',
+      },
+      {
+        label: 'Dashboards',
+        path: '/dashboards',
+      },
+    ],
+  },
 
   {
     title: 'MONITORING',
@@ -30,11 +30,11 @@
         label: 'Metrics',
         path: '/metrics',
       },
-            {
+      {
         label: 'APM',
         path: '/apm',
       },
-            {
+      {
         label: 'Anomalies',
         path: '/anomalies',
       },

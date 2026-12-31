@@ -1,3 +1,4 @@
+import { isSignedIn } from '../utils/session';
 import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../services/api";
 import usePageVisible from "./usePageVisible";
@@ -29,11 +30,11 @@ export default function useLogs(params, live) {
   const pollRef = useRef(POLL_MS);
   const nudgeRef = useRef(null);
 
-  const token = localStorage.getItem("token");
+  const signedInNow = isSignedIn();
   const liveStatus = useLiveSocket({
     url:
-      live && token
-        ? `${WS_URL}?channel=logs&token=${encodeURIComponent(token)}`
+      live && signedInNow
+        ? `${WS_URL}?channel=logs`
         : null,
     paused: !visible,
     onMessage: () => nudgeRef.current?.(),
@@ -93,12 +94,12 @@ export default function useLogs(params, live) {
     // New logs: fetch now, or once more after the request in flight.
     nudgeRef.current = polling
       ? () => {
-          if (busy) again = true;
-          else {
-            clearTimeout(timer);
-            tick();
-          }
+        if (busy) again = true;
+        else {
+          clearTimeout(timer);
+          tick();
         }
+      }
       : null;
 
     tick();
@@ -131,11 +132,11 @@ export default function useLogs(params, live) {
       setState((previous) =>
         stillCurrent(previous)
           ? {
-              ...previous,
-              logs: [...previous.logs, ...data.logs],
-              nextCursor: data.nextCursor,
-              error: "",
-            }
+            ...previous,
+            logs: [...previous.logs, ...data.logs],
+            nextCursor: data.nextCursor,
+            error: "",
+          }
           : previous
       );
     } catch (err) {

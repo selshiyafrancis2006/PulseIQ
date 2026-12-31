@@ -1,3 +1,4 @@
+import { startSession, endSession } from '../utils/session';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { apiFetch } from '../utils/apiFetch'
@@ -81,7 +82,7 @@ describe('Metrics page WebSocket live updates', () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-20T04:30:00.000Z').getTime())
 
     vi.stubGlobal('WebSocket', MockWebSocket)
-    localStorage.setItem('token', 'test-jwt-token')
+    startSession({ token: 'test-jwt-token' })
 
     apiFetch.mockResolvedValue({
       ok: true,
@@ -97,7 +98,7 @@ describe('Metrics page WebSocket live updates', () => {
 
     const socket = MockWebSocket.instances[0]
 
-    expect(socket.url).toContain('token=test-jwt-token')
+    expect(socket.url).not.toContain('token=')
     expect(socket.url).toContain('host_id=1')
 
     socket.receive(JSON.stringify({
@@ -120,7 +121,7 @@ describe('Metrics page WebSocket live updates', () => {
     unmount()
 
     expect(socket.close).toHaveBeenCalledOnce()
-    localStorage.removeItem('token')
+    endSession()
   })
 
   test('discards an API response started before a newer WebSocket sample', async () => {
@@ -129,7 +130,7 @@ describe('Metrics page WebSocket live updates', () => {
     )
 
     vi.stubGlobal('WebSocket', MockWebSocket)
-    localStorage.setItem('token', 'test-jwt-token')
+    startSession({ token: 'test-jwt-token' })
 
     let resolveRequest
 
@@ -184,11 +185,11 @@ describe('Metrics page WebSocket live updates', () => {
     expect(screen.queryByText('No data for this range')).not.toBeInTheDocument()
 
     unmount()
-    localStorage.removeItem('token')
+    endSession()
   })
   test('ignores samples from other hosts and malformed messages', async () => {
     vi.stubGlobal('WebSocket', MockWebSocket)
-    localStorage.setItem('token', 'test-jwt-token')
+    startSession({ token: 'test-jwt-token' })
 
     apiFetch.mockResolvedValue({
       ok: true,
@@ -212,13 +213,13 @@ describe('Metrics page WebSocket live updates', () => {
     expect(apiFetch).toHaveBeenCalledTimes(1)
 
     unmount()
-    localStorage.removeItem('token')
+    endSession()
   })
 })
 describe('Metrics page live connection status', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocket', MockWebSocket)
-    localStorage.setItem('token', 'test-jwt-token')
+    startSession({ token: 'test-jwt-token' })
 
     apiFetch.mockResolvedValue({
       ok: true,
@@ -227,7 +228,7 @@ describe('Metrics page live connection status', () => {
   })
 
   afterEach(() => {
-    localStorage.removeItem('token')
+    endSession()
   })
 
   test('shows connecting and live states', async () => {

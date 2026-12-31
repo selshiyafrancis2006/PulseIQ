@@ -63,7 +63,7 @@ export default function LogDetails({ log }) {
       <div className="border-b border-zinc-800 p-5">
         <h2 className="text-base font-semibold text-white">
   Log Details
-</h2>
+        </h2>
       </div>
 
       {/* Message */}

@@ -111,7 +111,7 @@ describe('calculateSlo', () => {
         expect(result.remaining_budget_minutes).toBeNull();
     });
 
-        test('counts downtime from the window start when an outage spans the boundary', () => {
+    test('counts downtime from the window start when an outage spans the boundary', () => {
         const result = calculateSlo(
             [
                 {

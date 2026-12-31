@@ -9,7 +9,8 @@ const jwt = require('jsonwebtoken');
 const JWT_SECRET = require('./config/jwt');
 const corsConfig = require('./config/cors');
 const corsOptions = corsConfig;
-const { isOriginAllowed, isSameHost } = corsConfig;
+const { isOriginAllowed, isSameHost, isTrustedOrigin } = corsConfig;
+const { readSessionCookie } = require('./utils/sessionCookie');
 
 const {
     setWSS
@@ -71,7 +72,10 @@ setWSS(wss);
 // Middleware
 app.use(requestId);
 app.use(helmet());
-app.use(cors(corsOptions));
+app.use(cors((req, callback) => callback(null, {
+    ...corsOptions,
+    credentials: isTrustedOrigin(req.headers.origin, req.headers.host)
+})));
 app.use(express.json({ limit: '1mb' }));
 // Body parsing can lose the async context that holds the request ID.
 app.use((req, res, next) => requestContext.run({ requestId: req.id }, next));
@@ -146,7 +150,9 @@ wss.on('connection', async (ws, req) => {
         ws.close(4400, 'Invalid request');
         return;
     }
-    const token = searchParams.get('token');
+    // The web app's cookie arrives with the upgrade request; API clients may
+    // still pass ?token=.
+    const token = searchParams.get('token') || readSessionCookie(req);
     const hostId = searchParams.get('host_id');
 
     if (!token) {
@@ -240,7 +246,7 @@ if (process.env.NODE_ENV !== 'test') {
             await import('./jobs/apm.job.js');
             console.log('APM alert job registered');
 
-await import('./jobs/tracing.job.js');
+            await import('./jobs/tracing.job.js');
             console.log('Tracing retention job registered');
 
             await import('./jobs/alertNotification.job.js');

@@ -153,22 +153,22 @@ describe('monitorCertificateAlert.service', () => {
     });
 });
 
-    test('resets the alert level when the certificate expiry date changes', async () => {
-        db.query
-            .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] });
-        await processCertificateAlert(
-            { id: 1, user_id: 2, name: 'Renewed site', url: 'https://example.com' },
-            {
-                certificateExpiresAt: '2027-02-15T12:00:00.000Z',
-                certificateDaysRemaining: 7
-            }
-        );
-
-        expect(db.query.mock.calls[0][0]).toContain(
-            'IS DISTINCT FROM EXCLUDED.certificate_expires_at'
-        );
-        expect(enqueue).toHaveBeenCalledWith(...queued({
+test('resets the alert level when the certificate expiry date changes', async () => {
+    db.query
+        .mockResolvedValueOnce({ rows: [{ last_alert_level: 0 }] });
+    await processCertificateAlert(
+        { id: 1, user_id: 2, name: 'Renewed site', url: 'https://example.com' },
+        {
             certificateExpiresAt: '2027-02-15T12:00:00.000Z',
-            message: 'SSL certificate expires within 7 days'
-        }));
-    });
+            certificateDaysRemaining: 7
+        }
+    );
+
+    expect(db.query.mock.calls[0][0]).toContain(
+        'IS DISTINCT FROM EXCLUDED.certificate_expires_at'
+    );
+    expect(enqueue).toHaveBeenCalledWith(...queued({
+        certificateExpiresAt: '2027-02-15T12:00:00.000Z',
+        message: 'SSL certificate expires within 7 days'
+    }));
+});

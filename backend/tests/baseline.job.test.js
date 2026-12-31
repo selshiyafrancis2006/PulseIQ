@@ -73,10 +73,10 @@ describe('baseline job', () => {
         expect(recomputeBaselines).toHaveBeenCalledTimes(1);
         expect(recomputeApmBaselines).toHaveBeenCalledTimes(1);
         expect(
-    logSpy.mock.calls.some(([message]) =>
-        message.includes('(startup)')
-    )
-).toBe(true);
+            logSpy.mock.calls.some(([message]) =>
+                message.includes('(startup)')
+            )
+        ).toBe(true);
     });
 
     test('starts the APM baselines after the host baselines have finished', async () => {

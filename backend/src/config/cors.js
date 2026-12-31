@@ -32,6 +32,15 @@ function isSameHost(origin, host) {
         return false;
     }
 }
+// Origins whose requests may carry the session cookie. Development without
+// CORS_ORIGINS trusts pages served from this computer only.
+function isTrustedOrigin(origin, host) {
+    if (!origin) return false;
+    if (allowedOrigins.includes(origin) || isSameHost(origin, host)) return true;
+    return !isProduction && allowedOrigins.length === 0 &&
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 const corsOptions = {
     origin(origin, callback) {
         return callback(null, isOriginAllowed(origin));
@@ -42,5 +51,6 @@ const corsOptions = {
 module.exports = {
     ...corsOptions,
     isOriginAllowed,
-    isSameHost
+    isSameHost,
+    isTrustedOrigin
 };

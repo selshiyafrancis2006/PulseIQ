@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 
 const { signToken } = require('./session.service');
+const twoFactor = require('./twoFactor.service');
 const { normalizeEmail } = require('../utils/accountRules');
 
 // Same defaults as the ones originally seeded globally in init.sql,
@@ -75,7 +76,7 @@ const register = async (email, password) => {
     return { token: signToken(user), email: user.email };
 };
 
-const login = async (email, password) => {
+const login = async (email, password, code) => {
     const typed = email.trim();
 
     const result = await pool.query(
@@ -105,7 +106,20 @@ const login = async (email, password) => {
         throw error;
     }
 
-    return { token: signToken(user), email: user.email };
+    if (user.totp_enabled_at) {
+        if (!code) throw new Error('TWO_FACTOR_REQUIRED');
+
+        if (!(await twoFactor.useCode(user.id, code))) {
+            const error = new Error('INVALID_CODE');
+            error.userId = user.id;
+            throw error;
+        }
+    }
+
+    return {
+        token: signToken({ ...user, role: user.account_owner_id ? user.role : undefined }),
+        email: user.email
+    };
 };
 
 module.exports = {

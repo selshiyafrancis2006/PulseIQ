@@ -17,61 +17,19 @@ import AlertFilters from "../components/alerts/AlertFilters";
 import AlertPagination from "../components/alerts/AlertPagination";
 import AlertDetailDrawer from "../components/alerts/AlertDetailDrawer";
 import AlertSkeleton from "../components/alerts/AlertSkeleton";
-import HISTORY_FILTERS from "../config/historyFilters";
 import { formatTime } from "../utils/dateTime";
 import WriteOnly from '../components/WriteOnly'
-
-const NO_FILTERS = { severity: "", host: "", metric: "", status: "", range: "all", from: "", to: "", sort: "newest", kind: "", rule: "", acknowledgement: "", search: "" };
-const FILTER_KEYS = Object.keys(NO_FILTERS);
-
-function parseAlertHistoryFilters(params) {
-  const severity = params.get("severity") || "";
-  const status = params.get("status") || "";
-  const range = params.get("range") || "all";
-  const sort = params.get("sort") || "newest";
-  const kind = params.get("kind") || "";
-  const rule = params.get("rule") || "";
-  const acknowledgement = params.get("acknowledgement") || "";
-  const search = (params.get("search") || "").trim().slice(0, 100);
-
-  return {
-    severity: HISTORY_FILTERS.severity.includes(severity) ? severity : "",
-    host: params.get("host") || "",
-    metric: params.get("metric") || "",
-    status: HISTORY_FILTERS.status.includes(status) ? status : "",
-    range: HISTORY_FILTERS.range.includes(range) ? range : "all",
-    from: range === "custom" ? (params.get("from") || "") : "",
-    to: range === "custom" ? (params.get("to") || "") : "",
-    sort: HISTORY_FILTERS.sort.includes(sort) ? sort : "newest",
-    kind: HISTORY_FILTERS.kind.includes(kind) ? kind : "",
-    rule: /^(alert|process):[1-9]\d*$/.test(rule) ? rule : "",
-    acknowledgement: HISTORY_FILTERS.acknowledgement.includes(acknowledgement) ? acknowledgement : "",
-    search,
-  };
-}
-const POLL_MS = 10000;
-// Matches HISTORY_PAGE_SIZE in the history service.
-const HISTORY_PAGE_SIZE = 20;
-// A full reload at least this often covers what the version check cannot see,
-// such as alerts removed by retention or a renamed host.
-const FULL_REFRESH_MS = 60000;
-const EMPTY_COUNTS = { total: 0, active: 0, resolved: 0, warning: 0, critical: 0, info: 0 };
-
-const newestTimestamp = (alerts) =>
-  alerts.reduce((newest, alert) => Math.max(newest, Date.parse(alert.timestamp) || 0), 0);
-
-// A new host or metric can raise its first alert while the page is open. When
-// the list shows one the filter menus do not know yet, they are refreshed.
-function hasUnknownOption(available, alerts) {
-  const hostIds = new Set(available.hosts.map((host) => host.id));
-  const metrics = new Set(available.metrics);
-
-  return alerts.some(
-    (alert) =>
-      (alert.host_id != null && !hostIds.has(alert.host_id)) ||
-      (alert.metric_name && !metrics.has(alert.metric_name))
-  );
-}
+import {
+  NO_FILTERS,
+  FILTER_KEYS,
+  parseAlertHistoryFilters,
+  POLL_MS,
+  HISTORY_PAGE_SIZE,
+  FULL_REFRESH_MS,
+  EMPTY_COUNTS,
+  newestTimestamp,
+  hasUnknownOption,
+} from '../utils/alertHistoryQuery';
 
 export default function AlertHistory() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -124,7 +82,7 @@ export default function AlertHistory() {
     shown.current.alerts = alerts;
   }, [alerts]);
 
-    // ?alert=<id> keeps the open alert in the URL, so it can be linked to.
+  // ?alert=<id> keeps the open alert in the URL, so it can be linked to.
   const [detailError, setDetailError] = useState("");
   const detailId = useMemo(() => {
     const raw = searchParams.get("alert") || "";
@@ -239,20 +197,20 @@ export default function AlertHistory() {
   // `force` shows new alerts at once instead of announcing them.
   const load = useCallback(async ({ force = false } = {}) => {
 
-      if (filters.range === 'custom' && (!filters.from || !filters.to)) {
-        // Drop any request still in flight for the previous view.
-        requestId.current += 1;
-        shown.current = { view: null, alerts: [], newest: 0 };
-        setLoading(false);
-        setLastUpdated(null);
-        setAlerts([]);
-        setSelectedAlertIds([]);
-        setTotal(0);
-        setCounts(EMPTY_COUNTS);
-        setNextCursor(null);
-        setError('Choose both a start and end date for the custom range.');
-        return;
-      }
+    if (filters.range === 'custom' && (!filters.from || !filters.to)) {
+      // Drop any request still in flight for the previous view.
+      requestId.current += 1;
+      shown.current = { view: null, alerts: [], newest: 0 };
+      setLoading(false);
+      setLastUpdated(null);
+      setAlerts([]);
+      setSelectedAlertIds([]);
+      setTotal(0);
+      setCounts(EMPTY_COUNTS);
+      setNextCursor(null);
+      setError('Choose both a start and end date for the custom range.');
+      return;
+    }
     const id = ++requestId.current;
 
     try {
@@ -275,8 +233,8 @@ export default function AlertHistory() {
       const arrived =
         !force && !cursor && current.view === viewKey && onScreen.size > 0
           ? data.alerts.filter(
-              (alert) => !onScreen.has(alert.id) && Date.parse(alert.timestamp) > current.newest
-            )
+            (alert) => !onScreen.has(alert.id) && Date.parse(alert.timestamp) > current.newest
+          )
           : [];
       let next = data.alerts;
 
@@ -369,7 +327,7 @@ export default function AlertHistory() {
     };
   }, [load, visible]);
 
-    // The open alert is in the URL but is not part of the view: opening or
+  // The open alert is in the URL but is not part of the view: opening or
   // closing the drawer must not send the list back to page one.
   const searchParamsKey = useMemo(() => {
     const params = new URLSearchParams(searchParams);
@@ -490,24 +448,24 @@ export default function AlertHistory() {
         current.map((alert) =>
           alert.id === alertId
             ? {
-                ...alert,
-                acknowledged_at: data.acknowledged_at,
-                acknowledged_by: data.acknowledged_by,
-                acknowledged_by_email: data.acknowledged_by_email,
-                ack_note: data.ack_note,
-              }
+              ...alert,
+              acknowledged_at: data.acknowledged_at,
+              acknowledged_by: data.acknowledged_by,
+              acknowledged_by_email: data.acknowledged_by_email,
+              ack_note: data.ack_note,
+            }
             : alert
         )
       );
       setDetailAlert((current) =>
         current?.id === alertId
           ? {
-              ...current,
-              acknowledged_at: data.acknowledged_at,
-              acknowledged_by: data.acknowledged_by,
-              acknowledged_by_email: data.acknowledged_by_email,
-              ack_note: data.ack_note,
-            }
+            ...current,
+            acknowledged_at: data.acknowledged_at,
+            acknowledged_by: data.acknowledged_by,
+            acknowledged_by_email: data.acknowledged_by_email,
+            ack_note: data.ack_note,
+          }
           : current
       );
     } catch (err) {

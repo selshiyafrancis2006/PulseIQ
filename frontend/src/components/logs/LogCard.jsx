@@ -56,10 +56,10 @@ export default function LogCard({
         border-b border-zinc-800
         transition
         ${
-          selected
-          ? "bg-emerald-500/10"
-          : "hover:bg-zinc-900"
-        }
+    selected
+      ? "bg-emerald-500/10"
+      : "hover:bg-zinc-900"
+    }
       `}
     >
 

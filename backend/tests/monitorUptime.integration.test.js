@@ -170,14 +170,14 @@ test('uptime reports incomplete coverage when monitoring has a long gap', async 
     const monitor = await createMonitor(user.token, 'uptime-monitoring-gap');
 
     await pool.query(
-    `UPDATE monitors
+        `UPDATE monitors
      SET created_at = NOW() - INTERVAL '24 hours'
      WHERE id = $1`,
-    [monitor.id]
-);
+        [monitor.id]
+    );
 
-await pool.query(
-    `INSERT INTO monitor_events
+    await pool.query(
+        `INSERT INTO monitor_events
         (monitor_id, type, message, created_at)
      SELECT
         id,
@@ -186,8 +186,8 @@ await pool.query(
         created_at
      FROM monitors
      WHERE id = $1`,
-    [monitor.id]
-);
+        [monitor.id]
+    );
 
     const now = Date.now();
 
@@ -608,13 +608,13 @@ test('coverage accounts for maintenance at the start of the selected range', asy
     );
 
     await pool.query(
-    `INSERT INTO monitor_events
+        `INSERT INTO monitor_events
         (monitor_id, type, message, created_at)
      SELECT id, 'UP', 'Monitor available at monitoring start', created_at
      FROM monitors
      WHERE id = $1`,
-    [monitor.id]
-);
+        [monitor.id]
+    );
 
     // The first check is 20 hours ago, leaving a 4-hour initial gap
     // in the selected 24-hour range.
@@ -667,7 +667,7 @@ test('SLO coverage accounts for maintenance-covered gaps', async () => {
     );
 
     await pool.query(
-    `INSERT INTO monitor_events
+        `INSERT INTO monitor_events
         (monitor_id, type, message, created_at)
      SELECT
         id,
@@ -676,8 +676,8 @@ test('SLO coverage accounts for maintenance-covered gaps', async () => {
         created_at
      FROM monitors
      WHERE id = $1`,
-    [monitor.id]
-);
+        [monitor.id]
+    );
 
     // Regular hourly checks before the gap.
     for (let hoursAgo = 47; hoursAgo >= 12; hoursAgo--) {
@@ -716,6 +716,6 @@ test('SLO coverage accounts for maintenance-covered gaps', async () => {
         .query({ range: '30d' })
         .set(authHeader(user.token));
 
-expect(response.status).toBe(200);
-expect(response.body.slo.status).not.toBe('insufficient_data');
+    expect(response.status).toBe(200);
+    expect(response.body.slo.status).not.toBe('insufficient_data');
 });

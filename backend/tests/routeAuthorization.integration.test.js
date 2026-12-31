@@ -35,7 +35,11 @@ const ROUTES = [
 ];
 
 // Writes a viewer is meant to have.
-const VIEWER_MAY = ['post /api/account/password', 'delete /api/account', 'post /api/alert-rules/preview'];
+const VIEWER_MAY = [
+    'post /api/account/password', 'delete /api/account', 'post /api/alert-rules/preview',
+    // Two-factor sign-in protects the viewer's own login.
+    'post /api/account/2fa/setup', 'post /api/account/2fa/enable', 'post /api/account/2fa/disable'
+];
 const WRITES = ROUTES.filter((r) => r.method !== 'get' && !VIEWER_MAY.includes(`${r.method} ${r.path}`));
 
 const EMAILS = ['authz-owner@example.com', 'authz-viewer@example.com'];

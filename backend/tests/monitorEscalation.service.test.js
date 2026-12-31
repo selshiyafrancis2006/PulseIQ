@@ -84,12 +84,12 @@ describe('processEscalation', () => {
                 userId: 7,
                 groupKey: 'monitor:12:escalation',
                 event: expect.objectContaining({
-                type: 'ESCALATION',
-                escalationStage: 1,
-                downForSeconds: 900,
-                statusCode: 503,
-                errorMessage: 'Service unavailable',
-                bypassMonitorRouting: true
+                    type: 'ESCALATION',
+                    escalationStage: 1,
+                    downForSeconds: 900,
+                    statusCode: 503,
+                    errorMessage: 'Service unavailable',
+                    bypassMonitorRouting: true
                 }),
                 channelIds: [3, 8]
             })
@@ -115,9 +115,9 @@ describe('processEscalation', () => {
                 userId: 7,
                 groupKey: 'monitor:12:escalation',
                 event: expect.objectContaining({
-                type: 'ESCALATION',
-                escalationStage: 1,
-                bypassMonitorRouting: true
+                    type: 'ESCALATION',
+                    escalationStage: 1,
+                    bypassMonitorRouting: true
                 }),
                 channelIds: null
             })

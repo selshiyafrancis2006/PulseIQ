@@ -56,5 +56,7 @@ test("stores the new token after a password change", async () => {
   }
   fireEvent.click(screen.getByRole("button", { name: "Update password" }));
 
-  await waitFor(() => expect(localStorage.getItem("token")).toBe("new-token"));
+  await waitFor(() => expect(localStorage.getItem("pulseiq_session")).not.toBeNull());
+  // The token itself stays in the httpOnly cookie.
+  expect(localStorage.getItem("token")).toBeNull();
 });

@@ -56,8 +56,8 @@ export function sortProcesses(list, key, direction) {
     const diff =
       sortKey === 'name'
         ? String(a.name ?? '').localeCompare(String(b.name ?? ''), undefined, {
-            sensitivity: 'base',
-          })
+          sensitivity: 'base',
+        })
         : (Number(a[sortKey]) || 0) - (Number(b[sortKey]) || 0)
 
     if (diff !== 0) return diff * factor

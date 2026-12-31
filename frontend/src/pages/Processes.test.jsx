@@ -1,3 +1,4 @@
+import { startSession } from '../utils/session';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -539,7 +540,7 @@ describe('Processes page', () => {
   })
 
   test('fetches again when the live socket announces a new snapshot', async () => {
-    localStorage.setItem('token', 't')
+    startSession({ token: 't' })
     let onMessage
     useLiveSocket.mockImplementation((options) => {
       onMessage = options.onMessage

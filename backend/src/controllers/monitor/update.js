@@ -15,14 +15,14 @@ const updateMonitor = async (req, res) => {
 
     try {
         const body = req.body || {};
-const allowed = [
-    'name', 'url', 'tcp_host', 'tcp_port',
-    'dns_hostname', 'dns_record_type', 'dns_expected_values', 'tags',
-    'interval_seconds', 'renotify_minutes', 'failure_threshold',
-    'method', 'headers', 'body', 'timeout_ms',
-    'expected_status_codes', 'expected_keyword', 'max_response_time_ms',
-    'heartbeat_grace_seconds', 'slo_target_percent', 'slo_window_days'
-];
+        const allowed = [
+            'name', 'url', 'tcp_host', 'tcp_port',
+            'dns_hostname', 'dns_record_type', 'dns_expected_values', 'tags',
+            'interval_seconds', 'renotify_minutes', 'failure_threshold',
+            'method', 'headers', 'body', 'timeout_ms',
+            'expected_status_codes', 'expected_keyword', 'max_response_time_ms',
+            'heartbeat_grace_seconds', 'slo_target_percent', 'slo_window_days'
+        ];
         const keys = Object.keys(body);
 
         if (!keys.length || keys.some(key => !allowed.includes(key))) {
@@ -98,21 +98,21 @@ const allowed = [
             Object.hasOwn(body, 'dns_expected_values');
 
         const hasHttpOnlySettings = [
-    'method', 'headers', 'body',
-    'expected_status_codes', 'expected_keyword', 'max_response_time_ms'
-].some(key => Object.hasOwn(body, key));
+            'method', 'headers', 'body',
+            'expected_status_codes', 'expected_keyword', 'max_response_time_ms'
+        ].some(key => Object.hasOwn(body, key));
 
-if (type !== 'HTTP' && hasHttpOnlySettings) {
-    return res.status(400).json({
-        message: HTTP_SETTINGS_ERROR
-    });
-}
+        if (type !== 'HTTP' && hasHttpOnlySettings) {
+            return res.status(400).json({
+                message: HTTP_SETTINGS_ERROR
+            });
+        }
 
-if (!['HTTP', 'TCP'].includes(type) && Object.hasOwn(body, 'timeout_ms')) {
-    return res.status(400).json({
-        message: HTTP_SETTINGS_ERROR
-    });
-}
+        if (!['HTTP', 'TCP'].includes(type) && Object.hasOwn(body, 'timeout_ms')) {
+            return res.status(400).json({
+                message: HTTP_SETTINGS_ERROR
+            });
+        }
 
         if (type === 'HTTP' && (hasTcpFields || hasDnsFields)) {
             return res.status(400).json({
@@ -147,60 +147,60 @@ if (!['HTTP', 'TCP'].includes(type) && Object.hasOwn(body, 'timeout_ms')) {
             ? body.failure_threshold : monitor.failure_threshold;
 
         const method = Object.hasOwn(body, 'method')
-    ? body.method : (monitor.method || 'GET');
-let headers = Object.hasOwn(body, 'headers')
-    ? body.headers : (monitor.headers || {});
-const requestBody = Object.hasOwn(body, 'body')
-    ? body.body : (monitor.body ?? null);
-const timeoutMs = Object.hasOwn(body, 'timeout_ms')
-    ? body.timeout_ms : (monitor.timeout_ms ?? 10000);
+            ? body.method : (monitor.method || 'GET');
+        let headers = Object.hasOwn(body, 'headers')
+            ? body.headers : (monitor.headers || {});
+        const requestBody = Object.hasOwn(body, 'body')
+            ? body.body : (monitor.body ?? null);
+        const timeoutMs = Object.hasOwn(body, 'timeout_ms')
+            ? body.timeout_ms : (monitor.timeout_ms ?? 10000);
 
-if (type === 'TCP' && !validateTcpTimeout(timeoutMs)) {
-    return res.status(400).json({
-        message: 'timeout_ms must be an integer between 1000 and 30000 for TCP monitors'
-    });
-}
-const expectedStatusCodes = Object.hasOwn(body, 'expected_status_codes')
-    ? body.expected_status_codes : (monitor.expected_status_codes ?? null);
-const expectedKeyword = Object.hasOwn(body, 'expected_keyword')
-    ? body.expected_keyword : (monitor.expected_keyword ?? null);
-const maxResponseTimeMs = Object.hasOwn(body, 'max_response_time_ms')
-    ? body.max_response_time_ms : (monitor.max_response_time_ms ?? null);
+        if (type === 'TCP' && !validateTcpTimeout(timeoutMs)) {
+            return res.status(400).json({
+                message: 'timeout_ms must be an integer between 1000 and 30000 for TCP monitors'
+            });
+        }
+        const expectedStatusCodes = Object.hasOwn(body, 'expected_status_codes')
+            ? body.expected_status_codes : (monitor.expected_status_codes ?? null);
+        const expectedKeyword = Object.hasOwn(body, 'expected_keyword')
+            ? body.expected_keyword : (monitor.expected_keyword ?? null);
+        const maxResponseTimeMs = Object.hasOwn(body, 'max_response_time_ms')
+            ? body.max_response_time_ms : (monitor.max_response_time_ms ?? null);
 
-if (type === 'HTTP') {
-    if (!validateHttpMethod(method)) {
-        return res.status(400).json({
-            message: 'method must be a supported HTTP method'
-        });
-    }
+        if (type === 'HTTP') {
+            if (!validateHttpMethod(method)) {
+                return res.status(400).json({
+                    message: 'method must be a supported HTTP method'
+                });
+            }
 
-    if (!validateHttpHeaders(headers)) {
-        return res.status(400).json({
-            message: 'headers must be an object with valid string header names and values'
-        });
-    }
+            if (!validateHttpHeaders(headers)) {
+                return res.status(400).json({
+                    message: 'headers must be an object with valid string header names and values'
+                });
+            }
 
-    if (!validateHttpBody(requestBody)) {
-        return res.status(400).json({
-            message: 'body must be a string or null and cannot exceed 1 MB'
-        });
-    }
+            if (!validateHttpBody(requestBody)) {
+                return res.status(400).json({
+                    message: 'body must be a string or null and cannot exceed 1 MB'
+                });
+            }
 
-    if (!validateTimeout(timeoutMs)) {
-        return res.status(400).json({
-            message: 'timeout_ms must be an integer between 1 and 30000'
-        });
-    }
-    if (!validateExpectedStatusCodes(expectedStatusCodes)) {
-        return res.status(400).json({ message: EXPECTED_STATUS_CODES_ERROR });
-    }
-    if (!validateExpectedKeyword(expectedKeyword)) {
-        return res.status(400).json({ message: EXPECTED_KEYWORD_ERROR });
-    }
-    if (!validateMaxResponseTime(maxResponseTimeMs)) {
-        return res.status(400).json({ message: MAX_RESPONSE_TIME_ERROR });
-    }
-}
+            if (!validateTimeout(timeoutMs)) {
+                return res.status(400).json({
+                    message: 'timeout_ms must be an integer between 1 and 30000'
+                });
+            }
+            if (!validateExpectedStatusCodes(expectedStatusCodes)) {
+                return res.status(400).json({ message: EXPECTED_STATUS_CODES_ERROR });
+            }
+            if (!validateExpectedKeyword(expectedKeyword)) {
+                return res.status(400).json({ message: EXPECTED_KEYWORD_ERROR });
+            }
+            if (!validateMaxResponseTime(maxResponseTimeMs)) {
+                return res.status(400).json({ message: MAX_RESPONSE_TIME_ERROR });
+            }
+        }
 
         const nameError = validateName(name);
         if (nameError) {
@@ -217,7 +217,7 @@ if (type === 'HTTP') {
             return res.status(400).json({ message: RENOTIFY_ERROR });
         }
 
-                if (!validateFailureThreshold(failureThreshold)) {
+        if (!validateFailureThreshold(failureThreshold)) {
             return res.status(400).json({ message: FAILURE_THRESHOLD_ERROR });
         }
 

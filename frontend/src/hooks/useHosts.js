@@ -106,14 +106,14 @@ export default function useHosts() {
   };
 
   
-const deleteHost = async (id) => {
-  await api.delete(`/hosts/${id}`);
+  const deleteHost = async (id) => {
+    await api.delete(`/hosts/${id}`);
 
-  setHosts((prev) => prev.filter((host) => host.id !== id));
-  setSelectedHostId((current) => (current === id ? null : current));
+    setHosts((prev) => prev.filter((host) => host.id !== id));
+    setSelectedHostId((current) => (current === id ? null : current));
 
-  await fetchHosts(tagFilter);
-};
+    await fetchHosts(tagFilter);
+  };
 
 
   return {

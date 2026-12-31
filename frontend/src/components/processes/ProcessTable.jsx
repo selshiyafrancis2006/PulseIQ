@@ -484,10 +484,10 @@ export default function ProcessTable({
                       indent
                       pidLabel={`PID ${process.pid}`}
                       process={process}
-              hostId={hostId}
-              sparkline={sparklineFor(process)}
-              refreshKey={refreshKey}
-              maxMemory={maxMemory}
+                      hostId={hostId}
+                      sparkline={sparklineFor(process)}
+                      refreshKey={refreshKey}
+                      maxMemory={maxMemory}
                       expanded={expanded.has(`pid:${getProcessKey(process)}`)}
                       onToggle={() => toggle(`pid:${getProcessKey(process)}`)}
                     />

@@ -134,10 +134,10 @@ export default function MonitorDetails() {
         previous.map((event) =>
           String(event.id) === String(eventId)
             ? {
-                ...event,
-                acknowledged_at: data.acknowledged_at,
-                acknowledged_by: data.acknowledged_by,
-              }
+              ...event,
+              acknowledged_at: data.acknowledged_at,
+              acknowledged_by: data.acknowledged_by,
+            }
             : event
         )
       );
@@ -148,17 +148,17 @@ export default function MonitorDetails() {
     }
   };
 
- const fetchData = useCallback(async (showLoading = false, isActive = () => true) => {
+  const fetchData = useCallback(async (showLoading = false, isActive = () => true) => {
     if (showLoading) setLoading(true);
 
     try {
-const responses = await Promise.all([
-  apiFetch(`${API_BASE_URL}/api/monitors/${id}`),
-  apiFetch(`${API_BASE_URL}/api/monitors/status`),
-  apiFetch(`${API_BASE_URL}/api/monitors/${id}/history?range=${timeRange}`),
-  apiFetch(`${API_BASE_URL}/api/monitors/${id}/uptime?range=${timeRange}`),
-  apiFetch(`${API_BASE_URL}/api/monitors/${id}/events`),
-]);
+      const responses = await Promise.all([
+        apiFetch(`${API_BASE_URL}/api/monitors/${id}`),
+        apiFetch(`${API_BASE_URL}/api/monitors/status`),
+        apiFetch(`${API_BASE_URL}/api/monitors/${id}/history?range=${timeRange}`),
+        apiFetch(`${API_BASE_URL}/api/monitors/${id}/uptime?range=${timeRange}`),
+        apiFetch(`${API_BASE_URL}/api/monitors/${id}/events`),
+      ]);
 
       const failedResponse = responses.find((response) => !response.ok);
       if (failedResponse) {
@@ -168,24 +168,24 @@ const responses = await Promise.all([
         throw new Error('Unable to load monitor details. Please try again.');
       }
 
-const [
-  monitorData,
-  monitorStatuses,
-  historyData,
-  uptimeData,
-  eventsData,
-] = await Promise.all(responses.map((response) => response.json()));
+      const [
+        monitorData,
+        monitorStatuses,
+        historyData,
+        uptimeData,
+        eventsData,
+      ] = await Promise.all(responses.map((response) => response.json()));
 
-if (!isActive()) return;
+      if (!isActive()) return;
 
-const latestStatus = Array.isArray(monitorStatuses)
-  ? monitorStatuses.find((item) => String(item.id) === String(id))
-  : null;
+      const latestStatus = Array.isArray(monitorStatuses)
+        ? monitorStatuses.find((item) => String(item.id) === String(id))
+        : null;
 
-setMonitor({
-  ...monitorData,
-  ...(latestStatus || {}),
-});
+      setMonitor({
+        ...monitorData,
+        ...(latestStatus || {}),
+      });
       setHistory(Array.isArray(historyData) ? historyData.slice().reverse() : []);
       setUptime(uptimeData);
       setEvents(Array.isArray(eventsData) ? eventsData : []);
@@ -193,34 +193,34 @@ setMonitor({
       setError('');
     } catch (err) {
       if (isActive()) {
-  setError(err.message || 'Unable to load monitor details.');
-}
+        setError(err.message || 'Unable to load monitor details.');
+      }
     } finally {
       if (isActive()) {
-  setLoading(false);
-}
+        setLoading(false);
+      }
     }
   }, [id, timeRange]);
 
-useEffect(() => {
-  let active = true;
+  useEffect(() => {
+    let active = true;
 
-  const load = async (showLoading = false) => {
-    if (!active) return;
-    await fetchData(showLoading, () => active);
-  };
+    const load = async (showLoading = false) => {
+      if (!active) return;
+      await fetchData(showLoading, () => active);
+    };
 
-  void load(true);
+    void load(true);
 
-  const interval = setInterval(() => {
-    void load(false);
-  }, 30000);
+    const interval = setInterval(() => {
+      void load(false);
+    }, 30000);
 
-  return () => {
-    active = false;
-    clearInterval(interval);
-  };
-}, [fetchData]);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [fetchData]);
 
   // Averages ignore maintenance checks, like the uptime figure does.
   const measuredHistory = history.filter((item) => !item.in_maintenance);
@@ -340,12 +340,12 @@ useEffect(() => {
             <MaintenanceBadge monitor={monitor} />
           </div>
           <p className="mt-2 break-all text-sm text-gray-400">
-  {monitor.monitor_type === 'DNS'
-    ? `DNS - ${monitor.dns_hostname} - ${monitor.dns_record_type}`
-    : monitor.monitor_type === 'TCP'
-      ? `TCP - ${monitor.tcp_host?.includes(':') && !monitor.tcp_host.startsWith('[') ? `[${monitor.tcp_host}]` : monitor.tcp_host}:${monitor.tcp_port}`
-      : monitor.url}
-</p>
+            {monitor.monitor_type === 'DNS'
+              ? `DNS - ${monitor.dns_hostname} - ${monitor.dns_record_type}`
+              : monitor.monitor_type === 'TCP'
+                ? `TCP - ${monitor.tcp_host?.includes(':') && !monitor.tcp_host.startsWith('[') ? `[${monitor.tcp_host}]` : monitor.tcp_host}:${monitor.tcp_port}`
+                : monitor.url}
+          </p>
           {Array.isArray(monitor.tags) && monitor.tags.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {monitor.tags.map((tag) => (
@@ -390,17 +390,17 @@ useEffect(() => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
 
 
-<MetricCard
-  label="Uptime"
-  value={uptime?.uptime == null ? '-' : `${uptime.uptime}%`}
-  note={
-    !uptime
-      ? 'No check data'
-      : uptime.coverage === 'insufficient_data'
-        ? `${uptime.up_checks} successful / ${uptime.total_checks} checks - incomplete coverage; percentage reflects recorded checks only`
-        : `${uptime.up_checks} successful / ${uptime.total_checks} checks`
-  }
-/>
+        <MetricCard
+          label="Uptime"
+          value={uptime?.uptime == null ? '-' : `${uptime.uptime}%`}
+          note={
+            !uptime
+              ? 'No check data'
+              : uptime.coverage === 'insufficient_data'
+                ? `${uptime.up_checks} successful / ${uptime.total_checks} checks - incomplete coverage; percentage reflects recorded checks only`
+                : `${uptime.up_checks} successful / ${uptime.total_checks} checks`
+          }
+        />
 
         <MetricCard
           label="Latest response"
@@ -449,8 +449,8 @@ useEffect(() => {
           (() => {
             const expiry = monitor.certificate_expires_at;
             const daysRemaining = monitor.certificate_days_remaining;
-           const days = Number(daysRemaining);
-const hasCertificateData =
+            const days = Number(daysRemaining);
+            const hasCertificateData =
   expiry != null &&
   daysRemaining != null &&
   Number.isFinite(days);

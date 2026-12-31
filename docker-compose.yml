@@ -52,6 +52,7 @@ services:
       DB_NAME: pulseiq
       WEB_PORT: ${WEB_PORT:-8080}
       TRUST_PROXY: 172.19.0.10
+      AGENT_IP_RATE_LIMIT: ${AGENT_IP_RATE_LIMIT:-600}
     ports:
       - "127.0.0.1:5000:5000"
     volumes:

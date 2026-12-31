@@ -10,7 +10,6 @@ const {
 
 let monitorId;
 let hostA;
-let hostB;
 let keyA;
 let keyB;
 let ownerId;
@@ -61,7 +60,7 @@ beforeEach(async () => {
     keyB = b.apiKey;
 
     hostA = await createHost(ownerId, 'ingest-agent-a', a.hash);
-    hostB = await createHost(ownerId, 'ingest-agent-b', b.hash);
+    await createHost(ownerId, 'ingest-agent-b', b.hash);
 
     // Only host A is assigned to the monitor.
     await pool.query(

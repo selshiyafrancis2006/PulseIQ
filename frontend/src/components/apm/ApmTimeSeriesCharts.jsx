@@ -38,8 +38,8 @@ const baseOptions = (unit, showLegend) => ({
           context.parsed.y === null
             ? `${context.dataset.label}: no data`
             : `${context.dataset.label}: ${context.parsed.y.toLocaleString(undefined, {
-                maximumFractionDigits: 2
-              })} ${unit}`
+              maximumFractionDigits: 2
+            })} ${unit}`
       }
     }
   },

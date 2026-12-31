@@ -12,7 +12,7 @@ import { maintenanceRanges } from '../../utils/maintenance';
 import { formatTime } from "../../utils/dateTime";
 
 function ResponseTimeChart({ data }) {
-const chartData = data
+  const chartData = data
     .map((item) => ({
       time: new Date(item.checked_at).getTime(),
       value: item.response_time_ms == null

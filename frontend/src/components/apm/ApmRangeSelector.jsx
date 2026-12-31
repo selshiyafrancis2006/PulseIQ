@@ -21,8 +21,8 @@ export default function ApmRangeSelector({ value, onChange }) {
             className={`
               rounded-md px-3 py-1.5 text-sm font-medium transition
               ${active
-                ? 'bg-[#2a2a2a] text-white'
-                : 'text-gray-500 hover:text-gray-300'}
+            ? 'bg-[#2a2a2a] text-white'
+            : 'text-gray-500 hover:text-gray-300'}
             `}
           >
             {range.label}

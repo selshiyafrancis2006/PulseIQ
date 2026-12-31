@@ -13,7 +13,7 @@ const TABS = [
 ]
 
 function buildCommands(apiKey) {
-    const url = PUBLIC_API_URL
+  const url = PUBLIC_API_URL
 
   return {
     linux: [

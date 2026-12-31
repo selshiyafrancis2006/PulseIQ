@@ -149,31 +149,31 @@ export default function Dashboards() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#2a2a2a] text-left text-gray-500 uppercase text-xs tracking-widest">
-                <th className="px-5 py-3">Name</th>
-                <th className="px-5 py-3">Last Updated</th>
-                <th className="px-5 py-3">Created</th>
-                <th className="px-5 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {dashboards.map((dashboard) => (
-                                <tr
-  key={dashboard.id}
-  onClick={() => renamingId !== dashboard.id && navigate(`/dashboards/${dashboard.id}`)}
-  className="border-b border-[#2a2a2a] last:border-0 hover:bg-[#222] cursor-pointer transition-colors"
->
-                  <td className="px-5 py-4 font-medium">
-                    {renamingId === dashboard.id ? (
-                      <input
-                        type="text"
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && submitRename(dashboard.id)}
-                        autoFocus
-                        className="
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[#2a2a2a] text-left text-gray-500 uppercase text-xs tracking-widest">
+                  <th className="px-5 py-3">Name</th>
+                  <th className="px-5 py-3">Last Updated</th>
+                  <th className="px-5 py-3">Created</th>
+                  <th className="px-5 py-3"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {dashboards.map((dashboard) => (
+                  <tr
+                    key={dashboard.id}
+                    onClick={() => renamingId !== dashboard.id && navigate(`/dashboards/${dashboard.id}`)}
+                    className="border-b border-[#2a2a2a] last:border-0 hover:bg-[#222] cursor-pointer transition-colors"
+                  >
+                    <td className="px-5 py-4 font-medium">
+                      {renamingId === dashboard.id ? (
+                        <input
+                          type="text"
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && submitRename(dashboard.id)}
+                          autoFocus
+                          className="
                           bg-[#0f0f0f]
                           border border-[#2a2a2a]
                           rounded-lg
@@ -182,29 +182,29 @@ export default function Dashboards() {
                           outline-none
                           focus:border-emerald-500
                         "
-                      />
-                    ) : (
-                      <Link
-                        to={`/dashboards/${dashboard.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="hover:text-emerald-400"
-                      >
-                        {dashboard.name}
-                      </Link>
-                    )}
-                  </td>
-                  <td className="px-5 py-4 text-gray-400">
-                    {formatDateTime(dashboard.updated_at)}
-                  </td>
-                  <td className="px-5 py-4 text-gray-400">
-                    {formatDate(dashboard.created_at)}
-                  </td>
-                  <td className="px-5 py-4 text-right space-x-2">
-                    {renamingId === dashboard.id ? (
-                      <>
-                        <button
-                          onClick={() => submitRename(dashboard.id)}
-                          className="
+                        />
+                      ) : (
+                        <Link
+                          to={`/dashboards/${dashboard.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="hover:text-emerald-400"
+                        >
+                          {dashboard.name}
+                        </Link>
+                      )}
+                    </td>
+                    <td className="px-5 py-4 text-gray-400">
+                      {formatDateTime(dashboard.updated_at)}
+                    </td>
+                    <td className="px-5 py-4 text-gray-400">
+                      {formatDate(dashboard.created_at)}
+                    </td>
+                    <td className="px-5 py-4 text-right space-x-2">
+                      {renamingId === dashboard.id ? (
+                        <>
+                          <button
+                            onClick={() => submitRename(dashboard.id)}
+                            className="
                             px-3 py-1.5
                             rounded-md
                             text-xs font-semibold
@@ -213,12 +213,12 @@ export default function Dashboards() {
                             hover:bg-emerald-600/30
                             transition-colors
                           "
-                        >
+                          >
                           Save
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); cancelRename() }}
-                          className="
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); cancelRename() }}
+                            className="
                             px-3 py-1.5
                             rounded-md
                             text-xs font-semibold
@@ -227,16 +227,16 @@ export default function Dashboards() {
                             hover:bg-[#333]
                             transition-colors
                           "
-                        >
+                          >
                           Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <WriteOnly>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); startRename(dashboard) }}
-                            className="
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <WriteOnly>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); startRename(dashboard) }}
+                              className="
                               px-3 py-1.5
                               rounded-md
                               text-xs font-semibold
@@ -245,14 +245,14 @@ export default function Dashboards() {
                               hover:bg-[#333] hover:text-white
                               transition-colors
                             "
-                          >
+                            >
                             Rename
-                          </button>
-                        </WriteOnly>
-                        <WriteOnly>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); openDeleteModal(dashboard) }}
-                            className="
+                            </button>
+                          </WriteOnly>
+                          <WriteOnly>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); openDeleteModal(dashboard) }}
+                              className="
                               px-3 py-1.5
                               rounded-md
                               text-xs font-semibold
@@ -261,17 +261,17 @@ export default function Dashboards() {
                               hover:bg-red-600/30
                               transition-colors
                             "
-                          >
+                            >
                             Delete
-                          </button>
-                        </WriteOnly>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                            </button>
+                          </WriteOnly>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
 
@@ -281,20 +281,20 @@ export default function Dashboards() {
       {showCreateModal && (
         <Dialog label="New Dashboard" onClose={closeCreateModal}>
 
-            <h2 className="text-xl font-bold mb-4">New Dashboard</h2>
+          <h2 className="text-xl font-bold mb-4">New Dashboard</h2>
 
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-sm text-gray-400 mb-1">
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div>
+              <label className="block text-sm text-gray-400 mb-1">
                   Dashboard name
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Prod Overview"
-                  autoFocus
-                  className="
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Prod Overview"
+                autoFocus
+                className="
                     w-full
                     bg-[#0f0f0f]
                     border border-[#2a2a2a]
@@ -304,25 +304,25 @@ export default function Dashboards() {
                     outline-none
                     focus:border-emerald-500
                   "
-                />
-              </div>
+              />
+            </div>
 
-              {error && (
-                <p className="text-sm text-red-400">{error}</p>
-              )}
+            {error && (
+              <p className="text-sm text-red-400">{error}</p>
+            )}
 
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={closeCreateModal}
-                  className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white"
-                >
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={closeCreateModal}
+                className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white"
+              >
                   Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="
                     px-4 py-2
                     rounded-lg
                     bg-emerald-600
@@ -331,11 +331,11 @@ export default function Dashboards() {
                     text-sm
                     font-semibold
                   "
-                >
-                  {submitting ? 'Creating...' : 'Create'}
-                </button>
-              </div>
-            </form>
+              >
+                {submitting ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </form>
         </Dialog>
       )}
 
@@ -343,26 +343,26 @@ export default function Dashboards() {
       {dashboardToDelete && (
         <Dialog label="Delete this dashboard?" onClose={closeDeleteModal}>
 
-            <h2 className="text-xl font-bold mb-2">Delete this dashboard?</h2>
+          <h2 className="text-xl font-bold mb-2">Delete this dashboard?</h2>
 
-            <p className="text-sm text-gray-400 mb-6">
+          <p className="text-sm text-gray-400 mb-6">
               "{dashboardToDelete.name}" will be permanently deleted. This cannot be undone.
-            </p>
+          </p>
 
-            <div className="flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeDeleteModal}
-                disabled={deleting}
-                className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white disabled:opacity-50"
-              >
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={closeDeleteModal}
+              disabled={deleting}
+              className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white disabled:opacity-50"
+            >
                 Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={deleting}
-                className="
+            </button>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              disabled={deleting}
+              className="
                   px-4 py-2
                   rounded-lg
                   bg-red-600
@@ -371,10 +371,10 @@ export default function Dashboards() {
                   text-sm
                   font-semibold
                 "
-              >
-                {deleting ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
+            >
+              {deleting ? 'Deleting...' : 'Delete'}
+            </button>
+          </div>
         </Dialog>
       )}
 

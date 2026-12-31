@@ -1,10 +1,11 @@
+import { startSession } from '../utils/session';
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import WriteOnly from './WriteOnly'
 import MonitorToolbar from './uptime/MonitorToolbar'
 
 const signInAs = (role) =>
-  localStorage.setItem('token', `x.${btoa(JSON.stringify({ email: 'a@b.co', role }))}.y`)
+  startSession({ token: `x.${btoa(JSON.stringify({ email: 'a@b.co', role }))}.y` })
 
 afterEach(() => {
   cleanup()

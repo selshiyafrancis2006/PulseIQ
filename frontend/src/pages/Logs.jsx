@@ -170,15 +170,15 @@ export default function Logs() {
           {view === "patterns" ? (
             <LogPatterns params={filters.params} onOpen={openPattern} />
           ) : (
-          <LogsStream
-            logs={logs}
-            loading={loading}
-            hasMore={hasMore}
-            loadingMore={loadingMore}
-            onLoadMore={loadOlder}
-            selectedLog={selectedLog}
-            onSelect={select}
-          />
+            <LogsStream
+              logs={logs}
+              loading={loading}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadOlder}
+              selectedLog={selectedLog}
+              onSelect={select}
+            />
           )}
         </div>
 

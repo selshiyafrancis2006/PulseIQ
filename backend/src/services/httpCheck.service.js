@@ -68,13 +68,13 @@ function createPinnedAgent(url, validatedAddress, timings, tlsOptions = {}) {
 
     const Agent = url.protocol === 'https:' ? https.Agent : http.Agent;
 
-const agent = new Agent({
-    keepAlive: false,
-    lookup,
-    ...(url.protocol === 'https:' && tlsOptions.ca
-        ? { ca: tlsOptions.ca }
-        : {})
-});
+    const agent = new Agent({
+        keepAlive: false,
+        lookup,
+        ...(url.protocol === 'https:' && tlsOptions.ca
+            ? { ca: tlsOptions.ca }
+            : {})
+    });
 
     const originalAddRequest = agent.addRequest;
 
@@ -251,12 +251,12 @@ async function performCheck(monitor, options, limit) {
 
         totalTimings.dnsTimeMs += timings.dnsTimeMs;
 
-const agent = createPinnedAgent(
-    currentUrl,
-    validatedAddress,
-    timings,
-    options.tlsCa ? { ca: options.tlsCa } : {}
-);
+        const agent = createPinnedAgent(
+            currentUrl,
+            validatedAddress,
+            timings,
+            options.tlsCa ? { ca: options.tlsCa } : {}
+        );
 
         let response;
 

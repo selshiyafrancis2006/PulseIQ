@@ -94,9 +94,9 @@ describe('checkHttp real HTTP integration', () => {
         expect(result.body).toBe('healthy');
         expect(result.responseTimeMs).toEqual(expect.any(Number));
         expect(result.dnsTimeMs).toEqual(expect.any(Number));
-expect(result.connectTimeMs).toEqual(expect.any(Number));
-expect(result.ttfbTimeMs).toEqual(expect.any(Number));
-expect(result.downloadTimeMs).toEqual(expect.any(Number));
+        expect(result.connectTimeMs).toEqual(expect.any(Number));
+        expect(result.ttfbTimeMs).toEqual(expect.any(Number));
+        expect(result.downloadTimeMs).toEqual(expect.any(Number));
     });
 
     test('follows a real redirect', async () => {
@@ -128,7 +128,7 @@ expect(result.downloadTimeMs).toEqual(expect.any(Number));
         ).rejects.toThrow();
     });
 
-        test('handles a refused TCP connection without crashing the process', async () => {
+    test('handles a refused TCP connection without crashing the process', async () => {
         const unusedServer = http.createServer();
 
         await new Promise((resolve, reject) => {
@@ -160,7 +160,7 @@ expect(result.downloadTimeMs).toEqual(expect.any(Number));
         ).rejects.toThrow();
     });
 
-        test('handles an unreachable IPv6 HTTPS connection without crashing Node', () => {
+    test('handles an unreachable IPv6 HTTPS connection without crashing Node', () => {
         const script = `
             const { checkHttp } = require('./src/services/httpCheck.service');
 

@@ -7,22 +7,20 @@ import TrendPanel from '../components/apiTests/TrendPanel';
 import {
   Activity,
   AlertTriangle,
-  CheckCircle2,
   Clock3,
   Code2,
   History,
-  KeyRound,
   LoaderCircle,
   Play,
   Plus,
   RefreshCw,
   Save,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import { API, NEW_STEP, DEFAULT_SCHEDULE, scheduleOf, prettyJson, formatDate, duration, runSummary, readResponse } from '../components/apiTests/apiTestFormat'
 import { FieldLabel, StatusPill, StepResult } from '../components/apiTests/RunResult.jsx'
 import WriteOnly from '../components/WriteOnly'
+import SecretVariables from '../components/apiTests/SecretVariables';
 
 export default function ApiTests() {
   const [tests, setTests] = useState([]);
@@ -320,15 +318,15 @@ export default function ApiTests() {
       };
       const saved = isNew
         ? await request('', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          })
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
         : await request(`/${selectedId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
 
       setNotice('API test saved.');
       setIsNew(false);
@@ -508,259 +506,175 @@ export default function ApiTests() {
           >
             {/* A viewer can read a test but not change or run it. */}
             <fieldset disabled={signedIn().role === 'viewer'} className="min-w-0 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  {isNew ? 'Create API test' : name || 'Test configuration'}
-                </h2>
-                <p className="mt-1 text-sm text-gray-400">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold">
+                    {isNew ? 'Create API test' : name || 'Test configuration'}
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-400">
                   Build each request with the form, or edit the JSON directly.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {dirty && !isNew && (
-                  <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {dirty && !isNew && (
+                    <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
                     Unsaved changes
+                    </span>
+                  )}
+                  <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-gray-400">
+                    {isNew ? 'Unsaved' : `Test #${selectedId ?? '—'}`}
                   </span>
-                )}
-                <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs text-gray-400">
-                  {isNew ? 'Unsaved' : `Test #${selectedId ?? '—'}`}
-                </span>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <FieldLabel>Test name</FieldLabel>
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={100}
-                required
-                placeholder="e.g. Public API availability"
-                className="w-full rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              <div>
+                <FieldLabel>Test name</FieldLabel>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={100}
+                  required
+                  placeholder="e.g. Public API availability"
+                  className="w-full rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel>Steps</FieldLabel>
+                  <div className="flex flex-wrap gap-2">
+                    {[['form', 'Form'], ['json', 'JSON (advanced)']].map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={editorMode === mode}
+                        onClick={() => {
+                          if (mode === editorMode) return;
+                          // Leaving the form drops what could not be converted.
+                          if (formError && !window.confirm(`${formError} Discard that change?`)) return;
+                          setFormError('');
+                          setEditorKey((key) => key + 1);
+                          setEditorMode(mode);
+                        }}
+                        className={`rounded-md border px-2.5 py-1.5 text-xs ${
+                          editorMode === mode
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                            : 'border-white/10 text-gray-300 hover:bg-white/5'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {editorMode === 'json' && (
+                      <WriteOnly>
+                        <button
+                          type="button"
+                          onClick={addStep}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+                        >
+                          <Plus size={14} />
+                        Add step
+                        </button>
+                      </WriteOnly>
+                    )}
+                  </div>
+                </div>
+
+                {editorMode === 'form' ? (
+                  <StepEditor
+                    key={editorKey}
+                    text={stepsText}
+                    onChange={(text, problem) => {
+                      if (text !== null) setStepsText(text);
+                      setFormError(problem);
+                    }}
+                  />
+                ) : (
+                  <textarea
+                    value={stepsText}
+                    onChange={(event) => setStepsText(event.target.value)}
+                    spellCheck={false}
+                    rows={18}
+                    required
+                    className="w-full resize-y rounded-lg border border-white/10 bg-[#090a0b] p-4 font-mono text-sm leading-6 text-emerald-100 outline-none focus:border-emerald-500"
+                    aria-label="API test steps JSON"
+                  />
+                )}
+                {formError && (
+                  <p role="alert" className="mt-2 text-xs text-red-300">{formError}</p>
+                )}
+                <p className="mt-2 text-xs leading-5 text-gray-500">
+                Up to 10 steps. Use <code className="text-gray-300">{'{{variableName}}'}</code> to
+                reuse values extracted by earlier steps or secret variables.
+                </p>
+
+                {warnings.length > 0 && (
+                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                    <ul className="space-y-1">
+                      {warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <SecretVariables
+                markSecretRemoved={markSecretRemoved}
+                newSecret={newSecret}
+                queueSecret={queueSecret}
+                secretChanges={secretChanges}
+                secretNames={secretNames}
+                setNewSecret={setNewSecret}
+                undoSecretChange={undoSecretChange}
               />
-            </div>
 
-            <div>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <FieldLabel>Steps</FieldLabel>
-                <div className="flex flex-wrap gap-2">
-                  {[['form', 'Form'], ['json', 'JSON (advanced)']].map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={editorMode === mode}
-                      onClick={() => {
-                        if (mode === editorMode) return;
-                        // Leaving the form drops what could not be converted.
-                        if (formError && !window.confirm(`${formError} Discard that change?`)) return;
-                        setFormError('');
-                        setEditorKey((key) => key + 1);
-                        setEditorMode(mode);
-                      }}
-                      className={`rounded-md border px-2.5 py-1.5 text-xs ${
-                        editorMode === mode
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                          : 'border-white/10 text-gray-300 hover:bg-white/5'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  {editorMode === 'json' && (
+              <ScheduleSettings value={schedule} onChange={setSchedule} />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                <div className="flex gap-2">
+                  {!isNew && (
                     <WriteOnly>
                       <button
                         type="button"
-                        onClick={addStep}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-white/5"
+                        onClick={deleteTest}
+                        className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-sm text-red-300 hover:bg-red-500/10"
                       >
-                        <Plus size={14} />
-                        Add step
+                        <Trash2 size={15} />
+                      Delete
                       </button>
                     </WriteOnly>
                   )}
                 </div>
-              </div>
-
-              {editorMode === 'form' ? (
-                <StepEditor
-                  key={editorKey}
-                  text={stepsText}
-                  onChange={(text, problem) => {
-                    if (text !== null) setStepsText(text);
-                    setFormError(problem);
-                  }}
-                />
-              ) : (
-                <textarea
-                  value={stepsText}
-                  onChange={(event) => setStepsText(event.target.value)}
-                  spellCheck={false}
-                  rows={18}
-                  required
-                  className="w-full resize-y rounded-lg border border-white/10 bg-[#090a0b] p-4 font-mono text-sm leading-6 text-emerald-100 outline-none focus:border-emerald-500"
-                  aria-label="API test steps JSON"
-                />
-              )}
-              {formError && (
-                <p role="alert" className="mt-2 text-xs text-red-300">{formError}</p>
-              )}
-              <p className="mt-2 text-xs leading-5 text-gray-500">
-                Up to 10 steps. Use <code className="text-gray-300">{'{{variableName}}'}</code> to
-                reuse values extracted by earlier steps or secret variables.
-              </p>
-
-              {warnings.length > 0 && (
-                <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                  <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-                  <ul className="space-y-1">
-                    {warnings.map((warning) => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center gap-2">
-                <KeyRound size={15} className="text-emerald-400" />
-                <FieldLabel>Secret variables</FieldLabel>
-              </div>
-              <p className="mb-3 text-xs leading-5 text-gray-500">
-                Passwords and tokens are stored encrypted and never shown again.
-                Reference one in a step as{' '}
-                <code className="text-gray-300">{'{{NAME}}'}</code>, for example{' '}
-                <code className="text-gray-300">{'"Authorization": "Bearer {{API_TOKEN}}"'}</code>.
-              </p>
-
-              {(() => {
-                const pending = Object.keys(secretChanges).filter(
-                  (key) => !secretNames.includes(key)
-                );
-                const rows = [...secretNames, ...pending];
-
-                return rows.length > 0 && (
-                  <ul className="mb-3 space-y-2">
-                    {rows.map((secretName) => {
-                      const change = secretChanges[secretName];
-                      const removed = change === null;
-                      const changed = typeof change === 'string';
-                      return (
-                        <li
-                          key={secretName}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2"
-                        >
-                          <div className="flex flex-wrap items-center gap-3">
-                            <code className={`text-sm ${removed ? 'text-gray-500 line-through' : 'text-gray-200'}`}>
-                              {secretName}
-                            </code>
-                            <span className="font-mono text-xs text-gray-500">••••••••</span>
-                            {removed && <span className="text-xs text-red-300">Will be removed on save</span>}
-                            {changed && (
-                              <span className="text-xs text-amber-300">
-                                {secretNames.includes(secretName) ? 'Will be replaced on save' : 'Will be added on save'}
-                              </span>
-                            )}
-                          </div>
-                          {removed || changed ? (
-                            <button
-                              type="button"
-                              onClick={() => undoSecretChange(secretName)}
-                              className="text-xs text-gray-300 hover:text-white"
-                            >
-                              Undo
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => markSecretRemoved(secretName)}
-                              className="text-xs text-red-300 hover:text-red-200"
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                );
-              })()}
-
-              <div className="flex flex-wrap gap-2">
-                <input
-                  value={newSecret.name}
-                  onChange={(event) => setNewSecret((current) => ({ ...current, name: event.target.value }))}
-                  maxLength={64}
-                  placeholder="NAME"
-                  aria-label="Secret variable name"
-                  className="w-40 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2 font-mono text-sm text-white outline-none focus:border-emerald-500"
-                />
-                <input
-                  type="password"
-                  value={newSecret.value}
-                  onChange={(event) => setNewSecret((current) => ({ ...current, value: event.target.value }))}
-                  autoComplete="new-password"
-                  placeholder="Value (add, or replace an existing name)"
-                  aria-label="Secret variable value"
-                  className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-[#090a0b] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={queueSecret}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 hover:bg-white/5"
-                >
-                  <Plus size={14} />
-                  Add secret
-                </button>
-              </div>
-            </div>
-
-            <ScheduleSettings value={schedule} onChange={setSchedule} />
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-              <div className="flex gap-2">
-                {!isNew && (
+                <div className="flex flex-wrap gap-2">
+                  <WriteOnly>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-50"
+                    >
+                      {saving
+                        ? <LoaderCircle size={16} className="animate-spin" />
+                        : <Save size={16} />}
+                      {saving ? 'Saving…' : 'Save test'}
+                    </button>
+                  </WriteOnly>
                   <WriteOnly>
                     <button
                       type="button"
-                      onClick={deleteTest}
-                      className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-sm text-red-300 hover:bg-red-500/10"
+                      onClick={runTest}
+                      disabled={running || isNew || !selectedId}
+                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <Trash2 size={15} />
-                      Delete
+                      {running
+                        ? <LoaderCircle size={16} className="animate-spin" />
+                        : <Play size={16} />}
+                      {running ? 'Running…' : 'Run test'}
                     </button>
                   </WriteOnly>
-                )}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <WriteOnly>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-50"
-                  >
-                    {saving
-                      ? <LoaderCircle size={16} className="animate-spin" />
-                      : <Save size={16} />}
-                    {saving ? 'Saving…' : 'Save test'}
-                  </button>
-                </WriteOnly>
-                <WriteOnly>
-                  <button
-                    type="button"
-                    onClick={runTest}
-                    disabled={running || isNew || !selectedId}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {running
-                      ? <LoaderCircle size={16} className="animate-spin" />
-                      : <Play size={16} />}
-                    {running ? 'Running…' : 'Run test'}
-                  </button>
-                </WriteOnly>
-              </div>
-            </div>
             </fieldset>
           </form>
 

@@ -1,9 +1,4 @@
-const {
-    routeKey,
-    loadRouteTolerances,
-    withinTolerance,
-    reopenAssignments
-} = require('../anomalyFeedback');
+const { reopenAssignments } = require('../anomalyFeedback');
 const { ANOMALY_WINDOW_MINUTES, BASELINE_MIN_BUCKETS, BASELINE_WINDOWS, FEEDBACK_LOOKBACK_DAYS, FEEDBACK_TOLERANCE_FACTOR, SILENT_CLOSE_MINUTES, SILENT_MIN_ACTIVE_WINDOWS, SILENT_MIN_EXPECTED_REQUESTS, SILENT_THROUGHPUT_CLOSE_MINUTES } = require('./config');
 
 // Handles routes with no requests, which the per-route loop never sees.
@@ -47,9 +42,9 @@ async function detectSilentRoutes(client, now, serviceExpr) {
              -- A drop the user marked expected / not_anomaly that now
              -- became a full outage is beyond that feedback: reopen it.
              ${reopenAssignments(
-                 'a',
-                 'AND a.baseline_mean > (a.baseline_mean - a.value) * $4::double precision'
-             )}
+        'a',
+        'AND a.baseline_mean > (a.baseline_mean - a.value) * $4::double precision'
+    )}
          WHERE a.metric_name = 'apm_throughput_drop'
            AND a.route IS NOT NULL
            AND a.ended_at IS NULL

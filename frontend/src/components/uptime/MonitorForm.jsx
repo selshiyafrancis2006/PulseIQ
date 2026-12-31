@@ -86,12 +86,12 @@ function MonitorForm({ monitor, saving, onSubmit, onCancel }) {
   )
     ? RENOTIFY_OPTIONS
     : [
-        ...RENOTIFY_OPTIONS,
-        {
-          value: form.renotify_minutes,
-          label: `Every ${form.renotify_minutes} minutes`,
-        },
-      ].sort((a, b) => a.value - b.value);
+      ...RENOTIFY_OPTIONS,
+      {
+        value: form.renotify_minutes,
+        label: `Every ${form.renotify_minutes} minutes`,
+      },
+    ].sort((a, b) => a.value - b.value);
 
   const handleChange = (event) => {
     const { name, value } = event.target;

@@ -1,13 +1,18 @@
 const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = require('../config/jwt');
+const { runAsTenant } = require('../config/tenant');
 const { findSession } = require('../services/session.service');
+const { CSRF_HEADER, readSessionCookie } = require('../utils/sessionCookie');
 
 // A viewer may only read, apart from these: their own password and account, and
 // the alert rule preview, which saves nothing.
 const VIEWER_WRITES = [
     'POST /api/account/password',
     'DELETE /api/account',
+    'POST /api/account/2fa/setup',
+    'POST /api/account/2fa/enable',
+    'POST /api/account/2fa/disable',
     'POST /api/alert-rules/preview'
 ];
 
@@ -20,19 +25,24 @@ const viewerMay = (req) => {
 };
 
 const authenticate = async (req, res, next) => {
+    // API clients send a Bearer header; the web app relies on its cookie.
     const authHeader = req.headers.authorization;
+    let token;
 
-    if (!authHeader) {
-        return res.status(401).json({ error: 'Access denied' });
+    if (authHeader) {
+        const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+        if (!match) return res.status(401).json({ error: 'Invalid token' });
+        token = match[1];
+    } else {
+        token = readSessionCookie(req);
+        if (!token) return res.status(401).json({ error: 'Access denied' });
+
+        // A browser sends the cookie by itself, so a change also needs proof
+        // that the web app made the request.
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.headers[CSRF_HEADER]) {
+            return res.status(403).json({ error: `Missing ${CSRF_HEADER} header` });
+        }
     }
-
-    const match = authHeader.match(/^Bearer\s+(\S+)$/i);
-
-    if (!match) {
-        return res.status(401).json({ error: 'Invalid token' });
-    }
-
-    const token = match[1];
 
     let decoded;
 
@@ -66,7 +76,8 @@ const authenticate = async (req, res, next) => {
         return res.status(403).json({ error: message, message });
     }
 
-    return next();
+    // Everything this request does in the database is limited to this account.
+    return runAsTenant(session.ownerId, next);
 };
 
 module.exports = authenticate;

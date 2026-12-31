@@ -139,3 +139,8 @@ Settings, SMTP, private monitor targets, Prometheus export and upgrades: [docs/s
 ## License
 
 [MIT](LICENSE)
+
+## Security and scale
+
+- [Sign-in, two-factor and account separation](docs/security.md)
+- [Measured throughput and how to scale](docs/scaling.md)

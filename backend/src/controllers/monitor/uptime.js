@@ -58,8 +58,8 @@ const getMonitorUptime = async (req, res) => {
 
 
 
-const selectedRangeCoverageResult = await db.query(
-    `WITH monitor_bounds AS (
+        const selectedRangeCoverageResult = await db.query(
+            `WITH monitor_bounds AS (
         SELECT
             GREATEST(
                 NOW() - ($3 * INTERVAL '1 hour'),
@@ -255,18 +255,18 @@ const selectedRangeCoverageResult = await db.query(
         ) AS has_initial_gap
 
     FROM ordered_checks`,
-    [Number(id), req.user.id, windows[range]]
-);
+            [Number(id), req.user.id, windows[range]]
+        );
 
 
-const {
-    check_count: selectedRangeCheckCount,
-    has_gap: selectedRangeHasGap,
-    is_stale: selectedRangeIsStale,
-    has_initial_gap: selectedRangeHasInitialGap
-} = selectedRangeCoverageResult.rows[0];
+        const {
+            check_count: selectedRangeCheckCount,
+            has_gap: selectedRangeHasGap,
+            is_stale: selectedRangeIsStale,
+            has_initial_gap: selectedRangeHasInitialGap
+        } = selectedRangeCoverageResult.rows[0];
 
-const coverage =
+        const coverage =
     selectedRangeCheckCount === 0 ||
     selectedRangeHasGap ||
     selectedRangeIsStale ||
@@ -274,8 +274,8 @@ const coverage =
         ? 'insufficient_data'
         : 'complete';
 
-const coverageResult = await db.query(
-    `WITH bounds AS (
+        const coverageResult = await db.query(
+            `WITH bounds AS (
         SELECT
             GREATEST(
                 NOW() - (m.slo_window_days * INTERVAL '1 day'),
@@ -476,29 +476,29 @@ const coverageResult = await db.query(
         ) AS has_initial_gap
 
     FROM ordered_checks`,
-    [Number(id), req.user.id]
-);
+            [Number(id), req.user.id]
+        );
 
-const {
-    check_count,
-    has_gap,
-    is_stale,
-    slo_target_percent,
-    slo_window_days,
-    has_initial_gap
-} = coverageResult.rows[0];
+        const {
+            check_count,
+            has_gap,
+            is_stale,
+            slo_target_percent,
+            slo_window_days,
+            has_initial_gap
+        } = coverageResult.rows[0];
 
 
 
-const monitoringCoverageInsufficient =
+        const monitoringCoverageInsufficient =
     check_count === 0 ||
     has_gap ||
     is_stale ||
     has_initial_gap;
 
 
-const eventResult = await db.query(
-    `WITH reference_time AS (
+        const eventResult = await db.query(
+            `WITH reference_time AS (
         SELECT
             NOW() AS now,
             GREATEST(
@@ -538,18 +538,18 @@ const eventResult = await db.query(
     ) events
     CROSS JOIN reference_time rt
     ORDER BY events.created_at ASC`,
-    [Number(id), req.user.id]
-);
+            [Number(id), req.user.id]
+        );
 
-const referenceTime =
+        const referenceTime =
     eventResult.rows[0]?.reference_time ?? new Date();
 
-const windowStart =
+        const windowStart =
     eventResult.rows[0]?.window_start ?? referenceTime;
 
-// Downtime inside a maintenance window does not spend the error budget.
-const maintenanceResult = await db.query(
-    `SELECT w.starts_at, w.ends_at
+        // Downtime inside a maintenance window does not spend the error budget.
+        const maintenanceResult = await db.query(
+            `SELECT w.starts_at, w.ends_at
      FROM maintenance_windows w
      JOIN monitors m
        ON m.user_id = w.user_id
@@ -558,49 +558,49 @@ const maintenanceResult = await db.query(
        AND m.user_id = $2
        AND w.ends_at > $3
        AND w.starts_at < $4`,
-    [Number(id), req.user.id, windowStart, referenceTime]
-);
+            [Number(id), req.user.id, windowStart, referenceTime]
+        );
 
-const sloTargetPercent = Number(slo_target_percent);
-const sloWindowDays = Number(slo_window_days);
+        const sloTargetPercent = Number(slo_target_percent);
+        const sloWindowDays = Number(slo_window_days);
 
-const allowedDowntimeMinutes = Number(
-    (
-        sloWindowDays *
+        const allowedDowntimeMinutes = Number(
+            (
+                sloWindowDays *
         24 * 60 *
         (1 - sloTargetPercent / 100)
-    ).toFixed(2)
-);
+            ).toFixed(2)
+        );
 
-const slo = monitoringCoverageInsufficient
-    ? {
-        target_percent: sloTargetPercent,
-        window_days: sloWindowDays,
-        allowed_downtime_minutes: allowedDowntimeMinutes,
-        observed_downtime_minutes: null,
-        remaining_budget_minutes: null,
-        status: 'insufficient_data'
-    }
-    : calculateSlo(
-        eventResult.rows,
-        {
-            targetPercent: sloTargetPercent,
-            windowDays: sloWindowDays,
-            now: referenceTime,
-            windowStart,
-            maintenanceWindows: maintenanceResult.rows
-        }
-    );
+        const slo = monitoringCoverageInsufficient
+            ? {
+                target_percent: sloTargetPercent,
+                window_days: sloWindowDays,
+                allowed_downtime_minutes: allowedDowntimeMinutes,
+                observed_downtime_minutes: null,
+                remaining_budget_minutes: null,
+                status: 'insufficient_data'
+            }
+            : calculateSlo(
+                eventResult.rows,
+                {
+                    targetPercent: sloTargetPercent,
+                    windowDays: sloWindowDays,
+                    now: referenceTime,
+                    windowStart,
+                    maintenanceWindows: maintenanceResult.rows
+                }
+            );
 
 
-return res.json({
-    uptime,
-    range,
-    total_checks,
-    up_checks,
-    coverage,
-    slo
-});
+        return res.json({
+            uptime,
+            range,
+            total_checks,
+            up_checks,
+            coverage,
+            slo
+        });
 
     } catch (err) {
         console.error(err);

@@ -1,3 +1,5 @@
+import { endSession } from '../../utils/session';
+import { startSession } from '../../utils/session';
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../services/api";
@@ -43,7 +45,7 @@ export function ChangePasswordForm() {
         current_password: current,
         new_password: next,
       });
-      localStorage.setItem("token", data.token);
+      startSession(data);
       setCurrent("");
       setNext("");
       setConfirm("");
@@ -88,7 +90,7 @@ export function DeleteAccountForm({ member = false }) {
 
     try {
       await api.delete("/account", { data: { password } });
-      localStorage.removeItem("token");
+      endSession();
       navigate("/login");
     } catch (err) {
       setError(getErrorMessage(err, "Failed to delete account"));

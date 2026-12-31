@@ -89,13 +89,13 @@ export default function ThresholdPreview({ rule }) {
           {hasSamples
             ? <>
                 Would have fired{" "}
-                <strong>{plural(data.total_fires, "time")}</strong> in the last{" "}
-                {data.hours} hours
-                {data.critical_fires > 0 && ` (${data.critical_fires} critical)`}
-                {data.host_count > 1 &&
+              <strong>{plural(data.total_fires, "time")}</strong> in the last{" "}
+              {data.hours} hours
+              {data.critical_fires > 0 && ` (${data.critical_fires} critical)`}
+              {data.host_count > 1 &&
                   ` across ${plural(data.host_count, "host")}`}
                 .
-              </>
+            </>
             : `No samples for this metric in the last ${data.hours} hours.`}
         </p>
 

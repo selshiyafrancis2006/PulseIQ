@@ -7,11 +7,14 @@ const WINDOW_MS = 60 * 1000;
 const MAX_API_KEY_LENGTH = 128;
 
 // Coarse backstop per IP. This stops someone from rotating random keys to
-// get a fresh per-key bucket on every request.
+// get a fresh per-key bucket on every request. Agents behind one public address
+// share it: at one sample every 5 seconds the default 600 a minute is 50 hosts,
+// so larger sites raise AGENT_IP_RATE_LIMIT.
+const IP_LIMIT = Number(process.env.AGENT_IP_RATE_LIMIT) || 600;
 const ipLimiter = rateLimit({
     ...sharedStore('agent-ip'),
     windowMs: WINDOW_MS,
-    limit: 600,
+    limit: IP_LIMIT,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip || 'unknown'),

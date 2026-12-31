@@ -120,24 +120,24 @@ const getMonitorHistory = async (req, res) => {
         const { id } = req.params;
 
         if (!validateMonitorId(id)) {
-    return res.status(400).json({
-        message: 'Invalid monitor ID'
-    });
-}
+            return res.status(400).json({
+                message: 'Invalid monitor ID'
+            });
+        }
 
         const windows = {
-    '24h': 24,
-    '7d': 168,
-    '30d': 720
-};
+            '24h': 24,
+            '7d': 168,
+            '30d': 720
+        };
 
-const range = req.query.range || '24h';
+        const range = req.query.range || '24h';
 
-if (!Object.hasOwn(windows, range)) {
-    return res.status(400).json({
-        message: 'Invalid range. Use 24h, 7d, or 30d'
-    });
-}
+        if (!Object.hasOwn(windows, range)) {
+            return res.status(400).json({
+                message: 'Invalid range. Use 24h, 7d, or 30d'
+            });
+        }
         const result = await db.query(
             `WITH bucketed_results AS (
     SELECT

@@ -1,4 +1,5 @@
 const authService = require('../services/auth.service');
+const { setSessionCookie, clearSessionCookie } = require('../utils/sessionCookie');
 const { normalizeEmail, isValidEmail, passwordError } = require('../utils/accountRules');
 
 // Open unless the operator sets ALLOW_REGISTRATION=false.
@@ -42,6 +43,7 @@ const registerUser = async (req, res) => {
         }
 
         const data = await authService.register(email, password);
+        setSessionCookie(req, res, data.token);
 
         res.json(data);
 
@@ -75,7 +77,8 @@ const loginUser = async (req, res) => {
             });
         }
 
-        const data = await authService.login(email, password);
+        const data = await authService.login(email, password, req.body.code);
+        setSessionCookie(req, res, data.token);
 
         res.json(data);
 
@@ -85,6 +88,21 @@ const loginUser = async (req, res) => {
 
         // Not req.user: nobody is signed in. Only the request log reads this.
         if (err.userId) req.logUserId = err.userId;
+
+        // Not a 401: the password was right, so it is not a failed attempt.
+        if (err.message === 'TWO_FACTOR_REQUIRED') {
+            return res.status(403).json({
+                error: 'Enter the code from your authenticator app',
+                two_factor_required: true
+            });
+        }
+
+        if (err.message === 'INVALID_CODE') {
+            return res.status(401).json({
+                error: 'Invalid two-factor code',
+                two_factor_required: true
+            });
+        }
 
         if (err.message === 'INVALID_CREDENTIALS') {
             return res.status(401).json({
@@ -100,7 +118,13 @@ const loginUser = async (req, res) => {
 
 };
 
+const logoutUser = (req, res) => {
+    clearSessionCookie(req, res);
+    res.status(204).end();
+};
+
 module.exports = {
+    logoutUser,
     getRegistrationStatus,
     registerUser,
     loginUser

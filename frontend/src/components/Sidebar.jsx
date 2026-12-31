@@ -55,10 +55,10 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
                     className={({ isActive }) =>
                       `flex items-center px-3 py-2 rounded-lg text-sm transition-colors
                       ${
-                        isActive
-                          ? 'bg-emerald-900 text-emerald-400'
-                          : 'text-gray-300 hover:bg-[#1a1a1a] hover:text-white'
-                      }`
+                  isActive
+                    ? 'bg-emerald-900 text-emerald-400'
+                    : 'text-gray-300 hover:bg-[#1a1a1a] hover:text-white'
+                  }`
                     }
                   >
                     {item.label}

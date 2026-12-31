@@ -71,3 +71,33 @@ Each instance can open `DB_POOL_MAX` (10) connections, up to 20 for job locks, 1
 - If the rate limit table cannot be reached, requests are let through.
 - `UPTIME_MAX_CONCURRENT_MONITORS` applies per instance.
 - All instances need roughly synchronised clocks (NTP).
+
+## Measured whole-system throughput
+
+`backend/scripts/benchmarkScale.js` starts the real server, registers hosts and
+sends samples over HTTP as agents do, with the default alert rules in place.
+
+One run on **1 CPU and 3.9 GB**, with the server, PostgreSQL 16 and the load
+generator all on that machine, 45 s per step, one sample per host every 5 s:
+
+| Load | Offered/s | Stored/s | p50 ms | p95 ms | p99 ms | Failed |
+|---|---|---|---|---|---|---|
+| 100 hosts | 20 | 20.0 | 8 | 16 | 31 | 0 |
+| 500 hosts | 100 | 100.0 | 108 | 847 | 1050 | 0 |
+| 1000 hosts | 200 | 119.4 | 20698 | 23018 | 23127 | 1082 (HTTP 500) |
+| 50 requests at once | - | 134.5 | 364 | 429 | 540 | 0 |
+
+So on that machine one backend handles **500 hosts (100 samples/s)** and tops
+out near 130 samples/s. It does not handle 1000 hosts at 5 s. These are metric
+samples only: logs, APM spans, process snapshots, many open dashboards and a
+long history of stored rows all cost extra and were not measured. Measure your
+own hardware:
+
+```bash
+createdb pulseiq_bench
+psql -d pulseiq_bench -f backend/init.sql
+cd backend && DB_NAME=pulseiq_bench npm run benchmark:scale -- --hosts 100,500,1000 --seconds 60
+```
+
+Agents behind one public IP address share `AGENT_IP_RATE_LIMIT` (default 600 a
+minute, which is at most 50 hosts at 5 s). Raise it for larger sites.

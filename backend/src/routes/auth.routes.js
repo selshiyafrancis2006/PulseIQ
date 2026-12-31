@@ -5,7 +5,8 @@ const router = express.Router();
 const {
     getRegistrationStatus,
     registerUser,
-    loginUser
+    loginUser,
+    logoutUser
 } = require('../controllers/auth.controller');
 const {
     loginLimiters,
@@ -22,6 +23,8 @@ router.get('/registration', getRegistrationStatus);
 router.post('/register', registerLimiter, registerUser);
 
 router.post('/login', loginLimiters, loginUser);
+
+router.post('/logout', logoutUser);
 
 router.post('/forgot-password', passwordResetLimiter, forgotPassword);
 

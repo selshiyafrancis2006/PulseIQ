@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { signInWithToken } from "./support.js";
 
 const API = "http://127.0.0.1:5051";
 
@@ -19,10 +20,7 @@ test("user can create a service group and open its detail page", async ({
   const { token } = await register.json();
   expect(token).toBeTruthy();
 
-  await page.addInitScript(
-    (value) => localStorage.setItem("token", value),
-    token,
-  );
+  await signInWithToken(page, token);
 
   await page.goto("/service-health");
 

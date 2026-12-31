@@ -1,3 +1,4 @@
+import { startSession } from '../utils/session';
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -29,7 +30,7 @@ describe('Logs tier 3', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', FakeSocket)
-    localStorage.setItem('token', 'jwt')
+    startSession({ token: 'jwt' })
     sockets.length = 0
     logsGet.mockReset().mockResolvedValue({ data: { logs: [log(2), log(1)], nextCursor: null } })
     api.get.mockReset().mockImplementation((url, config) => {
@@ -52,7 +53,7 @@ describe('Logs tier 3', () => {
 
   test('refetches when the socket reports new logs and polls slowly meanwhile', async () => {
     await open()
-    expect(sockets[0].url).toContain('channel=logs&token=jwt')
+    expect(sockets[0].url).toContain('channel=logs')
 
     await act(async () => sockets[0].onopen())
     await settle()

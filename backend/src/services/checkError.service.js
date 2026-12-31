@@ -15,18 +15,18 @@ function classifyCheckError(error) {
         };
     }
 
-if (code === 'DNS_EXPECTED_VALUE_MISMATCH') {
+    if (code === 'DNS_EXPECTED_VALUE_MISMATCH') {
         return {
             errorType: 'DNS_MISMATCH',
             errorMessage: 'The DNS response did not contain all expected records'
         };
     }
-if (
-    code === 'ENOTFOUND' ||
+    if (
+        code === 'ENOTFOUND' ||
     code === 'ENODATA' ||
     code === 'EAI_AGAIN' ||
     /hostname could not be resolved|DNS record was not found/i.test(message)
-) {
+    ) {
         return {
             errorType: 'DNS',
             errorMessage: 'The hostname could not be resolved'

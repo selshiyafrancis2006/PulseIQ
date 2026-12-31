@@ -129,23 +129,23 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
 
   const canSubmit =
     widgetType === 'metric_chart' ? !!hostId :
-    widgetType === 'monitor_status' ? !!monitorId :
-    widgetType === 'apm_summary' ? !!hostId :
-    true // log_count has no required selection beyond severity, which always has a default
+      widgetType === 'monitor_status' ? !!monitorId :
+        widgetType === 'apm_summary' ? !!hostId :
+          true // log_count has no required selection beyond severity, which always has a default
 
   return (
     <Dialog label="Add Widget" onClose={onClose}>
 
-        <h2 className="text-xl font-bold mb-4">Add Widget</h2>
+      <h2 className="text-xl font-bold mb-4">Add Widget</h2>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
 
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Widget type</label>
-            <select
-              value={widgetType}
-              onChange={(e) => setWidgetType(e.target.value)}
-              className="
+        <div>
+          <label className="block text-sm text-gray-400 mb-1">Widget type</label>
+          <select
+            value={widgetType}
+            onChange={(e) => setWidgetType(e.target.value)}
+            className="
                 w-full
                 bg-[#0f0f0f]
                 border border-[#2a2a2a]
@@ -155,24 +155,50 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                 outline-none
                 focus:border-emerald-500
               "
+          >
+            <option value="metric_chart">Metric Chart</option>
+            <option value="monitor_status">Monitor Status</option>
+            <option value="log_count">Log Count</option>
+            <option value="apm_summary">APM Summary</option>
+          </select>
+        </div>
+
+        {(widgetType === 'metric_chart' || widgetType === 'apm_summary') && (
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Host</label>
+            <select
+              value={hostId}
+              onChange={(e) => {
+                setHostId(e.target.value)
+                setApmService('')
+              }}
+              className="
+                  w-full
+                  bg-[#0f0f0f]
+                  border border-[#2a2a2a]
+                  rounded-lg
+                  px-3 py-2
+                  text-sm
+                  outline-none
+                  focus:border-emerald-500
+                "
             >
-              <option value="metric_chart">Metric Chart</option>
-              <option value="monitor_status">Monitor Status</option>
-              <option value="log_count">Log Count</option>
-              <option value="apm_summary">APM Summary</option>
+              {hosts.map((host) => (
+                <option key={host.id} value={host.id}>
+                  {host.name}
+                </option>
+              ))}
             </select>
           </div>
+        )}
 
-          {(widgetType === 'metric_chart' || widgetType === 'apm_summary') && (
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Host</label>
-              <select
-                value={hostId}
-                onChange={(e) => {
-                  setHostId(e.target.value)
-                  setApmService('')
-                }}
-                className="
+        {widgetType === 'apm_summary' && (
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Service</label>
+            <select
+              value={apmService}
+              onChange={(e) => setApmService(e.target.value)}
+              className="
                   w-full
                   bg-[#0f0f0f]
                   border border-[#2a2a2a]
@@ -182,23 +208,24 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                   outline-none
                   focus:border-emerald-500
                 "
-              >
-                {hosts.map((host) => (
-                  <option key={host.id} value={host.id}>
-                    {host.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+            >
+              <option value="">All services</option>
+              {apmServiceOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-          {widgetType === 'apm_summary' && (
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Service</label>
-              <select
-                value={apmService}
-                onChange={(e) => setApmService(e.target.value)}
-                className="
+        {widgetType === 'metric_chart' && (
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Metric</label>
+            <select
+              value={metric}
+              onChange={(e) => setMetric(e.target.value)}
+              className="
                   w-full
                   bg-[#0f0f0f]
                   border border-[#2a2a2a]
@@ -208,55 +235,28 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                   outline-none
                   focus:border-emerald-500
                 "
-              >
-                <option value="">All services</option>
-                {apmServiceOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+            >
+              {metricOptions.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-          {widgetType === 'metric_chart' && (
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Metric</label>
-              <select
-                value={metric}
-                onChange={(e) => setMetric(e.target.value)}
-                className="
-                  w-full
-                  bg-[#0f0f0f]
-                  border border-[#2a2a2a]
-                  rounded-lg
-                  px-3 py-2
-                  text-sm
-                  outline-none
-                  focus:border-emerald-500
-                "
-              >
-                {metricOptions.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {widgetType === 'monitor_status' && (
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Monitor</label>
-              {monitors.length === 0 ? (
-                <p className="text-xs text-gray-600">
+        {widgetType === 'monitor_status' && (
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Monitor</label>
+            {monitors.length === 0 ? (
+              <p className="text-xs text-gray-600">
                   No monitors found. Create one on the Uptime Monitoring page first.
-                </p>
-              ) : (
-                <select
-                  value={monitorId}
-                  onChange={(e) => setMonitorId(e.target.value)}
-                  className="
+              </p>
+            ) : (
+              <select
+                value={monitorId}
+                onChange={(e) => setMonitorId(e.target.value)}
+                className="
                     w-full
                     bg-[#0f0f0f]
                     border border-[#2a2a2a]
@@ -266,24 +266,24 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                     outline-none
                     focus:border-emerald-500
                   "
-                >
-                  {monitors.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
+              >
+                {monitors.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
 
-          {widgetType === 'log_count' && (
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Severity</label>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value)}
-                className="
+        {widgetType === 'log_count' && (
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Severity</label>
+            <select
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value)}
+              className="
                   w-full
                   bg-[#0f0f0f]
                   border border-[#2a2a2a]
@@ -293,27 +293,27 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                   outline-none
                   focus:border-emerald-500
                 "
-              >
-                <option value="ALL">All Levels</option>
-                <option value="ERROR">Error</option>
-                <option value="WARN">Warning</option>
-                <option value="INFO">Info</option>
-              </select>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white"
             >
+              <option value="ALL">All Levels</option>
+              <option value="ERROR">Error</option>
+              <option value="WARN">Warning</option>
+              <option value="INFO">Info</option>
+            </select>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white"
+          >
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="
                 px-4 py-2
                 rounded-lg
                 bg-emerald-600
@@ -322,12 +322,12 @@ export default function AddWidgetModal({ hosts, onClose, onAdd }) {
                 text-sm
                 font-semibold
               "
-            >
+          >
               Add Widget
-            </button>
-          </div>
+          </button>
+        </div>
 
-        </form>
+      </form>
     </Dialog>
   )
 }

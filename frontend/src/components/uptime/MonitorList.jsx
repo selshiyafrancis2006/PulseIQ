@@ -9,7 +9,7 @@ function MonitorList({
   onTogglePause,
   onRotateHeartbeatToken,
   heartbeatRotationPopup,
-onDismissHeartbeatRotationPopup,
+  onDismissHeartbeatRotationPopup,
   busyMonitorId,
   onDelete,
 
@@ -80,15 +80,15 @@ onDismissHeartbeatRotationPopup,
 
         <div className="divide-y divide-[#252525]">
           {items.map((monitor) => (
-<MonitorCard
-  key={monitor.id}
-  monitor={monitor}
-  timeRange={timeRange}
+            <MonitorCard
+              key={monitor.id}
+              monitor={monitor}
+              timeRange={timeRange}
               onEdit={onEdit}
               onTogglePause={onTogglePause}
               onRotateHeartbeatToken={onRotateHeartbeatToken}
               heartbeatRotationPopup={heartbeatRotationPopup}
-onDismissHeartbeatRotationPopup={onDismissHeartbeatRotationPopup}
+              onDismissHeartbeatRotationPopup={onDismissHeartbeatRotationPopup}
               onDelete={onDelete}
               onConfirmDelete={onConfirmDelete}
               deleteTarget={deleteTarget}

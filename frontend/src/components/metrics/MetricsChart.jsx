@@ -75,13 +75,13 @@ export default function MetricsChart({
 
   const selectedHosts = comparisonMode
     ? [
-        ...new Map(
-          [primaryHostId, ...comparisonHostIds]
-            .map(id => String(id))
-            .map(id => [id, hosts.find(host => String(host.id) === id)])
-            .filter(([, host]) => Boolean(host))
-        ).values()
-      ]
+      ...new Map(
+        [primaryHostId, ...comparisonHostIds]
+          .map(id => String(id))
+          .map(id => [id, hosts.find(host => String(host.id) === id)])
+          .filter(([, host]) => Boolean(host))
+      ).values()
+    ]
     : []
 
   // Preserve the original single-host chart path.
@@ -91,9 +91,9 @@ export default function MetricsChart({
 
   const chartPoints = comparisonMode
     ? hostChart.timestamps.map(timestamp => ({
-        timestamp,
-        metric: null
-      }))
+      timestamp,
+      metric: null
+    }))
     : buildMetricChartPoints(metrics, timeRange)
 
   // Day-or-longer ranges need the date too, or labels repeat ambiguously
@@ -102,11 +102,11 @@ export default function MetricsChart({
 
     return range && range.minutes >= 1440
       ? formatDateTime(date, undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
       : formatTime(date)
   }
 
@@ -129,82 +129,56 @@ export default function MetricsChart({
 
   const datasets = comparisonMode
     ? (() => {
-        const hostSeriesById = new Map(
-          hostChart.hosts.map(host => [host.hostId, host])
-        )
+      const hostSeriesById = new Map(
+        hostChart.hosts.map(host => [host.hostId, host])
+      )
 
-        const hostColors = [
-          '#10b981',
-          '#38bdf8',
-          '#f59e0b',
-          '#a78bfa',
-          '#fb7185',
-          '#f97316',
-          '#a3e635',
-          '#e879f9'
-        ]
+      const hostColors = [
+        '#10b981',
+        '#38bdf8',
+        '#f59e0b',
+        '#a78bfa',
+        '#fb7185',
+        '#f97316',
+        '#a3e635',
+        '#e879f9'
+      ]
 
-        const metricDashPatterns = [
-          [],
-          [6, 3],
-          [2, 3],
-          [8, 3, 2, 3],
-          [10, 4]
-        ]
+      const metricDashPatterns = [
+        [],
+        [6, 3],
+        [2, 3],
+        [8, 3, 2, 3],
+        [10, 4]
+      ]
 
-        return selectedHosts.flatMap((host, hostIndex) => {
-          const hostId = String(host.id)
-          const hostSeries = hostSeriesById.get(hostId)
+      return selectedHosts.flatMap((host, hostIndex) => {
+        const hostId = String(host.id)
+        const hostSeries = hostSeriesById.get(hostId)
 
-          if (!hostSeries) return []
+        if (!hostSeries) return []
 
-          return selectedMetrics.map((metric, metricIndex) => {
-            const name = metric
-              .replace('_', ' ')
-              .toUpperCase()
-
-            const color = hostColors[hostIndex % hostColors.length]
-
-            return {
-              label: `${host.name} \u00b7 ${name}`,
-              metricKey: metric,
-              hostId,
-              yAxisID: getMetricAxisId(metric),
-              data: hostSeries.points.map(point =>
-                point.metric ? toNumber(point.metric[metric]) : null
-              ),
-              borderColor: color,
-              backgroundColor: color + '20',
-              borderWidth: 2,
-              borderDash: metricDashPatterns[
-                metricIndex % metricDashPatterns.length
-              ],
-              fill: false,
-              pointRadius: 0,
-              pointHoverRadius: 4,
-              spanGaps: false,
-              tension: 0.35,
-              order: 0
-            }
-          })
-        })
-      })()
-    : (() => {
-        const singleHostDatasets = selectedMetrics.map(metric => {
+        return selectedMetrics.map((metric, metricIndex) => {
           const name = metric
             .replace('_', ' ')
             .toUpperCase()
 
+          const color = hostColors[hostIndex % hostColors.length]
+
           return {
-            label: showBand ? `${name} (AVG)` : name,
+            label: `${host.name} \u00b7 ${name}`,
             metricKey: metric,
+            hostId,
             yAxisID: getMetricAxisId(metric),
-            data: chartPoints.map(point =>
+            data: hostSeries.points.map(point =>
               point.metric ? toNumber(point.metric[metric]) : null
             ),
-            borderColor: metricColors[metric],
-            backgroundColor: metricColors[metric] + '20',
+            borderColor: color,
+            backgroundColor: color + '20',
             borderWidth: 2,
+            borderDash: metricDashPatterns[
+              metricIndex % metricDashPatterns.length
+            ],
             fill: false,
             pointRadius: 0,
             pointHoverRadius: 4,
@@ -213,88 +187,114 @@ export default function MetricsChart({
             order: 0
           }
         })
+      })
+    })()
+    : (() => {
+      const singleHostDatasets = selectedMetrics.map(metric => {
+        const name = metric
+          .replace('_', ' ')
+          .toUpperCase()
 
-        if (showBand) {
-          const color = metricColors[bandMetric]
-
-          singleHostDatasets.push({
-            label: 'Max',
-            metricKey: bandMetric,
-            yAxisID: getMetricAxisId(bandMetric),
-            data: chartPoints.map(point =>
-              point.metric ? toNumber(point.metric[`${bandMetric}_max`]) : null
-            ),
-            borderColor: 'transparent',
-            backgroundColor: 'transparent',
-            borderWidth: 0,
-            fill: false,
-            pointRadius: 0,
-            pointHoverRadius: 0,
-            spanGaps: false,
-            tension: 0.35,
-            order: 1
-          })
-
-          singleHostDatasets.push({
-            label: 'Min',
-            metricKey: bandMetric,
-            yAxisID: getMetricAxisId(bandMetric),
-            data: chartPoints.map(point =>
-              point.metric ? toNumber(point.metric[`${bandMetric}_min`]) : null
-            ),
-            borderColor: 'transparent',
-            backgroundColor: color + '26',
-            borderWidth: 0,
-            fill: '-1',
-            pointRadius: 0,
-            pointHoverRadius: 0,
-            spanGaps: false,
-            tension: 0.35,
-            order: 1
-          })
+        return {
+          label: showBand ? `${name} (AVG)` : name,
+          metricKey: metric,
+          yAxisID: getMetricAxisId(metric),
+          data: chartPoints.map(point =>
+            point.metric ? toNumber(point.metric[metric]) : null
+          ),
+          borderColor: metricColors[metric],
+          backgroundColor: metricColors[metric] + '20',
+          borderWidth: 2,
+          fill: false,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          spanGaps: false,
+          tension: 0.35,
+          order: 0
         }
+      })
 
-        // Alert and anomaly markers (single-host charts only)
-        singleHostDatasets.push(
-          ...buildEventDatasets({
-            alerts,
-            anomalies,
-            selectedMetrics,
-            points: chartPoints,
-            readValue: (point, metric) =>
-              point.metric ? toNumber(point.metric[metric]) : null,
-            getAxisId: getMetricAxisId
-          })
-        )
+      if (showBand) {
+        const color = metricColors[bandMetric]
 
-        return singleHostDatasets
-      })()
+        singleHostDatasets.push({
+          label: 'Max',
+          metricKey: bandMetric,
+          yAxisID: getMetricAxisId(bandMetric),
+          data: chartPoints.map(point =>
+            point.metric ? toNumber(point.metric[`${bandMetric}_max`]) : null
+          ),
+          borderColor: 'transparent',
+          backgroundColor: 'transparent',
+          borderWidth: 0,
+          fill: false,
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          spanGaps: false,
+          tension: 0.35,
+          order: 1
+        })
+
+        singleHostDatasets.push({
+          label: 'Min',
+          metricKey: bandMetric,
+          yAxisID: getMetricAxisId(bandMetric),
+          data: chartPoints.map(point =>
+            point.metric ? toNumber(point.metric[`${bandMetric}_min`]) : null
+          ),
+          borderColor: 'transparent',
+          backgroundColor: color + '26',
+          borderWidth: 0,
+          fill: '-1',
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          spanGaps: false,
+          tension: 0.35,
+          order: 1
+        })
+      }
+
+      // Alert and anomaly markers (single-host charts only)
+      singleHostDatasets.push(
+        ...buildEventDatasets({
+          alerts,
+          anomalies,
+          selectedMetrics,
+          points: chartPoints,
+          readValue: (point, metric) =>
+            point.metric ? toNumber(point.metric[metric]) : null,
+          getAxisId: getMetricAxisId
+        })
+      )
+
+      return singleHostDatasets
+    })()
   const latestValues = comparisonMode
     ? datasets.map(dataset => {
-        const latestValue = [...dataset.data]
-          .reverse()
-          .find(value => value !== null)
+      const latestValue = [...dataset.data]
+        .reverse()
+        .find(value => value !== null)
 
-        return latestValue === undefined
-          ? `${dataset.label}: no recorded value`
-          : `${dataset.label}: ${formatMetricValue(dataset.metricKey, latestValue)}`
-      })
+      return latestValue === undefined
+        ? `${dataset.label}: no recorded value`
+        : `${dataset.label}: ${formatMetricValue(dataset.metricKey, latestValue)}`
+    })
     : selectedMetrics.map(metric => {
-        const values = datasets.find(dataset => dataset.metricKey === metric)?.data ?? []
-        const latestValue = [...values].reverse().find(value => value !== null)
-        const name = metric.replace('_', ' ').replace(/\b\w/g, char => char.toUpperCase())
+      const values = datasets.find(dataset => dataset.metricKey === metric)?.data ?? []
+      const latestValue = [...values].reverse().find(value => value !== null)
+      const name = metric.replace('_', ' ').replace(/\b\w/g, char => char.toUpperCase())
 
-        return latestValue === undefined
-          ? `${name}: no recorded value`
-          : `${name}: ${formatMetricValue(metric, latestValue)}`
-      })
+      return latestValue === undefined
+        ? `${name}: no recorded value`
+        : `${name}: ${formatMetricValue(metric, latestValue)}`
+    })
 
   const chartDescription =
     `Metrics chart showing ${comparisonMode
       ? selectedHosts.map(host => host.name).join(', ')
       : selectedMetrics.map(metric =>
-          metric.replace('_', ' ').replace(/\b\w/g, char => char.toUpperCase())
-        ).join(', ')} over the last ${range ? range.label : timeRange}. ` +
+        metric.replace('_', ' ').replace(/\b\w/g, char => char.toUpperCase())
+      ).join(', ')} over the last ${range ? range.label : timeRange}. ` +
     `${metrics.length} recorded ${metrics.length === 1 ? 'sample' : 'samples'}. Latest values: ${latestValues.join('; ')}.`
   const data = {
 
@@ -418,8 +418,8 @@ export default function MetricsChart({
       <h2 className="text-lg font-semibold mb-6">
         {selectedMetrics.length === 1
           ? selectedMetrics[0]
-              .replace('_', ' ')
-              .replace(/\b\w/g, char => char.toUpperCase())
+            .replace('_', ' ')
+            .replace(/\b\w/g, char => char.toUpperCase())
           : 'Metrics Comparison'}
       </h2>
 

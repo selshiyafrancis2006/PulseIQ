@@ -1,3 +1,4 @@
+import { isSignedIn } from './utils/session';
 import {
   BrowserRouter,
   Routes,
@@ -40,9 +41,7 @@ const MaintenanceWindows = lazy(() => import('./pages/MaintenanceWindows'))
 
 const ProtectedRoute = ({ children }) => {
 
-  const token = localStorage.getItem('token')
-
-  return token ? children : <Navigate to="/login" />
+  return isSignedIn() ? children : <Navigate to="/login" />
 }
 
 export default function App() {
@@ -54,253 +53,253 @@ export default function App() {
       <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-gray-400">Loading...</div>}>
         <Routes>
 
-        {/* PUBLIC ROUTES */}
-        <Route path="/" element={<Landing />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/forgot-password" element={<PasswordReset key="forgot" mode="forgot" />} />
-        <Route path="/reset-password" element={<PasswordReset key="reset" mode="reset" />} />
-        <Route path="/status/:slug" element={<PublicStatusPage />} />
-        <Route path="/status/:slug/history" element={<StatusPageHistory />} />
-        <Route path="/status-email/:action" element={<StatusEmailAction />} />
-        <Route
-          path="/status-page/preview"
-          element={
-            <ProtectedRoute>
-              <PublicStatusPage preview />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/status-page"
-          element={
-            <ProtectedRoute>
-              <DashboardLayout>
-                <StatusPageSettings />
-              </DashboardLayout>
-            </ProtectedRoute>
-          }
-        />
+          {/* PUBLIC ROUTES */}
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<PasswordReset key="forgot" mode="forgot" />} />
+          <Route path="/reset-password" element={<PasswordReset key="reset" mode="reset" />} />
+          <Route path="/status/:slug" element={<PublicStatusPage />} />
+          <Route path="/status/:slug/history" element={<StatusPageHistory />} />
+          <Route path="/status-email/:action" element={<StatusEmailAction />} />
+          <Route
+            path="/status-page/preview"
+            element={
+              <ProtectedRoute>
+                <PublicStatusPage preview />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/status-page"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <StatusPageSettings />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
 
-<Route
-  path="/api-tests"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <ApiTests />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/api-tests"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <ApiTests />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
 
-<Route
-  path="/maintenance"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <MaintenanceWindows />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
-        {/* PROTECTED DASHBOARD ROUTES */}
-        <Route
-          path="/dashboard"
-          element={
-            <ProtectedRoute>
-              <DashboardLayout>
-                <Dashboard />
-              </DashboardLayout>
-            </ProtectedRoute>
-          }
-        />
+          <Route
+            path="/maintenance"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <MaintenanceWindows />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          {/* PROTECTED DASHBOARD ROUTES */}
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Dashboard />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-        <Route
-          path="/uptime"
-          element={
-            <ProtectedRoute>
-              <DashboardLayout>
-                <Uptime />
-              </DashboardLayout>
-            </ProtectedRoute>
-          }
-        />
+          <Route
+            path="/uptime"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Uptime />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-        <Route
-  path="/uptime/:id"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <MonitorDetails />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/uptime/:id"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <MonitorDetails />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-        <Route
-  path="/metrics"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Metrics />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/metrics"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Metrics />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/processes"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Processes />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/processes"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Processes />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/alert-history"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <AlertHistory />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/alert-history"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <AlertHistory />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/service-health/:serviceId"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <ServiceHealthDetails />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
-<Route
-  path="/service-health"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <ServiceHealth />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/service-health/:serviceId"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <ServiceHealthDetails />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/service-health"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <ServiceHealth />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/logs"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Logs />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/logs"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Logs />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/settings"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Settings />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
-<Route
-  path="/hosts"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Hosts />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/settings"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Settings />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/hosts"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Hosts />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/hosts/:id"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <HostDetails />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
-<Route
-  path="/apm"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Apm />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/hosts/:id"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <HostDetails />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/apm"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Apm />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/apm/traces/:ref"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <ApmTraceDetail />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/apm/traces/:ref"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <ApmTraceDetail />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/anomalies"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Anomalies />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/anomalies"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Anomalies />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/dashboards"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <Dashboards />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/dashboards"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <Dashboards />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-<Route
-  path="/dashboards/:id"
-  element={
-    <ProtectedRoute>
-      <DashboardLayout>
-        <DashboardBuilder />
-      </DashboardLayout>
-    </ProtectedRoute>
-  }
-/>
+          <Route
+            path="/dashboards/:id"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <DashboardBuilder />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-        <Route
-          path="/alerts"
-          element={
-            <ProtectedRoute>
-              <DashboardLayout>
-                <AlertRules />
-              </DashboardLayout>
-            </ProtectedRoute>
-          }
-        />
+          <Route
+            path="/alerts"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout>
+                  <AlertRules />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
 
-        <Route path="*" element={<NotFound />} />
+          <Route path="*" element={<NotFound />} />
 
         </Routes>
       </Suspense>

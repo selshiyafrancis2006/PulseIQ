@@ -423,8 +423,8 @@ export default function Processes() {
               : grouped
                 ? `Showing ${rows.length} of ${groups.length} busiest names`
                 : `Showing ${rows.length} of ${listedCount} listed${
-                    totalKnown ? ` (host has ${totalCount} processes)` : ''
-                  }`}
+                  totalKnown ? ` (host has ${totalCount} processes)` : ''
+                }`}
           </span>
 
           <label className="flex items-center gap-2">

@@ -123,15 +123,15 @@ async function runTrackedFastAnomalyDetection() {
 cron.schedule('*/5 * * * *', () => runExclusive('rollup-5m', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        const rolledUp = await runTrackedMetricRollup(
-            '5m',
-            runFiveMinuteRollups,
-            '5-minute'
-        );
+    const rolledUp = await runTrackedMetricRollup(
+        '5m',
+        runFiveMinuteRollups,
+        '5-minute'
+    );
 
-        if (rolledUp) {
-            await runTrackedFastAnomalyDetection();
-        }
+    if (rolledUp) {
+        await runTrackedFastAnomalyDetection();
+    }
 }, { periodMs: 5 * 60 * 1000 }), { noOverlap: true });
 
 // Anomaly detection runs in its own transaction after the hourly rollup commits.
@@ -160,11 +160,11 @@ async function runTrackedAnomalyDetection() {
 cron.schedule('2 * * * *', () => runExclusive('rollup-1h', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        const rolledUp = await runTrackedMetricRollup('1h', rollup1Hour, '1-hour');
+    const rolledUp = await runTrackedMetricRollup('1h', rollup1Hour, '1-hour');
 
-        if (rolledUp) {
-            await runTrackedAnomalyDetection();
-        }
+    if (rolledUp) {
+        await runTrackedAnomalyDetection();
+    }
 }, { periodMs: 60 * 60 * 1000 }), { noOverlap: true });
 // Hourly monitor results rollup - runs at minute 5 of every hour
 const runApmReconciliation = async (client) => {
@@ -179,120 +179,120 @@ const runApmReconciliation = async (client) => {
 cron.schedule('7 * * * *', () => runExclusive('apm-reconciliation', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        await runTrackedMetricRollup(
-            'apm-reconciliation',
-            runApmReconciliation,
-            'APM reconciliation'
-        );
+    await runTrackedMetricRollup(
+        'apm-reconciliation',
+        runApmReconciliation,
+        'APM reconciliation'
+    );
 }, { periodMs: 60 * 60 * 1000 }), { noOverlap: true });
 cron.schedule('5 * * * *', () => runExclusive('monitor-rollup', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        try {
-            const buckets = await rollupRecentMonitorResults(3);
-            console.log(`Monitor rollup complete: ${buckets} hourly buckets upserted`);
-        } catch (err) {
-            console.error('Monitor rollup error:', err);
-        }
+    try {
+        const buckets = await rollupRecentMonitorResults(3);
+        console.log(`Monitor rollup complete: ${buckets} hourly buckets upserted`);
+    } catch (err) {
+        console.error('Monitor rollup error:', err);
+    }
 }, { periodMs: 60 * 60 * 1000 }), { noOverlap: true });
 
 // Hourly process history rollup and retention - runs at minute 10.
 cron.schedule('10 * * * *', () => runExclusive('process-rollup', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        try {
-            const result = await rollupAndCleanupHostProcesses();
-            console.log(
-                'Process history rollup complete: ' +
+    try {
+        const result = await rollupAndCleanupHostProcesses();
+        console.log(
+            'Process history rollup complete: ' +
                 result.rolledUpRows + ' buckets updated, ' +
                 result.rawDeleted + ' raw samples removed, ' +
                 result.rollupsDeleted + ' hourly rows removed'
-            );
+        );
 
-            if (result.eventsDeleted > 0) {
-                console.log(`Process event retention: ${result.eventsDeleted} events removed`);
-            }
-        } catch (err) {
-            console.error('Process history rollup error:', err);
+        if (result.eventsDeleted > 0) {
+            console.log(`Process event retention: ${result.eventsDeleted} events removed`);
         }
+    } catch (err) {
+        console.error('Process history rollup error:', err);
+    }
 }, { periodMs: 60 * 60 * 1000 }), { noOverlap: true });
 // Daily retention cleanup - runs at 3 AM
 cron.schedule('0 3 * * *', () => runExclusive('retention-cleanup', async () => {
     // Only when shared, so a single instance starts its work at once.
     if (sharedStateEnabled()) await syncSharedHealth();
-        // The three cleanup steps are tracked as one job: it counts as successful
-        // only when every step finished, and the first error is what is reported.
-        let firstError = null;
+    // The three cleanup steps are tracked as one job: it counts as successful
+    // only when every step finished, and the first error is what is reported.
+    let firstError = null;
 
-        try {
-            const deletedRawMetrics = await cleanupRawMetrics();
-            console.log(
-                `Retention cleanup: removed ${deletedRawMetrics} raw metric rows older than ${RAW_RETENTION_DAYS} days`
-            );
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('Raw metric retention cleanup error:', err);
-        }
+    try {
+        const deletedRawMetrics = await cleanupRawMetrics();
+        console.log(
+            `Retention cleanup: removed ${deletedRawMetrics} raw metric rows older than ${RAW_RETENTION_DAYS} days`
+        );
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('Raw metric retention cleanup error:', err);
+    }
 
-        try {
-            const deletedCustomMetrics = await cleanupCustomMetrics();
-            console.log(
-                `Retention cleanup: removed ${deletedCustomMetrics} custom metric rows older than ${RAW_RETENTION_DAYS} days`
-            );
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('Custom metric retention cleanup error:', err);
-        }
-        try {
-            const deletedCounts = await cleanupHistoricalData();
-            console.log('Historical retention cleanup complete:', deletedCounts);
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('Historical retention cleanup error:', err);
-        }
+    try {
+        const deletedCustomMetrics = await cleanupCustomMetrics();
+        console.log(
+            `Retention cleanup: removed ${deletedCustomMetrics} custom metric rows older than ${RAW_RETENTION_DAYS} days`
+        );
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('Custom metric retention cleanup error:', err);
+    }
+    try {
+        const deletedCounts = await cleanupHistoricalData();
+        console.log('Historical retention cleanup complete:', deletedCounts);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('Historical retention cleanup error:', err);
+    }
 
-        // API test run history retention
-        try {
-            const summary = await cleanupApiTestRuns();
-            console.log('API test run retention complete:', summary);
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('API test run retention error:', err);
-        }
+    // API test run history retention
+    try {
+        const summary = await cleanupApiTestRuns();
+        console.log('API test run retention complete:', summary);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('API test run retention error:', err);
+    }
 
-        // Alert history and notification outbox retention
-        try {
-            const summary = await cleanupAlerts();
-            console.log('Alert retention complete:', summary);
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('Alert retention error:', err);
-        }
+    // Alert history and notification outbox retention
+    try {
+        const summary = await cleanupAlerts();
+        console.log('Alert retention complete:', summary);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('Alert retention error:', err);
+    }
 
-        // APM rollup retention
-        try {
-            const deletedApmRollups = await cleanupApmRollups();
-            console.log(`APM rollup retention complete: ${deletedApmRollups} rows removed`);
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('APM rollup retention cleanup error:', err);
-        }
-        // Monitor results retention
-        try {
-            const summary = await cleanupMonitorResults();
-            console.log('Monitor results retention complete:', summary);
-        } catch (err) {
-            firstError = firstError || err;
-            console.error('Monitor results retention error:', err);
-        }
+    // APM rollup retention
+    try {
+        const deletedApmRollups = await cleanupApmRollups();
+        console.log(`APM rollup retention complete: ${deletedApmRollups} rows removed`);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('APM rollup retention cleanup error:', err);
+    }
+    // Monitor results retention
+    try {
+        const summary = await cleanupMonitorResults();
+        console.log('Monitor results retention complete:', summary);
+    } catch (err) {
+        firstError = firstError || err;
+        console.error('Monitor results retention error:', err);
+    }
 
-        if (firstError) {
-            recordRollupFailure('cleanup', firstError);
-        } else {
-            recordRollupSuccess('cleanup');
-        }
+    if (firstError) {
+        recordRollupFailure('cleanup', firstError);
+    } else {
+        recordRollupSuccess('cleanup');
+    }
 
-        await persistJobState('cleanup');
+    await persistJobState('cleanup');
 }, { periodMs: 24 * 60 * 60 * 1000 }), { noOverlap: true });
 
 

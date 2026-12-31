@@ -77,46 +77,46 @@ describe('checkMonitor', () => {
     });
 
     test('stores a successful HTTP check', async () => {
-checkHttp.mockResolvedValue({
-    statusCode: 200,
-    responseTimeMs: 42,
-    dnsTimeMs: 5.5,
-    connectTimeMs: 8.25,
-    tlsTimeMs: 12.75,
-    ttfbTimeMs: 30.5,
-    downloadTimeMs: 1.25,
-    certificateExpiresAt: '2027-01-15T12:00:00.000Z',
-    certificateDaysRemaining: 82
-});
+        checkHttp.mockResolvedValue({
+            statusCode: 200,
+            responseTimeMs: 42,
+            dnsTimeMs: 5.5,
+            connectTimeMs: 8.25,
+            tlsTimeMs: 12.75,
+            ttfbTimeMs: 30.5,
+            downloadTimeMs: 1.25,
+            certificateExpiresAt: '2027-01-15T12:00:00.000Z',
+            certificateDaysRemaining: 82
+        });
 
         const result = await checkMonitor({
             id: 1,
             url: 'https://example.com'
         });
 
-expect(result).toEqual({
-    status: 'UP',
-    responseTime: 42,
-    statusCode: 200
-});
+        expect(result).toEqual({
+            status: 'UP',
+            responseTime: 42,
+            statusCode: 200
+        });
 
         expect(db.query).toHaveBeenCalledWith(
             expect.stringContaining('INSERT INTO monitor_results'),
             [
-    1,
-    'UP',
-    42,
-    200,
-    null,
-    null,
-    5.5,
-    8.25,
-    12.75,
-    30.5,
-    1.25,
-    '2027-01-15T12:00:00.000Z',
-    82
-]
+                1,
+                'UP',
+                42,
+                200,
+                null,
+                null,
+                5.5,
+                8.25,
+                12.75,
+                30.5,
+                1.25,
+                '2027-01-15T12:00:00.000Z',
+                82
+            ]
         );
     });
 
@@ -364,7 +364,7 @@ expect(result).toEqual({
         );
     });
 
-        test('records a recovery event when status changes from DOWN to UP', async () => {
+    test('records a recovery event when status changes from DOWN to UP', async () => {
         checkHttp.mockResolvedValue({
             statusCode: 200,
             responseTimeMs: 25
@@ -416,12 +416,12 @@ expect(result).toEqual({
         expect(classifyCheckError).not.toHaveBeenCalled();
     });
 
-        test('records no events and sends no alerts during maintenance', async () => {
-checkHttp.mockResolvedValue({
-    statusCode: 503,
-    responseTimeMs: 30,
-    certificateExpiresAt: '2026-11-05T00:00:00.000Z'
-});
+    test('records no events and sends no alerts during maintenance', async () => {
+        checkHttp.mockResolvedValue({
+            statusCode: 503,
+            responseTimeMs: 30,
+            certificateExpiresAt: '2026-11-05T00:00:00.000Z'
+        });
 
         db.query
             .mockResolvedValueOnce({ rows: [{ status: 'UP' }] })

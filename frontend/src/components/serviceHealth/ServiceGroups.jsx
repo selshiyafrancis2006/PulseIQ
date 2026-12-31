@@ -145,9 +145,9 @@ export default function ServiceGroups({ groups, error, refresh, services }) {
                   onChange={() => toggle(service.id)}
                 />
                 {service.name} ({service.type}
-{service.type === "apm" && service.description
-  ? ` · ${service.description.replace(/^Application service on /, "")}`
-  : ""}
+                {service.type === "apm" && service.description
+                  ? ` · ${service.description.replace(/^Application service on /, "")}`
+                  : ""}
 )
               </label>
             ))}

@@ -1,3 +1,4 @@
+import { isSignedIn, endSession } from '../utils/session';
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../utils/apiFetch'
@@ -19,6 +20,7 @@ import {
   Legend
 } from 'chart.js'
 import { formatDateTime, formatTime } from "../utils/dateTime";
+import RecentAlerts from '../components/dashboards/RecentAlerts';
 
 ChartJS.register(
   CategoryScale,
@@ -74,13 +76,12 @@ export default function App() {
     // FIX: Extracted into a function to allow auto-reconnect
     const connect = () => {
 
-      const token = localStorage.getItem('token');
-      if (!token) {
-        console.warn('No auth token found - skipping WebSocket connection');
+      if (!isSignedIn()) {
+        console.warn('Not signed in - skipping WebSocket connection');
         return;
       }
       socket = new WebSocket(
-        `${WS_URL}?token=${encodeURIComponent(token)}&host_id=${selectedHostId}`
+        `${WS_URL}?host_id=${selectedHostId}`
       );
       wsRef.current = socket;
 
@@ -105,8 +106,8 @@ export default function App() {
             setNow(Date.now());
           }
         } catch {
-  console.error('Failed to parse WebSocket message:', event.data);
-}
+          console.error('Failed to parse WebSocket message:', event.data);
+        }
       };
 
       // FIX: Log useful details instead of the raw Event object
@@ -124,7 +125,7 @@ export default function App() {
         // Invalid/missing/expired token - same handling as a REST 401:
         // clear it and send the user back to log in.
         if (event.code === 4401) {
-          localStorage.removeItem('token');
+          endSession();
           if (window.location.pathname !== '/login') {
             navigate('/login');
           }
@@ -165,7 +166,7 @@ export default function App() {
 
   }, [selectedHostId, navigate]);
 
-    /* =========================
+  /* =========================
      HISTORICAL METRICS
   ========================= */
 
@@ -351,10 +352,10 @@ export default function App() {
 
   const labels = metrics.map(metric =>
     formatTime(metric.timestamp, undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      })
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    })
   )
 
   const chartData = (key, color) => ({
@@ -485,20 +486,20 @@ export default function App() {
 
   const health = current && !stale
     ? getSystemHealth(
-        current.cpu_usage,
-        current.memory_usage
-      )
+      current.cpu_usage,
+      current.memory_usage
+    )
     : !current && !loaded && hosts.length > 0
       ? {
-          label: 'Loading...',
-          color: 'text-gray-400',
-          icon: '\u23F3'
-        }
+        label: 'Loading...',
+        color: 'text-gray-400',
+        icon: '\u23F3'
+      }
       : {
-          label: stale ? 'No recent data' : 'No data',
-          color: 'text-gray-400',
-          icon: '\u26AA'
-        }
+        label: stale ? 'No recent data' : 'No data',
+        color: 'text-gray-400',
+        icon: '\u26AA'
+      }
 
   const lastUpdated = current && currentTime !== null
     ? (stale ? formatDateTime : formatTime)(currentTime)
@@ -543,7 +544,7 @@ export default function App() {
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
 
-        {/* HOST SELECTOR */}
+          {/* HOST SELECTOR */}
 
           <HostSelector
             hosts={hosts}
@@ -558,9 +559,9 @@ export default function App() {
               px-3 py-1 rounded-full
               text-xs font-bold
               ${connected
-                ? 'text-white'
-                : 'bg-red-900 text-red-400'
-              }
+      ? 'text-white'
+      : 'bg-red-900 text-red-400'
+    }
             `}
           >
             {connected
@@ -594,121 +595,9 @@ export default function App() {
 
       {/* ALERTS */}
 
-      {/* RECENT ALERTS */}
-
-{alerts.length > 0 && (
-
-  <div className="mb-8">
-
-    <div className="flex items-center justify-between mb-4">
-
-      <h2 className="
-        text-2xl
-        font-bold
-        text-emerald-400
-      ">
-        Recent Alerts
-      </h2>
-
-    </div>
-
-    <div className="
-      bg-[#1a1a1a]
-      border border-[#2a2a2a]
-      rounded-xl
-      overflow-hidden
-    ">
-
-      {alerts.slice(0, 5).map((alert, index) => {
-
-        const severity = {
-  label: alert.severity,
-  color:
-    alert.severity === "Critical"
-      ? "text-red-400"
-      : alert.severity === "Warning"
-      ? "text-yellow-400"
-      : alert.severity === "Normal"
-      ? "text-emerald-400"
-      : "text-gray-400"
-}
-
-        return (
-
-          <div
-            key={alert.id}
-            className={`
-              flex items-center
-              justify-between
-              px-5 py-4
-              ${
-                index !== 4
-                  ? 'border-b border-[#2a2a2a]'
-                  : ''
-              }
-            `}
-          >
-
-            <div className="flex items-center gap-3">
-
-              <span className={severity.color}>
-                {'\u25CF'}
-              </span>
-
-              <div>
-
-                <p className="text-white text-sm">
-
-                  {(alert.metric_name ?? 'Unknown Metric').replace(/_/g, ' ')}
-
-                  {' '}exceeded threshold
-
-                </p>
-
-                <p className="
-                  text-xs
-                  text-gray-500
-                  mt-1
-                ">
-
-                  Current:{' '}
-{parseFloat(
-  alert.current_value
-).toFixed(2)}
-                  {' '}|
-
-                  Threshold:
-{' '}
-{parseFloat(
-  alert.threshold_value
-).toFixed(2)}
-
-                </p>
-
-              </div>
-
-            </div>
-
-            <span className={`
-              text-xs
-              font-semibold
-              uppercase
-              ${severity.color}
-            `}>
-              {severity.label}
-            </span>
-
-          </div>
-
-        )
-
-      })}
-
-    </div>
-
-  </div>
-
-)}
+      <RecentAlerts
+        alerts={alerts}
+      />
 
       {/* METRIC CARDS */}
 
@@ -780,8 +669,8 @@ export default function App() {
 
               {current
                 ? parseFloat(
-                    current[key]
-                  ).toFixed(1)
+                  current[key]
+                ).toFixed(1)
                 : '--'}
 
               <span className="

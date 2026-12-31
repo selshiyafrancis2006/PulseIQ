@@ -234,52 +234,52 @@ describe('metricsQuery aligned ranges', () => {
   test('returns null for an unsupported range', () => {
     expect(getAlignedQueryRange('custom', NOW)).toBeNull()
   })
-describe('metricsQuery custom ranges', () => {
-  const NOW = Date.parse('2026-11-17T12:00:00.000Z')
+  describe('metricsQuery custom ranges', () => {
+    const NOW = Date.parse('2026-11-17T12:00:00.000Z')
 
-  test('aligns a custom raw-data range to minute boundaries', () => {
-    const from = Date.parse('2026-11-17T11:00:30.000Z')
-    const to = Date.parse('2026-11-17T11:30:45.000Z')
+    test('aligns a custom raw-data range to minute boundaries', () => {
+      const from = Date.parse('2026-11-17T11:00:30.000Z')
+      const to = Date.parse('2026-11-17T11:30:45.000Z')
 
-    expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
-      from: Date.parse('2026-11-17T11:00:00.000Z'),
-      to: Date.parse('2026-11-17T11:30:00.000Z'),
-      resolutionMs: MINUTE,
-      usesRollup: false
+      expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
+        from: Date.parse('2026-11-17T11:00:00.000Z'),
+        to: Date.parse('2026-11-17T11:30:00.000Z'),
+        resolutionMs: MINUTE,
+        usesRollup: false
+      })
+    })
+
+    test('aligns a custom range containing five-minute rollups', () => {
+      const from = NOW - 5 * DAY
+      const to = NOW - 4 * DAY
+
+      expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
+        from: Math.ceil(from / FIVE_MINUTES) * FIVE_MINUTES,
+        to: Math.floor(to / FIVE_MINUTES) * FIVE_MINUTES,
+        resolutionMs: FIVE_MINUTES,
+        usesRollup: true
+      })
+    })
+
+    test('aligns a custom range containing hourly rollups', () => {
+      const from = NOW - 30 * DAY
+      const to = NOW - 29 * DAY
+
+      expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
+        from: Math.ceil(from / HOUR) * HOUR,
+        to: Math.floor(to / HOUR) * HOUR,
+        resolutionMs: HOUR,
+        usesRollup: true
+      })
+    })
+
+    test('returns null when the custom range is invalid', () => {
+      expect(getAlignedCustomQueryRange(NOW, NOW, NOW)).toBeNull()
+      expect(getAlignedCustomQueryRange(NOW, NOW - MINUTE, NOW)).toBeNull()
+      expect(getAlignedCustomQueryRange(NOW - MINUTE, NOW + MINUTE, NOW)).toBeNull()
+      expect(getAlignedCustomQueryRange(NOW - 91 * DAY, NOW, NOW)).toBeNull()
     })
   })
-
-  test('aligns a custom range containing five-minute rollups', () => {
-    const from = NOW - 5 * DAY
-    const to = NOW - 4 * DAY
-
-    expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
-      from: Math.ceil(from / FIVE_MINUTES) * FIVE_MINUTES,
-      to: Math.floor(to / FIVE_MINUTES) * FIVE_MINUTES,
-      resolutionMs: FIVE_MINUTES,
-      usesRollup: true
-    })
-  })
-
-  test('aligns a custom range containing hourly rollups', () => {
-    const from = NOW - 30 * DAY
-    const to = NOW - 29 * DAY
-
-    expect(getAlignedCustomQueryRange(from, to, NOW)).toEqual({
-      from: Math.ceil(from / HOUR) * HOUR,
-      to: Math.floor(to / HOUR) * HOUR,
-      resolutionMs: HOUR,
-      usesRollup: true
-    })
-  })
-
-  test('returns null when the custom range is invalid', () => {
-    expect(getAlignedCustomQueryRange(NOW, NOW, NOW)).toBeNull()
-    expect(getAlignedCustomQueryRange(NOW, NOW - MINUTE, NOW)).toBeNull()
-    expect(getAlignedCustomQueryRange(NOW - MINUTE, NOW + MINUTE, NOW)).toBeNull()
-    expect(getAlignedCustomQueryRange(NOW - 91 * DAY, NOW, NOW)).toBeNull()
-  })
-})
 })
 
 

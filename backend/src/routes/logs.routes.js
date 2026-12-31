@@ -5,14 +5,14 @@ const router = express.Router();
 router.param('id', idParam());
 
 const {
-  getLogs,
-  getLogCount,
-  getLogHistogram,
-  getLogPatterns,
-  exportLogs,
-  listLogAlerts,
-  createLogAlert,
-  deleteLogAlert,
+    getLogs,
+    getLogCount,
+    getLogHistogram,
+    getLogPatterns,
+    exportLogs,
+    listLogAlerts,
+    createLogAlert,
+    deleteLogAlert,
 } = require("../controllers/logs.controller");
 
 router.get("/", getLogs);

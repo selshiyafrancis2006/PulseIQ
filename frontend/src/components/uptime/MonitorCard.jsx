@@ -14,7 +14,7 @@ function MonitorCard({
   onTogglePause,
   onRotateHeartbeatToken,
   heartbeatRotationPopup,
-onDismissHeartbeatRotationPopup,
+  onDismissHeartbeatRotationPopup,
   onDelete,
   busy,
 }) {
@@ -33,11 +33,11 @@ onDismissHeartbeatRotationPopup,
         const [h, u, e] = await Promise.all([
           apiFetch(`${API_BASE_URL}/api/monitors/${monitor.id}/history?range=${timeRange}`).then(r => { if (!r.ok) throw new Error("Failed to fetch monitor history"); return r.json(); }),
           apiFetch(
-  `${API_BASE_URL}/api/monitors/${monitor.id}/uptime?range=${timeRange}`
-).then((r) => {
-  if (!r.ok) throw new Error('Failed to fetch monitor uptime');
-  return r.json();
-}),
+            `${API_BASE_URL}/api/monitors/${monitor.id}/uptime?range=${timeRange}`
+          ).then((r) => {
+            if (!r.ok) throw new Error('Failed to fetch monitor uptime');
+            return r.json();
+          }),
           apiFetch(`${API_BASE_URL}/api/monitors/${monitor.id}/events`).then(r => r.json()),
         ]);
 
@@ -108,7 +108,7 @@ onDismissHeartbeatRotationPopup,
   const liveStatus = getLiveStatus();
 
   return (
-        <div
+    <div
       ref={cardRef}
       data-monitor-id={monitor.id}
       className="border border-[#2a2a2a] rounded-lg bg-[#111] hover:bg-[#151515] transition"
@@ -118,18 +118,18 @@ onDismissHeartbeatRotationPopup,
       <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a2a2a]">
         
         <div className="flex flex-col gap-1.5">
-<div className="flex flex-wrap items-center gap-3">
-  <h3 className="text-white font-semibold text-lg">
-    {monitor.name}
-  </h3>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="text-white font-semibold text-lg">
+              {monitor.name}
+            </h3>
 
-  <Link
-    to={`/uptime/${monitor.id}`}
-    className="text-sm text-emerald-400 hover:text-emerald-300"
-  >
+            <Link
+              to={`/uptime/${monitor.id}`}
+              className="text-sm text-emerald-400 hover:text-emerald-300"
+            >
     View details {'\u2192'}
-  </Link>
-</div>
+            </Link>
+          </div>
           <p className="text-gray-500 text-sm">
             {monitor.monitor_type === 'DNS'
               ? `DNS - ${monitor.dns_hostname} - ${monitor.dns_record_type}`
@@ -165,7 +165,7 @@ onDismissHeartbeatRotationPopup,
             responseTime={monitor.response_time_ms}
           />
 
-                    {monitor.monitor_type === 'HEARTBEAT' && (
+          {monitor.monitor_type === 'HEARTBEAT' && (
             <WriteOnly>
               <button
                 type="button"
@@ -179,70 +179,70 @@ onDismissHeartbeatRotationPopup,
           )}
 
           
-{heartbeatRotationPopup?.id === monitor.id && (
-  <div
-    role="dialog"
-    aria-label="Heartbeat token rotated"
-    className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-emerald-800 bg-[#101510] p-3 shadow-xl"
-  >
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <p className="text-sm font-medium text-emerald-300">
+          {heartbeatRotationPopup?.id === monitor.id && (
+            <div
+              role="dialog"
+              aria-label="Heartbeat token rotated"
+              className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-emerald-800 bg-[#101510] p-3 shadow-xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-emerald-300">
           Heartbeat token rotated successfully
-        </p>
-        <p className="mt-1 text-xs text-gray-400">
+                  </p>
+                  <p className="mt-1 text-xs text-gray-400">
           Update your heartbeat service with this new token.
           Save it now; it cannot be retrieved again.
-        </p>
-      </div>
+                  </p>
+                </div>
 
-      <button
-        type="button"
-        onClick={onDismissHeartbeatRotationPopup}
-        aria-label="Dismiss token popup"
-        className="rounded px-2 text-lg text-gray-400 hover:bg-white/10 hover:text-white"
-      >
+                <button
+                  type="button"
+                  onClick={onDismissHeartbeatRotationPopup}
+                  aria-label="Dismiss token popup"
+                  className="rounded px-2 text-lg text-gray-400 hover:bg-white/10 hover:text-white"
+                >
         x
-      </button>
-    </div>
+                </button>
+              </div>
 
-    <div className="mt-3 flex gap-2">
-      <input
-        readOnly
-        value={heartbeatRotationPopup.token}
-        aria-label="New heartbeat token"
-        className="min-w-0 flex-1 rounded-md border border-gray-700 bg-black/40 px-2 py-2 text-xs text-gray-200"
-      />
+              <div className="mt-3 flex gap-2">
+                <input
+                  readOnly
+                  value={heartbeatRotationPopup.token}
+                  aria-label="New heartbeat token"
+                  className="min-w-0 flex-1 rounded-md border border-gray-700 bg-black/40 px-2 py-2 text-xs text-gray-200"
+                />
 
-      <button
-        type="button"
-        onClick={async () => {
-          try {
-            const tokenToCopy = heartbeatRotationPopup.token;
-            await navigator.clipboard.writeText(tokenToCopy);
-            setCopiedToken(tokenToCopy);
-            setTimeout(() => {
-              setCopiedToken((current) =>
-                current === tokenToCopy ? null : current
-              );
-            }, 3000);
-          } catch {
-            setCopiedToken(null);
-          }
-        }}
-        className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-600"
-      >
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const tokenToCopy = heartbeatRotationPopup.token;
+                      await navigator.clipboard.writeText(tokenToCopy);
+                      setCopiedToken(tokenToCopy);
+                      setTimeout(() => {
+                        setCopiedToken((current) =>
+                          current === tokenToCopy ? null : current
+                        );
+                      }, 3000);
+                    } catch {
+                      setCopiedToken(null);
+                    }
+                  }}
+                  className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-600"
+                >
         Copy token
-      </button>
-    </div>
+                </button>
+              </div>
 
-    {copiedToken === heartbeatRotationPopup.token && (
-      <p className="mt-2 text-xs text-emerald-300" role="status">
+              {copiedToken === heartbeatRotationPopup.token && (
+                <p className="mt-2 text-xs text-emerald-300" role="status">
         Token copied to clipboard.
-      </p>
-    )}
-  </div>
-)}
+                </p>
+              )}
+            </div>
+          )}
 
 
           <WriteOnly>
@@ -351,7 +351,7 @@ onDismissHeartbeatRotationPopup,
             ))}
           </div>
         )}
-     </div>
+      </div>
     </div>
   );
 }

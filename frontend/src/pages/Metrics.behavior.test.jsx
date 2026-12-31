@@ -162,8 +162,8 @@ describe('Metrics page - loading data', () => {
       url.includes('step=1m')
         ? slow
         : Promise.resolve(
-            response([{ id: 2, timestamp: TIMESTAMP, cpu_usage: 222 }])
-          )
+          response([{ id: 2, timestamp: TIMESTAMP, cpu_usage: 222 }])
+        )
     );
 
     renderPage();

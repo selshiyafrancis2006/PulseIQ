@@ -57,18 +57,18 @@ function UptimeSummary({ monitors }) {
       color: 'text-emerald-400',
     },
     {
-  title: 'Down',
-  value: downMonitors,
-  color: downMonitors > 0 ? 'text-red-400' : 'text-emerald-400',
-},
-{
-  title: 'Avg Response',
-  value: avgResponseTime == null ? '--' : `${avgResponseTime} ms`,
-  color:
+      title: 'Down',
+      value: downMonitors,
+      color: downMonitors > 0 ? 'text-red-400' : 'text-emerald-400',
+    },
+    {
+      title: 'Avg Response',
+      value: avgResponseTime == null ? '--' : `${avgResponseTime} ms`,
+      color:
     avgResponseTime == null
       ? 'text-gray-400'
       : 'text-emerald-400',
-},
+    },
   ];
 
   return (

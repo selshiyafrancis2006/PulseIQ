@@ -1,3 +1,4 @@
+import { startSession } from '../../utils/session';
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TeamSection from "./TeamSection";
@@ -10,7 +11,7 @@ vi.mock("../../services/api", () => ({
 const tokenFor = (claims) => `x.${btoa(JSON.stringify(claims))}.x`;
 
 beforeEach(() => {
-  localStorage.setItem("token", tokenFor({ email: "owner@test.dev" }));
+  startSession({ token: tokenFor({ email: "owner@test.dev" }) });
   api.get.mockResolvedValue({ data: [{ id: 2, email: "a@test.dev", role: "viewer" }] });
   api.delete.mockResolvedValue({});
 });
@@ -31,7 +32,7 @@ test("lists members and removes one", async () => {
 });
 
 test("is hidden from team members", () => {
-  localStorage.setItem("token", tokenFor({ email: "a@test.dev", role: "viewer" }));
+  startSession({ token: tokenFor({ email: "a@test.dev", role: "viewer" }) });
   render(<TeamSection />);
 
   expect(screen.queryByRole("heading", { name: "Team" })).toBeNull();
